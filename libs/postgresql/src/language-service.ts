@@ -44,6 +44,7 @@ import {
 } from "./model/extensions/catalog.ts";
 import { writtenClassExtension } from "./model/extensions/indexes.ts";
 import { defaultNamespace, relationIdentity } from "./model/identity.ts";
+import { withPreparedStatements } from "./model/prepared-statements.ts";
 import { schemaName } from "./model/schema-elements.ts";
 import { searched, searchPathsOf } from "./model/search-path.ts";
 import { transactionsOf } from "./model/transactions.ts";
@@ -414,7 +415,9 @@ const walk = (
     const { name, schema } = qualified(node);
     return [schema ?? relationSchema(statement, nameOf(name)), nameOf(name)];
   };
-  const paths = searchPathsOf(statements, transactionsOf(statements));
+  // The settings an `EXECUTE` changes are those of the statement it runs.
+  const effective = withPreparedStatements(statements);
+  const paths = searchPathsOf(effective, transactionsOf(effective));
   /**
    * The schema a name written without one denotes at `statement` under its `search_path`: the
    * first one where the document `declared` it, else the first listed.
@@ -1156,7 +1159,7 @@ const walk = (
   };
 
   // A rollback restores the temporary tables; the other names of an undone part stay known.
-  const transactions = transactionsOf(statements);
+  const transactions = transactionsOf(withPreparedStatements(statements));
   const savedTemporaries = new Map<number, ReadonlyMap<string, boolean>>();
 
   /** The statements that declare and outline nothing; returns whether `outer` is one. */

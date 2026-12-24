@@ -2,6 +2,8 @@
  * The document boundaries of a combined AST: the length of each part, kept beside the combined
  * array so that its statements, and what `format` writes, are the plain concatenation.
  */
+import type { Expression } from "./codecs/expression/types.ts";
+
 const boundaries = new WeakMap<readonly unknown[], readonly number[]>();
 
 /** For an expanded array, the index of each statement in its document before the expansion. */
@@ -21,6 +23,29 @@ export const runningRole = (
   index: number,
 ): RunningRole | undefined => running.get(statements)?.[index];
 
+/** What a statement does with the prepared statements of its document (ADR 0075 Decision 6). */
+export interface PreparedUse {
+  /** For a statement that runs a prepared one: what the `EXECUTE` and the `PREPARE` give. */
+  readonly call?: {
+    readonly arguments: readonly Expression[];
+    /** The number of parameters of the prepared statement. */
+    readonly parameters: number;
+    /** The index of the `PREPARE` in the document. */
+    readonly preparedAt: number;
+  };
+  /** The name of the prepared statement. */
+  readonly name: string;
+  /** Why the statement cannot use the name; the statement then stays as written. */
+  readonly refusal?: { readonly code: string; readonly message: string };
+}
+
+const uses = new WeakMap<readonly unknown[], readonly (PreparedUse | undefined)[]>();
+
+export const preparedUse = (
+  statements: readonly unknown[],
+  index: number,
+): PreparedUse | undefined => uses.get(statements)?.[index];
+
 /** The statements that replay reads in another form than the array holds, by index. */
 const settled = new WeakMap<readonly unknown[], Map<number, unknown>>();
 
@@ -34,17 +59,37 @@ export const settleStatement = <A>(statements: readonly A[], index: number, stat
 export const statementAt = <A>(statements: readonly A[], index: number): A =>
   (settled.get(statements)?.get(index) as A | undefined) ?? statements[index]!;
 
+/** `rewritten`, statement by statement `statements`, with what is kept beside them. */
+const rewrittenAs = <A>(statements: readonly A[], rewritten: readonly A[]): readonly A[] => {
+  const lengths = boundaries.get(statements);
+  if (lengths !== undefined) {
+    boundaries.set(rewritten, lengths);
+  }
+  const used = uses.get(statements);
+  if (used !== undefined) {
+    uses.set(rewritten, used);
+  }
+  return rewritten;
+};
+
 /** `rewritten`, statement by statement `statements`, with their locations and `roles`. */
 export const withRunningRoles = <A>(
   statements: readonly A[],
   rewritten: readonly A[],
   roles: readonly (RunningRole | undefined)[],
 ): readonly A[] => {
-  const lengths = boundaries.get(statements);
-  if (lengths !== undefined) {
-    boundaries.set(rewritten, lengths);
-  }
   running.set(rewritten, roles);
+  return rewrittenAs(statements, rewritten);
+};
+
+/** `rewritten`, statement by statement `statements`, with their locations and `prepared`. */
+export const withPreparedUses = <A>(
+  statements: readonly A[],
+  rewritten: readonly A[],
+  prepared: readonly (PreparedUse | undefined)[],
+): readonly A[] => {
+  rewrittenAs(statements, rewritten);
+  uses.set(rewritten, prepared);
   return rewritten;
 };
 
@@ -63,6 +108,7 @@ export const expandStatements = <A>(
   const expanded: A[] = [];
   const from: number[] = [];
   const roles: (RunningRole | undefined)[] = [];
+  const prepared: (PreparedUse | undefined)[] = [];
   const counts = lengths === undefined ? undefined : lengths.map(() => 0);
   let changed = false;
   for (const [index, statement] of statements.entries()) {
@@ -74,6 +120,7 @@ export const expandStatements = <A>(
       expanded.push(item);
       from.push(at);
       roles.push(position === 0 ? role : inner(statement, role));
+      prepared.push(position === 0 ? preparedUse(statements, index) : undefined);
       if (counts !== undefined) {
         counts[document] = counts[document]! + 1;
       }
@@ -88,6 +135,9 @@ export const expandStatements = <A>(
   origins.set(expanded, from);
   if (roles.some((role) => role !== undefined)) {
     running.set(expanded, roles);
+  }
+  if (uses.has(statements)) {
+    uses.set(expanded, prepared);
   }
   return expanded;
 };
@@ -105,6 +155,12 @@ export const combineDocuments = <A>(parts: readonly (readonly A[])[]): readonly 
     running.set(
       combined,
       parts.flatMap((part) => running.get(part) ?? part.map(() => undefined)),
+    );
+  }
+  if (parts.some((part) => uses.has(part))) {
+    uses.set(
+      combined,
+      parts.flatMap((part) => part.map((_, index) => preparedUse(part, index))),
     );
   }
   if (parts.length > 1) {

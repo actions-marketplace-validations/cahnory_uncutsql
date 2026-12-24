@@ -1,6 +1,6 @@
 // `PREPARE`, positional parameters in replay, and the refusals of typed subscripts and field
-// selection (ADR 0057 Settled question 2, PGE-04-3). `EXECUTE` and `DEALLOCATE` (ADR 0075
-// Decision 6, PGS-04-2).
+// selection (ADR 0057 Settled question 2, PGE-04-3). The syntax of `EXECUTE` and `DEALLOCATE` (ADR
+// 0075 Decision 6, PGS-04-2); their replay is in `prepared-statements.test.ts`.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
@@ -192,11 +192,4 @@ test("EXECUTE and DEALLOCATE parse and print canonically", () => {
     run(documentCodec.decode("EXECUTE q; DEALLOCATE q; DEALLOCATE ALL")).map(commandTag),
     ["EXECUTE", "DEALLOCATE", "DEALLOCATE ALL"],
   );
-});
-
-test("replay does not model EXECUTE and DEALLOCATE yet: one diagnostic each", () => {
-  const message = "NotModelledYet: EXECUTE and DEALLOCATE are not supported yet";
-  for (const sql of ["EXECUTE q($1)", "DEALLOCATE q", "DEALLOCATE ALL"]) {
-    assert.deepEqual(diagnostics(sql), [message], sql);
-  }
 });

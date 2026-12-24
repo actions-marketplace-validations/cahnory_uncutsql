@@ -129,6 +129,7 @@ import { boundColumns, treeRelations, writtenKeys } from "./partition-tree.ts";
 import { isPartitioned } from "./partitioning.ts";
 import { partitionKeys } from "./partitions.ts";
 import { hasRowSecurity } from "./policies.ts";
+import { argumentsQuery } from "./prepared-statements.ts";
 import { partCtes } from "./query-nodes.ts";
 import { createTableInsert } from "./query-result-types.ts";
 import { partsRewrite, ruleRewrite } from "./rule-rewrite.ts";
@@ -2649,10 +2650,10 @@ export const flowLowering = (statements: readonly Statement[]) => {
         return () => flows;
       }
       case "CreateTableAs": {
-        const { query } = statement;
+        // `EXECUTE` is replaced by the prepared query before replay.
+        const query = statement.query as Query;
         // The query runs before the table exists: its names resolve without the new table.
-        const source =
-          query._tag === "ExecutePrepared" ? query : qualified(query, state.temporaries);
+        const source = qualified(query, state.temporaries);
         const target =
           statement.persistence === "TEMP" || statement.persistence === "TEMPORARY"
             ? { name: statement.name, schema: temporarySchema }
@@ -2666,10 +2667,19 @@ export const flowLowering = (statements: readonly Statement[]) => {
             ...location,
           };
           // A table that existed is not created, and its query does not run.
-          if (statement.noData === true || !own.length || source._tag === "ExecutePrepared") {
+          const args = state.structure.executeArguments;
+          // Without data the query does not run; the arguments of an `EXECUTE` still do.
+          const run: DataStatement | undefined = !own.length
+            ? undefined
+            : statement.noData !== true
+              ? createTableInsert(target, source)
+              : args && callsVolatileDeclared(args, state.structure)
+                ? { _tag: "QueryStatement", query: argumentsQuery(args) }
+                : undefined;
+          if (run === undefined) {
             return structural;
           }
-          const written = writeFlows(createTableInsert(target, source), state);
+          const written = writeFlows(run, state);
           return [structural, ...written.map((flow) => ({ ...flow, ...location }))];
         };
       }

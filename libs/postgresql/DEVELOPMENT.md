@@ -2212,8 +2212,8 @@ or read them as typed (`extension-language-service`, `enum-literals`, `create-ta
   query's (its refusals stop the statement); the columns come from `queryResultTypes` over the
   structure at the statement, temporary tables included, renamed by the column list, nullable, with
   no default or constraint. `DuplicateColumn`, `IncompatibleChange` (`too many column names were
-  specified`), `NotModelledYet` (`AS EXECUTE`; a column of an untyped type, with the cast hint; columns
-  the helper cannot know), `InvalidTemporaryTable` (`ON COMMIT` on a table that is not temporary; a
+  specified`), `NotModelledYet` (a column of an untyped type, with the cast hint; columns the helper
+  cannot know; `AS EXECUTE` is [PGS-04-3](#prepared-statements-pgs-04-3)), `InvalidTemporaryTable` (`ON COMMIT` on a table that is not temporary; a
   temporary table in another schema). `ON COMMIT DROP` is as for `CREATE TEMPORARY TABLE`;
   `DELETE ROWS` and `PRESERVE ROWS` have no structural effect. `UNLOGGED`, `USING`, `WITH (…)` and
   `TABLESPACE` are table properties as for `CREATE TABLE` (ADR 0056 Decision 2.6; section "Table
@@ -4377,7 +4377,7 @@ Every form below is read where PostgreSQL reads it and decodes to its value. Not
 
 **Parameters.** `$n` is the token `parameterValue` (`./tokens`, node kind `Parameter`) and the primary `ParameterReference` (`index`); a number past int4 is `parameter number too large`, a word right after it `trailing junk after parameter`; `$0` parses. Replay gives it a value only in a SQL-standard function body (the n-th input argument, named or not, `OUT` excluded) and in `PREPARE`; elsewhere, or past the last parameter, it is `IncompatibleChange` with `there is no parameter $n` (42P02, checked natively). A `$n` in a function's argument default is refused too.
 
-**`PREPARE name [(type, …)] AS statement`** is the statement `Prepare` (`statement` is a `Preparable`: query, `VALUES`, `INSERT`, `UPDATE`, `DELETE` or `MERGE`). Replay checks the statement's names as at its run and does nothing else: no structure change, no prepared-name registry, no data flow (`dataFacts` is not fed; the flow is an empty `StructureFlow`). `$n` is typed by the declared types and is untyped past them. `EXECUTE` and `DEALLOCATE` belong to the operational roadmap; `CREATE TABLE … AS EXECUTE` now replays to `NotModelledYet`. The PostgreSQL driver still refuses `PREPARE`.
+**`PREPARE name [(type, …)] AS statement`** is the statement `Prepare` (`statement` is a `Preparable`: query, `VALUES`, `INSERT`, `UPDATE`, `DELETE` or `MERGE`). Replay checks the statement's names as at its run and does nothing else: no structure change, no prepared-name registry, no data flow (`dataFacts` is not fed; the flow is an empty `StructureFlow`). `$n` is typed by the declared types and is untyped past them. Replay of `EXECUTE`, `DEALLOCATE` and the prepared names: [Prepared statements (PGS-04-3)](#prepared-statements-pgs-04-3). The PostgreSQL driver still refuses `PREPARE`.
 
 **Subscripts and field selection.** `SubscriptExpression` (`subscripts`: `{ kind: "index" }` or `{ kind: "slice", lower?, upper? }`, one node per run of `[…]`) and `FieldSelection` (`field`) are read after a column, a parameter or a parenthesized expression, as `opt_indirection` of `gram.y` has it: `f(x)[1]` and `ARRAY[1][1]` are not read. One slice makes the whole run slices, and a plain `[n]` in it reads as `[1:n]`, as PostgreSQL reads it (`a[1:2][3]` prints `a[1:2][1:3]`). The printer writes a column in parentheses before `.field` (`(a).f`; `a.f` is a column of table `a`) and a slice run in parentheses before another (`(a[1:2])[3]`). `(expr).*` and a subscript or field after a subquery `(SELECT …)[1]` are not read yet (PGE-06). `queryResultTypes` types an array element as its element type and a slice as the array, a `point` element as `double precision`, a field by the composite type's attribute, `$n` by its parameter; the result column is named as `FigureColname` does (`ia[1]` is `ia`, `(p).x` is `x`). `analyseQuery` returns the refusals found while typing, reported where a query is typed (`CREATE TABLE … AS`, a function body, `PREPARE`): a subscript of a built-in type or a user type that has none is `IncompatibleChange` with `cannot subscript type T because it does not support subscripting` (42804, checked natively), a field the composite type lacks is `UndeclaredColumn` with `column "f" not found in data type T` (42703). A field of a non-composite type, other types' subscripts (`jsonb`, `int2vector`, `box`…) and `ROW(…)::composite` fields over an unresolved cast type stay untyped (PGE-06). In data flows these values are `Opaque` over their reads, and never a key value.
 
@@ -6296,7 +6296,7 @@ In every document (ADR 0075 Decision 4; `transactionRules` in `database.ts`; `te
 
 T1. Where the transaction state comes from. Whether a transaction is open at a statement, which savepoints exist, what a rollback undoes and which gid is held depend only on the transaction statements of the document, not on the structure. One module, `model/transactions.ts`, reads them from the statements, as `model/current-role.ts` does for the role, and every reader uses it: the replay walk, the block rules, the current role, the scans made before the walk. The rules that need the structure (a partitioned target, a slot name) stay in the walk. State is per document; each document starts with no transaction.
 
-T2. Saving and restoring. The walk saves its state at a `BEGIN`, a `SAVEPOINT` or an `AND CHAIN` only when a later statement of the document restores or holds it, so a generated migration, which never rolls back, copies nothing. Restoring refills the live containers in place, because helpers keep references to them. Everything `ReplayCopy` holds is restored, except the diagnostics already reported and the data statements already told (`dataFacts`). `DECLARE EXTERNAL` inside an undone part is undone like the rest. The scans made over the whole document before the walk (declared relations, functions, extensions, types) skip the statements a rollback undoes. Prepared statements, when replay keeps them (PGS-04), are not restored.
+T2. Saving and restoring. The walk saves its state at a `BEGIN`, a `SAVEPOINT` or an `AND CHAIN` only when a later statement of the document restores or holds it, so a generated migration, which never rolls back, copies nothing. Restoring refills the live containers in place, because helpers keep references to them. Everything `ReplayCopy` holds is restored, except the diagnostics already reported and the data statements already told (`dataFacts`). `DECLARE EXTERNAL` inside an undone part is undone like the rest. The scans made over the whole document before the walk (declared relations, functions, extensions, types) skip the statements a rollback undoes. Prepared statements are not restored (PGS-04-3).
 
 T3. Undone flows. The flows of undone statements become structure flows without steps that keep their costs, as in SQLite (`rolledBack` in `libs/sqlite/src/data-flow.ts`). The PostgreSQL package has its own copy of this helper: core's public API does not change for it. `onDataStatement` still reports every data statement.
 
@@ -6513,3 +6513,18 @@ E12. Limits and interim state. PostgreSQL refuses `ALTER`, `DROP` and `TRUNCATE`
 - Every `DECLARE` but `DECLARE EXTERNAL <kind>` is a cursor, `DECLARE external CURSOR …` included.
 - Interim replay: the new tags are `NotModelledYet`, one message per family. The driver still refuses them.
 - Breaking: `DECLARE` no longer fails with "EXTERNAL (other DECLARE statements are not supported)"; `Statement` has the new tags.
+
+### Prepared statements (PGS-04-3)
+
+`model/prepared-statements.ts` reads the names of each document and replaces `EXECUTE` and `CREATE TABLE … AS EXECUTE` by the statement they run (E3, E6); `preparedUse` (`documents.ts`) keeps the arguments, the refusal and the place of the `PREPARE` beside the array. The walk keeps what each `PREPARE` fixes (parameter types without modifiers, result columns), which no rollback restores, and checks the arguments and the result at the `EXECUTE`. Argument calls reach the flows through `Structure.executeArguments`. Tests: `tests/prepared-statements.test.ts`, `tests/native/prepared-statements.ts`.
+
+Refusals: `DuplicatePreparedStatement`, `UndeclaredPreparedStatement` (always shown by the editor), `WrongObjectKind` (`CREATE TABLE … AS EXECUTE` of a non-query) and `IncompatibleChange` (arguments, `cached plan must not change result type`), with PostgreSQL's messages.
+
+Known limits:
+
+- A parameter type PostgreSQL infers from its use is not inferred: the argument of an undeclared parameter is accepted, as is a `PREPARE` PostgreSQL refuses with 42P18.
+- A string argument its parameter's type cannot read (22P02) is accepted.
+- `set_config` in an argument changes no setting in replay; one in the prepared statement does.
+- Result columns are compared where both are known. For `RETURNING` they are read over the target only, so a column that `*` adds from `FROM`, `USING` or a `MERGE` source is not compared.
+
+Breaking changes: `EXECUTE`, `DEALLOCATE` and `CREATE TABLE … AS EXECUTE` no longer give `NotModelledYet`; an `EXECUTE` or `DEALLOCATE` of a name the document did not prepare, and a second `PREPARE` of a name, are refused.

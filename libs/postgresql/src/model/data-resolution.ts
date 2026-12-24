@@ -1862,6 +1862,8 @@ export const resolveDataStatement = (
       written: writes,
     }),
     viewWrite?._tag === "Table" ? viewWrite.levels : undefined,
+    // The arguments of an `EXECUTE` run with the statement (ADR 0075 Decision 6.2).
+    state.executeArguments,
   ];
   // An `INSTEAD OF` trigger may write anything.
   const unbounded =

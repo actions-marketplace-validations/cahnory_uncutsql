@@ -198,9 +198,9 @@ test("a RETURN body needs an assignment cast to the declared result", () => {
   }
 });
 
-test("AS EXECUTE is not modelled yet", () => {
+test("AS EXECUTE needs a prepared statement", () => {
   assert.deepEqual(diagnostics("CREATE TABLE public.t AS EXECUTE q"), [
-    "NotModelledYet: CREATE TABLE public.t AS EXECUTE: prepared statements are not supported yet",
+    'UndeclaredPreparedStatement: EXECUTE q: prepared statement "q" does not exist',
   ]);
 });
 

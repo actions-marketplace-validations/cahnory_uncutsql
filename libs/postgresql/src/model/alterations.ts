@@ -213,6 +213,8 @@ export interface Structure {
   readonly enums: ReadonlyMap<string, DatabaseEnum>;
   /** The event triggers, by name (ADR 0061 Decision 10.3). */
   readonly eventTriggers?: Map<string, DatabaseEventTrigger>;
+  /** The arguments of the `EXECUTE` that runs the statement being read (ADR 0075 Decision 6.2). */
+  readonly executeArguments?: readonly Expression[] | undefined;
   /** The managed members of the external publications, by name (ADR 0073 Decision 17.3). */
   readonly externalPublicationMembers?: Map<string, DatabasePublication>;
   /** Every external table of the document (ADR 0024 Decision 3). */

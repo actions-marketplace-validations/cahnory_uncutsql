@@ -212,6 +212,7 @@ import type { SecurityLabel } from "./codecs/security-label.ts";
 import { positionCopyQuery } from "./codecs/session-data.ts";
 import type {
   Insert,
+  Preparable,
   Prepare,
   QueryStatement,
   SequencePositionCopy,
@@ -240,6 +241,7 @@ import type { TypeName } from "./codecs/type-name.ts";
 import {
   combineDocuments,
   expandStatements,
+  preparedUse,
   runningRole,
   settleStatement,
   statementAt,
@@ -793,6 +795,14 @@ import {
   setReturningCall,
 } from "./model/policies.ts";
 import { concurrentlyRefusal, notPopulated, unpopulatedRead } from "./model/population.ts";
+import {
+  argumentProblem,
+  preparedColumns,
+  preparedParameterTypes,
+  resultChanged,
+  withPreparedStatements,
+} from "./model/prepared-statements.ts";
+import type { PreparedFacts } from "./model/prepared-statements.ts";
 import { changePrivileges, isClusterPrivileges } from "./model/privilege-statements.ts";
 import { privilegeVerb, targetObjects } from "./model/privilege-targets.ts";
 import {
@@ -2235,13 +2245,9 @@ const strayParameter = (statement: Statement): number | undefined => {
   return taggedNodes(held, "ParameterReference")[0]?.["index"] as number | undefined;
 };
 
-/** Why replay does not model a statement of prepared statements or cursors yet. */
+/** Why replay does not model a statement of cursors yet. */
 const unmodelledSessionStatement = ({ _tag }: Statement): string | undefined => {
   switch (_tag) {
-    case "Execute":
-    case "Deallocate":
-    case "DeallocateAll":
-      return "EXECUTE and DEALLOCATE are not supported yet";
     case "DeclareCursor":
     case "Fetch":
     case "CloseCursor":
@@ -2528,12 +2534,13 @@ export const toDatabaseSchema = (
   replay(expandSchemaElements(statements), side, options);
 
 /**
- * The statements the replay reads: the role words named after the role switches, then each
- * `CREATE SCHEMA` with elements replaced by the plan of its elements.
+ * The statements the replay reads: each `EXECUTE` replaced by the statement it runs, the role words
+ * named after the role switches, then each `CREATE SCHEMA` with elements replaced by the plan of
+ * its elements.
  */
 const expandSchemaElements = (statements: readonly Statement[]): readonly Statement[] =>
   expandStatements(
-    applyRoleSwitches(statements),
+    applyRoleSwitches(withPreparedStatements(statements)),
     (statement) => {
       const plan = statement._tag === "CreateSchema" ? schemaPlan(statement) : undefined;
       return plan?.kind === "expand" ? plan.statements : undefined;
@@ -2861,6 +2868,8 @@ interface ReplayCopy {
   readonly operators: ReadonlyMap<string, DatabaseOperator>;
   readonly origin: ReadonlyMap<string, number>;
   readonly policies: ReadonlyMap<string, DatabasePolicy>;
+  /** What each `PREPARE` fixes. No rollback restores or removes one (ADR 0075 Decision 3.3). */
+  readonly preparedFacts: ReadonlyMap<string, PreparedFacts>;
   readonly publications: ReadonlyMap<string, DatabasePublication>;
   readonly relations: ReadonlyMap<string, DatabaseTable>;
   /** The extensions of the walked statements that a `DROP EXTENSION` took out of the scan. */
@@ -14012,6 +14021,9 @@ const replayWalk = (
     };
     /** What the data statements read and write, told at the end of the replay. */
     const dataFacts: DataFact[] = [...(from?.dataFacts ?? [])];
+    const preparedFacts = new Map<string, PreparedFacts>(from?.preparedFacts);
+    // The arguments of the `EXECUTE` that runs the statement being read.
+    let executeArguments: readonly Expression[] | undefined;
     /** The external uses of the tables a data statement, or one of its data-modifying CTEs, names. */
     const relate = (statement: DataStatement) => {
       const named =
@@ -14156,7 +14168,7 @@ const replayWalk = (
      * and nothing else happens, so it has no structural effect and no data flow. `$n` is typed by
      * the declared types and untyped past them.
      */
-    const prepared = (statement: Prepare) => {
+    const prepared = (statement: Prepare, position: number) => {
       const identity = statementIdentity(statement);
       const inner = statement.statement;
       relate(inner);
@@ -14166,16 +14178,50 @@ const replayWalk = (
       for (const { identity: where, refusal, verb } of refusals) {
         refused(where, verb, refusal);
       }
-      if (inner._tag !== "QueryStatement") {
-        return;
+      const types = preparedParameterTypes(statement.types);
+      if (inner._tag === "QueryStatement") {
+        for (const found of analysed(inner.query, undefined, types).problems) {
+          report(identity, found.code, `PREPARE ${statement.name}: ${found.message}`);
+        }
       }
-      const declared = (statement.types ?? []).map((type) => {
-        const found = toDataType(type as TypeName);
-        return Result.isSuccess(found) ? found.success : undefined;
-      });
-      for (const found of analysed(inner.query, undefined, declared).problems) {
-        report(identity, found.code, `PREPARE ${statement.name}: ${found.message}`);
-      }
+      preparedFacts.set(preparedKey(position), { columns: resultColumns(inner, types), types });
+    };
+    /** The result columns of a prepared statement over what the replay holds now. */
+    const resultColumns = (inner: Preparable, types: PreparedFacts["types"]) => {
+      const query = preparedColumns(inner);
+      return query === undefined
+        ? undefined
+        : analysed(qualified(query, temporaries), undefined, types).columns;
+    };
+    /** A prepared statement of the document is found by the index of its `PREPARE`. */
+    const preparedKey = (position: number, at?: number): string => {
+      const location = statementLocation(statements, position);
+      return `${location.document ?? 0}:${at ?? location.statement}`;
+    };
+    /** Why the `EXECUTE` at `position` cannot run `statement`, its prepared statement. */
+    const executeProblem = (statement: Statement, position: number) => {
+      const { call, name } = preparedUse(statements, position)!;
+      const facts = preparedFacts.get(preparedKey(position, call!.preparedAt));
+      const schema = modelUserTypes<DatabaseSchema>(declaredSchema());
+      const problem =
+        argumentProblem(call!, name, facts?.types ?? [], {
+          aggregates: [...functions.values()].filter(isAggregate),
+          analyse: (query) => analysed(query),
+          casts: schema.casts,
+          declaresFunction: (called) => [...functions.values()].some((fn) => fn.name === called),
+          domains: schema.domains,
+        }) ??
+        resultChanged(
+          facts?.columns,
+          facts &&
+            resultColumns(
+              statement._tag === "CreateTableAs"
+                ? { _tag: "QueryStatement", query: statement.query as Query }
+                : (statement as Preparable),
+              facts.types,
+            ),
+        );
+      return problem && { ...problem, message: `EXECUTE ${name}: ${problem.message}` };
     };
     /** The identity position copy (ADR 0047 Decision 6 (j)): it reads, and changes no structure. */
     const copyPosition = (statement: SequencePositionCopy, position: number) => {
@@ -14317,15 +14363,8 @@ const replayWalk = (
         statement.name,
       );
       const label = `CREATE TABLE ${identity.schema}.${identity.name} AS`;
-      const { query } = statement;
-      if (query._tag === "ExecutePrepared") {
-        report(
-          identity,
-          NotModelledYet,
-          `${label} EXECUTE: prepared statements are not supported yet`,
-        );
-        return;
-      }
+      // `EXECUTE` is replaced by the prepared query, or refused before this.
+      const query = statement.query as Query;
       if (temporary && identity.schema !== temporarySchema) {
         report(
           identity,
@@ -14376,7 +14415,12 @@ const replayWalk = (
       if (statement.noData !== true && readUnpopulated(source, identity, label)) {
         return;
       }
-      const analysis = analysed(source);
+      const executed = preparedUse(statements, position)?.call;
+      const analysis = analysed(
+        source,
+        undefined,
+        executed && preparedFacts.get(preparedKey(position, executed.preparedAt))?.types,
+      );
       for (const found of analysis.problems) {
         report(identity, found.code, `${label} ${found.message}`);
       }
@@ -14537,6 +14581,9 @@ const replayWalk = (
       domains,
       enums,
       eventTriggers,
+      get executeArguments() {
+        return executeArguments;
+      },
       externalEnums: documentEnums,
       externalPublicationMembers,
       externalTables: documentTables,
@@ -14777,7 +14824,10 @@ const replayWalk = (
      * The containers that hold the state of the walk, which `copy` gives and a rollback restores:
      * new state joins this list, or `ReplayCopy` does not type.
      */
-    const containers = (): Omit<ReplayCopy, "dataFacts" | "diagnostics" | "removedExtensions"> => ({
+    const containers = (): Omit<
+      ReplayCopy,
+      "dataFacts" | "diagnostics" | "preparedFacts" | "removedExtensions"
+    > => ({
       accessMethods,
       addedLabels,
       adopting,
@@ -15077,7 +15127,20 @@ const replayWalk = (
         locate(before, position);
         continue;
       }
-      // Until PGS-04-3 and PGS-04-4: reported once, changing nothing.
+      // A prepared statement name that cannot be used: the statement stays as written.
+      const use = preparedUse(statements, position);
+      executeArguments = use?.call?.arguments;
+      if (use?.refusal !== undefined && statement._tag !== "Prepare") {
+        report(statementIdentity(statement), use.refusal.code, use.refusal.message);
+        locate(before, position);
+        continue;
+      }
+      if (statement._tag === "Deallocate" || statement._tag === "DeallocateAll") {
+        onStatement?.(position, statement, replayState)?.();
+        locate(before, position);
+        continue;
+      }
+      // Until PGS-04-4: reported once, changing nothing.
       const unmodelled = unmodelledSessionStatement(statement);
       if (unmodelled !== undefined) {
         report(statementIdentity(statement), NotModelledYet, unmodelled);
@@ -15085,7 +15148,7 @@ const replayWalk = (
         continue;
       }
       // `$n` has a value only in a SQL-standard function body and in PREPARE.
-      const stray = strayParameter(statement);
+      const stray = use?.call === undefined ? strayParameter(statement) : undefined;
       if (stray !== undefined) {
         report(
           statementIdentity(statement),
@@ -15102,6 +15165,13 @@ const replayWalk = (
       );
       if (misplaced !== undefined) {
         report(statementIdentity(statement), "IncompatibleChange", misplaced);
+        locate(before, position);
+        continue;
+      }
+      const unexecutable =
+        use?.call === undefined ? undefined : executeProblem(statement, position);
+      if (unexecutable !== undefined) {
+        report({ name: use!.name }, unexecutable.code, unexecutable.message);
         locate(before, position);
         continue;
       }
@@ -15244,7 +15314,15 @@ const replayWalk = (
           refresh(statement, position);
           break;
         case "Prepare":
-          prepared(statement);
+          {
+            const reported = diagnostics.length;
+            prepared(statement, position);
+            // PostgreSQL analyses the statement before it finds the name taken.
+            const taken = use?.refusal;
+            if (taken !== undefined && diagnostics.length === reported) {
+              report(statementIdentity(statement), taken.code, taken.message);
+            }
+          }
           break;
         case "SetConstraints":
           setConstraints(statement, paths?.[position]);
@@ -15876,6 +15954,7 @@ const replayWalk = (
       ...containers(),
       dataFacts,
       diagnostics,
+      preparedFacts,
       removedExtensions: [...scannedExtensions.keys()].filter(
         (name) => !declaredExtensions.has(name),
       ),

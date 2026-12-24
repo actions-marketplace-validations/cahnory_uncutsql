@@ -35,7 +35,9 @@ import type { NativeServer } from "./server.ts";
 import { throughModel } from "./table-properties.ts";
 
 /** The diagnostics of replaying `sql`. */
-const replayed = async (sql: string): Promise<readonly { code: string; message: string }[]> => {
+export const replayed = async (
+  sql: string,
+): Promise<readonly { code: string; message: string }[]> => {
   const result = await Effect.runPromise(
     Effect.result(
       Effect.flatMap(dialect.parse(sql), (ast) => dialect.toDatabaseSchema(ast, "after")),

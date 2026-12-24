@@ -433,8 +433,11 @@ To apply those migrations, also install
   Array subscripts and slices (`a[1]`, `a[1:2]`, `m[1][2]`) and composite field selection
   (`(expr).field`) are read and typed; a subscript of a type that has none or a field the composite
   type lacks is refused with PostgreSQL's message. `PREPARE` is not run by the migration runner.
-  `EXECUTE`, `DEALLOCATE`, `DECLARE … CURSOR`, `FETCH`, `MOVE` and `CLOSE` are read, but refused
-  (`NotModelledYet`): they are not supported yet.
+  `EXECUTE` and `CREATE TABLE … AS EXECUTE` of a statement prepared in the same file are read as
+  that statement, and `DEALLOCATE` removes its name. A name the file did not prepare or prepared
+  twice, wrong arguments and a changed result type are refused as PostgreSQL refuses them. The
+  migration runner does not run these statements. `DECLARE … CURSOR`, `FETCH`, `MOVE` and `CLOSE`
+  are read, but refused (`NotModelledYet`): they are not supported yet.
 
 - **Queries** (`SELECT`, with or without a select list or `FROM`; `VALUES`; `TABLE [ONLY] t`; set
   operations and parenthesized queries), in the forms of view queries below. They change nothing: the

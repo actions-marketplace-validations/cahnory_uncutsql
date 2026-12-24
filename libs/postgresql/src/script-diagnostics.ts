@@ -10,6 +10,7 @@ import type { Statement } from "./codecs/schema.ts";
 import { toDatabaseSchema } from "./database.ts";
 import { userMappingId } from "./model/foreign-data.ts";
 import { defaultNamespace } from "./model/identity.ts";
+import { withPreparedStatements } from "./model/prepared-statements.ts";
 import { readOnlyTransaction } from "./model/read-only.ts";
 import { schemaName } from "./model/schema-elements.ts";
 import {
@@ -466,7 +467,12 @@ const external = (statements: readonly Statement[], names: DeclaredNames) => {
       const written = value === undefined ? undefined : writtenTextSearchName(value);
       return written !== undefined && !names.textSearch.has(`configuration:${written.name}`);
     }
-    if (!code.startsWith("Undeclared") || message.includes("declared later")) {
+    if (
+      !code.startsWith("Undeclared") ||
+      // No other document can declare a prepared statement.
+      code === "UndeclaredPreparedStatement" ||
+      message.includes("declared later")
+    ) {
       return false;
     }
     if (code === "UndeclaredConstraint") {
@@ -697,10 +703,12 @@ export interface ScriptDiagnostics {
   readonly shown: ReadonlyMap<number, readonly DiffDiagnostic[]>;
 }
 
-export const scriptDiagnostics = (statements: readonly Statement[]): ScriptDiagnostics => {
+export const scriptDiagnostics = (written: readonly Statement[]): ScriptDiagnostics => {
+  // Names and effects are those of the statements an `EXECUTE` runs.
+  const statements = withPreparedStatements(written);
   const failed = new Set<number>();
   const shown = new Map<number, DiffDiagnostic[]>();
-  const result = Effect.runSync(Effect.result(toDatabaseSchema(statements)));
+  const result = Effect.runSync(Effect.result(toDatabaseSchema(written)));
   const diagnostics = result._tag === "Success" ? [] : result.failure.diagnostics;
   const transactions = transactionsOf(statements);
   const paths = searchPathsOf(statements, transactions);

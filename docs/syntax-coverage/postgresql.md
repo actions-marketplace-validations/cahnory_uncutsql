@@ -8,7 +8,7 @@ Each form of the PostgreSQL 18 grammar has example statements (probes) that the 
 
 Coverage: **94.3%**. Of 1856 forms, 1751 are covered, 1 partial and 104 missing; 3721 of 3989 probes parse.
 
-Modelled: **92.7%**. Of 3989 probes, 3629 are modelled, 17 refused by design, 22 not modelled yet, 53 blocked by setup and 0 defects; 268 do not parse.
+Modelled: **92.8%**. Of 3989 probes, 3637 are modelled, 17 refused by design, 14 not modelled yet, 53 blocked by setup and 0 defects; 268 do not parse.
 
 Rejection probes: the dialect refuses 1219 of 1219.
 
@@ -19,7 +19,7 @@ Model defects: none.
 | [CREATE TABLE](#create-table) | 100.0% | 43 | 43 | 0 | 0 | 91 / 91 | 100.0% | 91 / 91 | 0 | 0 | 0 | 0 |
 | [CREATE TABLE: column constraints](#create-table-column-constraints) | 100.0% | 24 | 24 | 0 | 0 | 59 / 59 | 100.0% | 59 / 59 | 0 | 0 | 0 | 0 |
 | [CREATE TABLE: table constraints](#create-table-table-constraints) | 100.0% | 33 | 33 | 0 | 0 | 73 / 73 | 100.0% | 73 / 73 | 0 | 0 | 0 | 0 |
-| [CREATE TABLE AS](#create-table-as) | 100.0% | 13 | 13 | 0 | 0 | 27 / 27 | 92.3% | 25 / 27 | 0 | 2 | 0 | 0 |
+| [CREATE TABLE AS](#create-table-as) | 100.0% | 13 | 13 | 0 | 0 | 27 / 27 | 100.0% | 27 / 27 | 0 | 0 | 0 | 0 |
 | [ALTER TABLE: forms](#alter-table-forms) | 100.0% | 5 | 5 | 0 | 0 | 11 / 11 | 100.0% | 11 / 11 | 0 | 0 | 0 | 0 |
 | [ALTER TABLE: columns](#alter-table-columns) | 100.0% | 28 | 28 | 0 | 0 | 76 / 76 | 100.0% | 76 / 76 | 0 | 0 | 0 | 0 |
 | [ALTER TABLE: constraints](#alter-table-constraints) | 100.0% | 11 | 11 | 0 | 0 | 34 / 34 | 100.0% | 34 / 34 | 0 | 0 | 0 | 0 |
@@ -91,7 +91,7 @@ Model defects: none.
 | [Transactions](#transactions) | 100.0% | 24 | 24 | 0 | 0 | 71 / 71 | 100.0% | 71 / 71 | 2 | 0 | 0 | 0 |
 | [Session: SET, RESET, SHOW](#session-set-reset-show) | 100.0% | 23 | 23 | 0 | 0 | 61 / 61 | 100.0% | 61 / 61 | 0 | 0 | 0 | 0 |
 | [Session: DISCARD, LOAD, notifications](#session-discard-load-notifications) | 0.0% | 5 | 0 | 0 | 5 | 0 / 13 | 0.0% | 0 / 13 | 0 | 0 | 0 | 0 |
-| [Prepared statements](#prepared-statements) | 100.0% | 4 | 4 | 0 | 0 | 16 / 16 | 50.0% | 10 / 16 | 0 | 6 | 0 | 0 |
+| [Prepared statements](#prepared-statements) | 100.0% | 4 | 4 | 0 | 0 | 16 / 16 | 100.0% | 16 / 16 | 0 | 0 | 0 | 0 |
 | [Cursors](#cursors) | 100.0% | 22 | 22 | 0 | 0 | 58 / 58 | 0.0% | 0 / 58 | 0 | 14 | 44 | 0 |
 | [DO and CALL](#do-and-call) | 0.0% | 4 | 0 | 0 | 4 | 0 / 9 | 0.0% | 0 / 9 | 0 | 0 | 0 | 0 |
 | [Maintenance: VACUUM and ANALYZE](#maintenance-vacuum-and-analyze) | 0.0% | 26 | 0 | 0 | 26 | 0 / 74 | 0.0% | 0 / 74 | 0 | 0 | 0 | 0 |
@@ -114,7 +114,7 @@ Model defects: none.
 | [XML functions and predicates](#xml-functions-and-predicates) | 100.0% | 19 | 19 | 0 | 0 | 42 / 42 | 100.0% | 42 / 42 | 0 | 0 | 0 | 0 |
 | [SQL/JSON](#sqljson) | 100.0% | 37 | 37 | 0 | 0 | 139 / 139 | 100.0% | 139 / 139 | 0 | 0 | 0 | 0 |
 | [Data types](#data-types) | 100.0% | 122 | 122 | 0 | 0 | 160 / 160 | 100.0% | 160 / 160 | 0 | 0 | 0 | 0 |
-| **All** | 94.3% | 1856 | 1751 | 1 | 104 | 3721 / 3989 | 92.7% | 3646 / 3989 | 17 | 22 | 53 | 0 |
+| **All** | 94.3% | 1856 | 1751 | 1 | 104 | 3721 / 3989 | 92.8% | 3654 / 3989 | 17 | 14 | 53 | 0 |
 
 ## CREATE TABLE
 
@@ -236,7 +236,7 @@ Model defects: none.
 | Form | Status | Parsed | Model | Modelled |
 | ---- | ------ | ------ | ----- | -------- |
 | [CREATE TABLE … AS query](https://www.postgresql.org/docs/18/sql-createtableas.html) | covered | 4 / 4 | modelled | 4 / 4 |
-| [CREATE TABLE … AS EXECUTE](https://www.postgresql.org/docs/18/sql-createtableas.html) | covered | 2 / 2 | not modelled | 0 / 2 |
+| [CREATE TABLE … AS EXECUTE](https://www.postgresql.org/docs/18/sql-createtableas.html) | covered | 2 / 2 | modelled | 2 / 2 |
 | [CREATE TABLE … ( column_name [, ...] ) AS](https://www.postgresql.org/docs/18/sql-createtableas.html) | covered | 2 / 2 | modelled | 2 / 2 |
 | [CREATE [ GLOBAL \| LOCAL ] { TEMPORARY \| TEMP } TABLE … AS](https://www.postgresql.org/docs/18/sql-createtableas.html) | covered | 6 / 6 | modelled | 6 / 6 |
 | [CREATE UNLOGGED TABLE … AS](https://www.postgresql.org/docs/18/sql-createtableas.html) | covered | 1 / 1 | modelled | 1 / 1 |
@@ -248,13 +248,6 @@ Model defects: none.
 | [CREATE TABLE … TABLESPACE … AS](https://www.postgresql.org/docs/18/sql-createtableas.html) | covered | 1 / 1 | modelled | 1 / 1 |
 | [CREATE TABLE … AS … WITH [ NO ] DATA](https://www.postgresql.org/docs/18/sql-createtableas.html) | covered | 2 / 2 | modelled | 2 / 2 |
 | [CREATE TABLE … AS with every option](https://www.postgresql.org/docs/18/sql-createtableas.html) | covered | 1 / 1 | modelled | 1 / 1 |
-
-<details><summary>Probes not modelled yet</summary>
-
-- CREATE TABLE … AS EXECUTE: `CREATE TABLE rel_t AS EXECUTE rel_q` — NotModelledYet: CREATE TABLE public.rel_t AS EXECUTE: prepared statements are not supported yet
-- CREATE TABLE … AS EXECUTE: `CREATE TABLE rel_t AS EXECUTE rel_qp (1)` — NotModelledYet: CREATE TABLE public.rel_t AS EXECUTE: prepared statements are not supported yet
-
-</details>
 
 ## ALTER TABLE: forms
 
@@ -1944,19 +1937,8 @@ Model defects: none.
 | ---- | ------ | ------ | ----- | -------- |
 | [PREPARE name AS statement](https://www.postgresql.org/docs/18/sql-prepare.html) | covered | 8 / 8 | modelled | 8 / 8 |
 | [PREPARE name ( data_type [, ...] ) AS statement](https://www.postgresql.org/docs/18/sql-prepare.html) | covered | 2 / 2 | modelled | 2 / 2 |
-| [EXECUTE name [ ( parameter [, ...] ) ]](https://www.postgresql.org/docs/18/sql-execute.html) | covered | 2 / 2 | not modelled | 0 / 2 |
-| [DEALLOCATE [ PREPARE ] { name \| ALL }](https://www.postgresql.org/docs/18/sql-deallocate.html) | covered | 4 / 4 | not modelled | 0 / 4 |
-
-<details><summary>Probes not modelled yet</summary>
-
-- EXECUTE name [ ( parameter [, ...] ) ]: `EXECUTE st_q0;` — NotModelledYet: EXECUTE and DEALLOCATE are not supported yet
-- EXECUTE name [ ( parameter [, ...] ) ]: `EXECUTE st_q2 (1, 'x');` — NotModelledYet: EXECUTE and DEALLOCATE are not supported yet
-- DEALLOCATE [ PREPARE ] { name \| ALL }: `DEALLOCATE st_q0;` — NotModelledYet: EXECUTE and DEALLOCATE are not supported yet
-- DEALLOCATE [ PREPARE ] { name \| ALL }: `DEALLOCATE PREPARE st_q0;` — NotModelledYet: EXECUTE and DEALLOCATE are not supported yet
-- DEALLOCATE [ PREPARE ] { name \| ALL }: `DEALLOCATE ALL;` — NotModelledYet: EXECUTE and DEALLOCATE are not supported yet
-- DEALLOCATE [ PREPARE ] { name \| ALL }: `DEALLOCATE PREPARE ALL;` — NotModelledYet: EXECUTE and DEALLOCATE are not supported yet
-
-</details>
+| [EXECUTE name [ ( parameter [, ...] ) ]](https://www.postgresql.org/docs/18/sql-execute.html) | covered | 2 / 2 | modelled | 2 / 2 |
+| [DEALLOCATE [ PREPARE ] { name \| ALL }](https://www.postgresql.org/docs/18/sql-deallocate.html) | covered | 4 / 4 | modelled | 4 / 4 |
 
 ## Cursors
 

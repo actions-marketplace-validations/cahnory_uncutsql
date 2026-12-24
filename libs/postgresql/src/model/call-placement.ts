@@ -55,6 +55,8 @@ export const callPlacementProblem = (
   node: unknown,
   /** The aggregates declared before the statement (`CREATE AGGREGATE`). */
   declared: readonly DatabaseFunction[] = [],
+  /** The place `node` is in, when it is not a statement. */
+  label?: string,
 ): string | undefined => {
   let first: string | undefined;
   const refuse = (message: string) => {
@@ -403,6 +405,6 @@ export const callPlacementProblem = (
     }
   };
 
-  walk(node, fresh);
+  walk(node, label === undefined ? fresh : within(fresh, label));
   return first;
 };
