@@ -27,6 +27,8 @@ import {
 } from "../../src/model/setting-values.ts";
 import { statements as pathStatements, setup } from "../search-path-statements.ts";
 import { refusedSettingForms, settingForms } from "../session-setting-forms.ts";
+import { dependentForms, independentForms } from "../value-setting-forms.ts";
+import type { ValueSettingForm } from "../value-setting-forms.ts";
 import { catalogSnapshot } from "./catalog.ts";
 import type { CatalogSnapshot } from "./catalog.ts";
 import type { NativeServer } from "./server.ts";
@@ -291,6 +293,40 @@ export const sessionSettingTests = (
   native: (name: string, body: (t: TestContext) => Promise<void>) => void,
   server: NativeServer,
 ): void => {
+  native("settings: the values that follow a setting, and those that do not", async (t) => {
+    await server.withDatabase(async (client) => {
+      for (const [forms, follows] of [
+        [dependentForms, true],
+        [independentForms, false],
+      ] as const) {
+        for (const form of forms) {
+          const plain = await storedUnder(client, form, form.start);
+          const changed = await storedUnder(client, form, form.set);
+          if (changed === undefined) {
+            t.diagnostic(`${form.name}: the server does not accept ${form.set}`);
+          } else if (follows) {
+            assert.notEqual(changed, plain, form.name);
+          } else {
+            assert.equal(changed, plain, form.name);
+          }
+        }
+      }
+    });
+  });
+
+  native("settings: a literal default is read when it is stored, a text one later", async () => {
+    await server.withDatabase(async (client) => {
+      await client.query("SET DateStyle TO SQL, DMY");
+      await client.query(
+        "CREATE TABLE t (i int, folded date DEFAULT '01/02/2020'::date, kept date DEFAULT '01/02/2020'::text::date)",
+      );
+      await client.query("SET DateStyle TO ISO, MDY");
+      await client.query("INSERT INTO t (i) VALUES (1)");
+      const { rows } = await client.query("SELECT folded::text, kept::text FROM t");
+      assert.deepEqual(rows, [{ folded: "2020-02-01", kept: "2020-01-02" }]);
+    });
+  });
+
   /** The catalog after `script`, read under the path the connection starts with. */
   const catalogAfter = async (...script: readonly string[]): Promise<CatalogSnapshot> => {
     let snapshot: CatalogSnapshot | undefined;
@@ -847,6 +883,58 @@ INSERT INTO p VALUES (1); INSERT INTO c VALUES (1);`;
       assert.deepEqual(failures, []);
     }),
   );
+};
+
+/** The start values replay assumes (planner decision S10), whatever the cluster's are. */
+const startSettings = [
+  "SET DateStyle TO ISO, MDY",
+  "SET IntervalStyle TO postgres",
+  "SET extra_float_digits TO 1",
+  "SET bytea_output TO hex",
+  "SET xmloption TO content",
+  "SET array_nulls TO on",
+  "SET TimeZone TO 'UTC'",
+  "SET lc_monetary TO 'C'",
+  "SET lc_numeric TO 'C'",
+  "SET lc_time TO 'C'",
+].join("; ");
+
+/**
+ * What `o` holds after the write of `form` under `set`, or the error, read under the start
+ * values; `undefined` when the server lacks what `set` names, such as a locale.
+ */
+const storedUnder = async (
+  client: pg.Client,
+  { setup, write }: ValueSettingForm,
+  set: string | undefined,
+): Promise<string | undefined> => {
+  await client.query("RESET ALL");
+  await client.query("BEGIN");
+  try {
+    await client.query(startSettings);
+    await client.query(setup);
+    if (set !== undefined) {
+      const known = await client.query(set).then(
+        () => true,
+        () => false,
+      );
+      if (!known) {
+        return undefined;
+      }
+    }
+    const failed = await client.query(write).then(
+      () => undefined,
+      (error: unknown) => (error as pg.DatabaseError).code,
+    );
+    if (failed !== undefined) {
+      return `error ${failed}`;
+    }
+    await client.query(startSettings);
+    const { rows } = await client.query<{ v: string }>("SELECT v::text AS v FROM o");
+    return rows.map((row) => row.v).join();
+  } finally {
+    await client.query("ROLLBACK");
+  }
 };
 
 const upper = (value: string): string => value.toUpperCase();

@@ -8,7 +8,7 @@ Each form of the PostgreSQL 18 grammar has example statements (probes) that the 
 
 Coverage: **93.1%**. Of 1856 forms, 1727 are covered, 1 partial and 128 missing; 3657 of 3989 probes parse.
 
-Modelled: **92.6%**. Of 3989 probes, 3619 are modelled, 17 refused by design, 12 not modelled yet, 9 blocked by setup and 0 defects; 332 do not parse.
+Modelled: **92.7%**. Of 3989 probes, 3629 are modelled, 17 refused by design, 2 not modelled yet, 9 blocked by setup and 0 defects; 332 do not parse.
 
 Rejection probes: the dialect refuses 1219 of 1219.
 
@@ -89,7 +89,7 @@ Model defects: none.
 | [TRUNCATE](#truncate) | 100.0% | 5 | 5 | 0 | 0 | 12 / 12 | 100.0% | 12 / 12 | 0 | 0 | 0 | 0 |
 | [COPY](#copy) | 0.0% | 33 | 0 | 0 | 33 | 0 / 73 | 0.0% | 0 / 73 | 0 | 0 | 0 | 0 |
 | [Transactions](#transactions) | 100.0% | 24 | 24 | 0 | 0 | 71 / 71 | 100.0% | 71 / 71 | 2 | 0 | 0 | 0 |
-| [Session: SET, RESET, SHOW](#session-set-reset-show) | 100.0% | 23 | 23 | 0 | 0 | 61 / 61 | 95.7% | 51 / 61 | 0 | 10 | 0 | 0 |
+| [Session: SET, RESET, SHOW](#session-set-reset-show) | 100.0% | 23 | 23 | 0 | 0 | 61 / 61 | 100.0% | 61 / 61 | 0 | 0 | 0 | 0 |
 | [Session: DISCARD, LOAD, notifications](#session-discard-load-notifications) | 0.0% | 5 | 0 | 0 | 5 | 0 / 13 | 0.0% | 0 / 13 | 0 | 0 | 0 | 0 |
 | [Prepared statements](#prepared-statements) | 50.0% | 4 | 2 | 0 | 2 | 10 / 16 | 50.0% | 10 / 16 | 0 | 0 | 0 | 0 |
 | [Cursors](#cursors) | 0.0% | 22 | 0 | 0 | 22 | 0 / 58 | 0.0% | 0 / 58 | 0 | 0 | 0 | 0 |
@@ -114,7 +114,7 @@ Model defects: none.
 | [XML functions and predicates](#xml-functions-and-predicates) | 100.0% | 19 | 19 | 0 | 0 | 42 / 42 | 100.0% | 42 / 42 | 0 | 0 | 0 | 0 |
 | [SQL/JSON](#sqljson) | 100.0% | 37 | 37 | 0 | 0 | 139 / 139 | 100.0% | 139 / 139 | 0 | 0 | 0 | 0 |
 | [Data types](#data-types) | 100.0% | 122 | 122 | 0 | 0 | 160 / 160 | 100.0% | 160 / 160 | 0 | 0 | 0 | 0 |
-| **All** | 93.1% | 1856 | 1727 | 1 | 128 | 3657 / 3989 | 92.6% | 3636 / 3989 | 17 | 12 | 9 | 0 |
+| **All** | 93.1% | 1856 | 1727 | 1 | 128 | 3657 / 3989 | 92.7% | 3646 / 3989 | 17 | 2 | 9 | 0 |
 
 ## CREATE TABLE
 
@@ -1886,11 +1886,11 @@ Model defects: none.
 
 | Form | Status | Parsed | Model | Modelled |
 | ---- | ------ | ------ | ----- | -------- |
-| [SET configuration_parameter { TO \| = } value](https://www.postgresql.org/docs/18/sql-set.html) | covered | 11 / 11 | partial | 9 / 11 |
+| [SET configuration_parameter { TO \| = } value](https://www.postgresql.org/docs/18/sql-set.html) | covered | 11 / 11 | modelled | 11 / 11 |
 | [SET configuration_parameter { TO \| = } DEFAULT](https://www.postgresql.org/docs/18/sql-set.html) | covered | 2 / 2 | modelled | 2 / 2 |
 | [SET SESSION configuration_parameter …](https://www.postgresql.org/docs/18/sql-set.html) | covered | 2 / 2 | modelled | 2 / 2 |
 | [SET LOCAL configuration_parameter …](https://www.postgresql.org/docs/18/sql-set.html) | covered | 2 / 2 | modelled | 2 / 2 |
-| [SET [ SESSION \| LOCAL ] TIME ZONE { value \| 'value' \| LOCAL \| DEFAULT }](https://www.postgresql.org/docs/18/sql-set.html) | covered | 10 / 10 | partial | 2 / 10 |
+| [SET [ SESSION \| LOCAL ] TIME ZONE { value \| 'value' \| LOCAL \| DEFAULT }](https://www.postgresql.org/docs/18/sql-set.html) | covered | 10 / 10 | modelled | 10 / 10 |
 | [SET SCHEMA 'value'](https://www.postgresql.org/docs/18/sql-set.html) | covered | 2 / 2 | modelled | 2 / 2 |
 | [SET NAMES 'value'](https://www.postgresql.org/docs/18/sql-set.html) | covered | 2 / 2 | modelled | 2 / 2 |
 | [SET NAMES DEFAULT](https://www.postgresql.org/docs/18/sql-set.html) | covered | 1 / 1 | modelled | 1 / 1 |
@@ -1909,21 +1909,6 @@ Model defects: none.
 | [SHOW TRANSACTION ISOLATION LEVEL](https://www.postgresql.org/docs/18/sql-show.html) | covered | 1 / 1 | modelled | 1 / 1 |
 | [SHOW SESSION AUTHORIZATION](https://www.postgresql.org/docs/18/sql-show.html) | covered | 1 / 1 | modelled | 1 / 1 |
 | [SHOW ALL](https://www.postgresql.org/docs/18/sql-show.html) | covered | 1 / 1 | modelled | 1 / 1 |
-
-<details><summary>Probes not modelled yet</summary>
-
-- SET configuration_parameter { TO \| = } value: `SET datestyle TO postgres, dmy;` — NotModelledYet: SET DateStyle is not modelled yet
-- SET configuration_parameter { TO \| = } value: `SET extra_float_digits = -1;` — NotModelledYet: SET extra_float_digits is not modelled yet
-- SET [ SESSION \| LOCAL ] TIME ZONE { value \| 'value' \| LOCAL \| DEFAULT }: `SET TIME ZONE 'Europe/Rome';` — NotModelledYet: SET TimeZone is not modelled yet
-- SET [ SESSION \| LOCAL ] TIME ZONE { value \| 'value' \| LOCAL \| DEFAULT }: `SET TIME ZONE -7;` — NotModelledYet: SET TimeZone is not modelled yet
-- SET [ SESSION \| LOCAL ] TIME ZONE { value \| 'value' \| LOCAL \| DEFAULT }: `SET TIME ZONE 5.5;` — NotModelledYet: SET TimeZone is not modelled yet
-- SET [ SESSION \| LOCAL ] TIME ZONE { value \| 'value' \| LOCAL \| DEFAULT }: `SET TIME ZONE INTERVAL '-08:00' HOUR TO MINUTE;` — NotModelledYet: SET TimeZone is not modelled yet
-- SET [ SESSION \| LOCAL ] TIME ZONE { value \| 'value' \| LOCAL \| DEFAULT }: `SET TIME ZONE INTERVAL '+02:00';` — NotModelledYet: SET TimeZone is not modelled yet
-- SET [ SESSION \| LOCAL ] TIME ZONE { value \| 'value' \| LOCAL \| DEFAULT }: `SET SESSION TIME ZONE 'UTC';` — NotModelledYet: SET TimeZone is not modelled yet
-- SET [ SESSION \| LOCAL ] TIME ZONE { value \| 'value' \| LOCAL \| DEFAULT }: `SET LOCAL TIME ZONE 'UTC';` — NotModelledYet: SET TimeZone is not modelled yet
-- SET [ SESSION \| LOCAL ] TIME ZONE { value \| 'value' \| LOCAL \| DEFAULT }: `SET TIME ZONE UTC;` — NotModelledYet: SET TimeZone is not modelled yet
-
-</details>
 
 ## Session: DISCARD, LOAD, notifications
 

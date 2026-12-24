@@ -1459,6 +1459,36 @@ replayed and generated, with the same checks as for tables. An object that a cat
 provides (such as the `btree` method or a `file_fdw` wrapper) is a member already: it takes no
 comment and cannot be altered or dropped in a schema file.
 
+### Session settings
+
+`SET`, `RESET`, `SHOW` and `set_config` are read with PostgreSQL's names, values and refusals. The
+migration driver does not run `SET`, `RESET` or `SHOW` yet. A setting lasts to the end of its file,
+`SET LOCAL` to the end of its transaction, and a rollback undoes both.
+
+These change what replay does:
+
+- `search_path`: how unqualified names resolve and where objects are created.
+- `session_replication_role` (which triggers, rules and foreign keys fire) and `row_security`.
+- `default_tablespace`, `default_table_access_method`, `default_text_search_config` and the
+  `default_transaction_*` modes.
+- `DateStyle`, `IntervalStyle`, `TimeZone`, `extra_float_digits`, `bytea_output`, `xmloption`,
+  `lc_monetary` and `array_nulls`: a value that follows one of them, such as `date_column::text`
+  or `'01/02/2020'::date`, is no longer exact once the setting differs from PostgreSQL's built-in
+  value (any `SET` of `TimeZone` or `lc_monetary` counts), so a data check can ask more or refuse.
+  An ISO date or a timestamp with its offset stays exact.
+
+Refused: `standard_conforming_strings = off` and `transform_null_equals = on`, which change how
+later text is read, and `set_config` whose setting or value replay cannot know.
+
+Limits:
+
+- Time zone names and locales are not checked: they depend on the server.
+- A literal default is read when the column's default is stored. Once a file has set one of the
+  settings it follows, a later insert does not take it as exact.
+- Under a changed setting, a literal of an array, range or composite type may be treated as
+  inexact even when it is not.
+- A setting changed in the body of a routine is not seen.
+
 ### Known limits
 
 What the model records without checking, and what it does not model. Each is a limit, not a

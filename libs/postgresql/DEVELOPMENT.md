@@ -6370,7 +6370,7 @@ Breaking changes: these statements no longer fail to parse (`The SET <word> stat
 
 `sessionSettingRefusal` (`model/setting-values.ts`) checks a parameter statement in PostgreSQL's order: the number of values (`settingText`), the name (`parameterName`), the context (`contextRefusals`, `SET` and `RESET`), the reset of `seed` and `transaction_*`, then the value. A dotted name has no row and takes any value. The parameters `pg_settings` hides (`is_superuser`, `role`, `seed`, `session_authorization`, `ssl_renegotiation_limit`) and the enum spellings `enumvals` omits are hand-written tables there. An integer constant written in another base or with `_` reaches the setting in decimal, as the lexer reads it.
 
-A statement that passes changes no object and lowers to a structure flow without steps. A setting of ADR 0075 Decisions 5.4 and 5.5 that replay does not model yet is compared after `parameterValue` with their start value: another value is `NotModelledYet` (S12), or `OpaqueStatement` for `standard_conforming_strings` and `transform_null_equals`. `FROM CURRENT` changes nothing and is accepted.
+A statement that passes changes no object and lowers to a structure flow without steps. `standard_conforming_strings` and `transform_null_equals` are compared after `parameterValue` with their start value: another value is `OpaqueStatement`. `FROM CURRENT` changes nothing and is accepted.
 
 **Unchecked string values** (S5; `uncheckedStrings` in the native test): `TimeZone`, `application_name`, `default_table_access_method`, `default_tablespace`, `default_text_search_config`, `dynamic_library_path`, `extension_control_path`, `lc_messages`, `lc_monetary`, `lc_numeric`, `lc_time`, `local_preload_libraries`, `output_plugin_libraries`, `search_path`, `session_preload_libraries`, `temp_tablespaces`, `timezone_abbreviations`. Free text, or data of the server, or (`default_*`, `temp_tablespaces`) a model check that comes with the task that models the setting.
 
@@ -6443,3 +6443,33 @@ Breaking changes: `SET session_replication_role` and `SET row_security` to anoth
 Tests: `tests/creation-defaults.test.ts`; `tests/native/session-settings.ts` (`settings: the creation defaults …`, `settings: the names …`).
 
 Breaking changes: `SET default_tablespace`, `default_table_access_method` and `default_text_search_config` are no longer `NotModelledYet`; `SET` of a missing tablespace, method or configuration is refused.
+
+### Values (PGS-03-9)
+
+`dependsOnSettings` (`model/value-settings.ts`) answers for each conversion that `converted` states. A dependent one is a `Convert` with no `domain`, `failure: "garbage"` and `mayError: true`, so nothing is proven from it. The settings reach the lowering as `Structure.valueSettings`, which `replayWalk` sets from `SessionSettings`.
+
+Each row is in `tests/value-setting-forms.ts`, run over replay by `tests/value-settings.test.ts` and over the engine by `tests/native/session-settings.ts` (`settings: the values that follow …`).
+
+| Form                                                                           | Settings                | Row                                                                                                                             |
+| ------------------------------------------------------------------------------ | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `date`, `timestamp` (also arrays, ranges, domains, composites) to text         | `DateStyle`             | `date to text`, `timestamp to text`, `date array to text`, `daterange to text`, `domain over date to text`, `composite to text` |
+| `timestamptz` to text                                                          | `DateStyle`, `TimeZone` | `timestamptz to text`                                                                                                           |
+| `interval` to text                                                             | `IntervalStyle`         | `interval to text`                                                                                                              |
+| `real`, `double precision`, geometric types to text                            | `extra_float_digits`    | `double precision to text`, `real to text`, `point to text`                                                                     |
+| `bytea` to text                                                                | `bytea_output`          | `bytea to text`                                                                                                                 |
+| `money` to text, to and from `money`                                           | `lc_monetary`           | `money to text`, `numeric to money`                                                                                             |
+| Text to `date` or `timestamp`, unless ISO                                      | `DateStyle`, `TimeZone` | `ambiguous date literal`, `ambiguous typed date literal`, `text column to date`                                                 |
+| Text to `timestamptz` or `timetz` without offset (`time`: unless `hh:mm[:ss]`) | `TimeZone`              | `timestamptz literal without offset`, `timetz literal without offset`                                                           |
+| Text to `interval` with a leading sign                                         | `IntervalStyle`         | `interval literal with a leading sign`                                                                                          |
+| Text with `NULL` to an array                                                   | `array_nulls`           | `array literal with NULL`                                                                                                       |
+| Text to `xml`                                                                  | `xmloption`             | `xml literal`                                                                                                                   |
+| A default's cast of a value to text, or of `'…'::text`, at the insert          | as above, at the insert | `default converted at the insert`, `default read from text at the insert`                                                       |
+
+Independent (the same value and flow): ISO dates, offsets, unsigned intervals, arrays without `NULL`, float and bytea input, `time` and integers to text, `double precision` to `numeric`. No proven form depends on `lc_numeric`, `lc_time` or `xmlbinary` (XML constructors have no domain already), so `xmlbinary` is not in the list. Conditions compare only constants that `statesValue` accepts, which are independent. The `TimeZone` conversions of ADR 0042 and `fit-guard.ts` need no change. `ALTER COLUMN … TYPE` follows the rows above through `USING`; no retype without `USING` depends on a setting with a classification.
+
+- **Defaults.** PostgreSQL folds a literal cast (`'…'::date`) when it stores the default, and keeps a cast of a typed value for the insert (native test `settings: a literal default …`). The model does not keep when a default was stored: a literal that is not independent loses its domain once any earlier statement of the replay changed a setting it follows. `ADD COLUMN` uses the statement's own settings.
+- **Known limits.** Under a changed setting, ISO text in an array, range or composite literal is taken as dependent. Two `NotModelledYet` uses of `model/search-path.ts` (PGS-03-5: a creation in a system schema, a hidden built-in type name) are not in ADR 0075 Decision 16.5's table.
+
+Breaking changes: `SET` and `set_config` of the settings of Decision 5.5 are no longer `NotModelledYet`; flows under them can lack a domain.
+
+Breaking changes of PGS-03: `SET`, `RESET`, `SHOW` and `set_config` are checked and applied by replay, with the refusals above; the subsections list the changed exports and messages.

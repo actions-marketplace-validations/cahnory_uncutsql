@@ -142,6 +142,7 @@ import { firesIn } from "./trigger-states.ts";
 import { columnsUsingTypes } from "./type-changes.ts";
 import type { TypeStructure } from "./type-changes.ts";
 import { attributesOf } from "./types.ts";
+import type { ValueSettings } from "./value-settings.ts";
 import { rewriteReferences } from "./views.ts";
 
 /** The replay's state. It is the structure before the statement until the statement applies. */
@@ -239,6 +240,7 @@ const sequenceValue = (column: DatabaseColumn, schema: DatabaseSchema): ValueExp
 const defaultContent = (
   column: DatabaseColumn,
   schema: DatabaseSchema,
+  settings: ValueSettings | undefined,
   filled?: Constraint,
 ): ValueExpression => {
   if (filled === undefined && constraintOf(column, "Identity")) {
@@ -256,7 +258,7 @@ const defaultContent = (
   ) {
     return sequenceValue(column, schema);
   }
-  const assigned = assignedValue(expression, column, { reads: () => [], schema });
+  const assigned = assignedValue(expression, column, { reads: () => [], schema, settings });
   if (assigned) {
     return assigned;
   }
@@ -276,10 +278,11 @@ const content = (
   column: DatabaseColumn,
   table: DatabaseTable,
   schema: DatabaseSchema,
+  settings: ValueSettings | undefined,
 ): ValueExpression => {
   const generation = constraintOf(column, "Generated");
   if (!generation) {
-    return defaultContent(column, schema);
+    return defaultContent(column, schema, settings);
   }
   const expression = generation.properties["expression"] as unknown as Expression;
   const source =
@@ -334,6 +337,10 @@ const changeOf = (
   };
 };
 
+/** A literal stored by the statement itself is read under its settings. */
+const storedNow = (settings: ValueSettings | undefined): ValueSettings | undefined =>
+  settings && { now: settings.now, stored: settings.now };
+
 /**
  * What `ALTER COLUMN … TYPE` writes into the column: the conversion, ADR 0042's fallback around
  * it, or `Opaque` for any other `USING`. `written` is the action before its types resolve.
@@ -342,6 +349,7 @@ const conversionValue = (
   change: TypeChange,
   action: AlterTableColumnType,
   written: AlterTableColumnType,
+  settings: ValueSettings | undefined,
 ): ValueExpression => {
   const { column, table } = change.before;
   const identity = table.identity;
@@ -362,6 +370,7 @@ const conversionValue = (
       kind,
       change.after.schema,
       classification !== "lossless" && classification !== "may_lose",
+      settings,
     );
     // A declared cast is opaque over the column.
     return value._tag === "Convert" ? { ...value, from: types.source, to: types.target } : value;
@@ -517,7 +526,13 @@ const alterSteps = (
               {
                 _tag: "ColumnAdded",
                 column: column.name,
-                content: content(column, after, enumSchema(state.structure)),
+                // The statement that adds the column stores its default.
+                content: content(
+                  column,
+                  after,
+                  enumSchema(state.structure),
+                  storedNow(state.structure.valueSettings),
+                ),
                 table,
                 ...generationMark(column, after),
               },
@@ -537,7 +552,12 @@ const alterSteps = (
             _tag: "ColumnConverted",
             column: column.name,
             table,
-            value: conversionValue(change, action, writtenAction as AlterTableColumnType),
+            value: conversionValue(
+              change,
+              action,
+              writtenAction as AlterTableColumnType,
+              state.structure.valueSettings,
+            ),
             ...(classification === undefined ? {} : { classification }),
           },
         ];
@@ -623,7 +643,7 @@ const attributeSteps = (
               steps.push({
                 _tag: "ColumnAdded",
                 column: added,
-                content: content(column, table, enumSchema(structure)),
+                content: content(column, table, enumSchema(structure), structure.valueSettings),
                 table: from.identity,
               });
             }
@@ -679,6 +699,7 @@ const attributeSteps = (
                 change,
                 { _tag: "AlterColumnType", column: column.name } as unknown as AlterTableColumnType,
                 { _tag: "AlterColumnType", column: column.name } as unknown as AlterTableColumnType,
+                structure.valueSettings,
               ),
               ...(classification === undefined ? {} : { classification }),
             });
@@ -733,7 +754,7 @@ const structureSteps = (
       _tag: "TableCreated",
       columns: own.columns.map((column) => ({
         column: column.name,
-        content: content(column, own, enumSchema(structure)),
+        content: content(column, own, enumSchema(structure), structure.valueSettings),
         ...generationMark(column, own),
       })),
       table: identity,
@@ -1085,10 +1106,11 @@ const filtered = (
 const columnDefaults = (
   table: DatabaseTable,
   schema: DatabaseSchema,
+  settings: ValueSettings | undefined,
 ): NonNullable<DataFlow["defaults"]> =>
   table.columns
     .filter((column) => constraintOf(column, "Default") || constraintOf(column, "Identity"))
-    .map((column) => ({ column: column.name, value: defaultContent(column, schema) }));
+    .map((column) => ({ column: column.name, value: defaultContent(column, schema, settings) }));
 
 /**
  * `read` without the partitioned tables whose partitions are read too: a partitioned table holds no
@@ -1163,13 +1185,14 @@ const insertedValue = (
   filled?: Constraint,
 ): ValueExpression | undefined => {
   const schema = enumSchema(state.structure);
+  const settings = state.structure.valueSettings;
   const { query, values } = statement;
   if (values) {
-    const context: ValueContext = { reads: () => [], schema };
+    const context: ValueContext = { reads: () => [], schema, settings };
     const rows = values.map((row) => {
       const value = row[index];
       return value?._tag === "DefaultValue"
-        ? defaultContent(column, schema, filled)
+        ? defaultContent(column, schema, settings, filled)
         : value && assignedValue(value, column, context);
     });
     if (!rows.every((row) => row !== undefined)) {
@@ -1197,7 +1220,7 @@ const insertedValue = (
       : undefined;
   const reads: Reads = (node) => columnRefs(resolution.readsOf(node, resolution.scopeOf(from)));
   return scoped || item.expression._tag === "CastExpression"
-    ? assignedValue(item.expression, column, { reads, schema, scoped })
+    ? assignedValue(item.expression, column, { reads, schema, scoped, settings })
     : undefined;
 };
 
@@ -1302,7 +1325,9 @@ const insertAssignments = (
           );
         }
         if (index < 0) {
-          return definition ? defaultContent(definition, schema, filled.get(column)) : opaque();
+          return definition
+            ? defaultContent(definition, schema, state.structure.valueSettings, filled.get(column))
+            : opaque();
         }
         const value =
           modeled && definition
@@ -1339,7 +1364,11 @@ const insertAssignments = (
         .map(
           (value) =>
             (value._tag === "CastExpression"
-              ? assignedValue(value, definition, { reads: updateReads, schema })
+              ? assignedValue(value, definition, {
+                  reads: updateReads,
+                  schema,
+                  settings: state.structure.valueSettings,
+                })
               : undefined) ?? opaque(updateReads(value)),
         );
       return { column, value: upsertValue(proposed(), changed, "unknown") };
@@ -1883,6 +1912,7 @@ const unsecuredFlow = (
               reads: read,
               schema: modeled!.schema,
               scoped: sameRow,
+              settings: state.structure.valueSettings,
             })
           : undefined) ?? opaque(read(value))
       );
@@ -1970,7 +2000,9 @@ const unsecuredFlow = (
               else: { _tag: "Column", column, table: target! },
             },
           })),
-          ...(own ? { defaults: columnDefaults(own.table, own.schema) } : {}),
+          ...(own
+            ? { defaults: columnDefaults(own.table, own.schema, state.structure.valueSettings) }
+            : {}),
           disjointGroup,
           rows: matched(),
           target: target!,
@@ -2009,6 +2041,7 @@ const unsecuredFlow = (
                 ? defaultContent(
                     definition,
                     enumSchema(state.structure),
+                    state.structure.valueSettings,
                     through?.defaults.get(column),
                   )
                 : opaque()),
@@ -2188,7 +2221,9 @@ const unsecuredFlow = (
         "update",
         {
           assignments: setValues(statement.assignments, sameRow, reads),
-          ...(own ? { defaults: columnDefaults(own.table, own.schema) } : {}),
+          ...(own
+            ? { defaults: columnDefaults(own.table, own.schema, state.structure.valueSettings) }
+            : {}),
           rows: shaped({
             shape: opaqueSource(from, namesOf(state), descendsIn(state))
               ? { _tag: "Opaque" }

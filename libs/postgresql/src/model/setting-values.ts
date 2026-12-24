@@ -2,7 +2,7 @@
 // of PGS-03): what PostgreSQL 18.7 refuses of them, and what replay does not model yet.
 // `tests/native/session-settings.ts` checks each rule on the engine. It holds no state, so that
 // `setting-changes.ts` and `transactions.ts` can read it.
-import { NotModelledYet, OpaqueStatement } from "@uncutsql/core";
+import { OpaqueStatement } from "@uncutsql/core";
 
 import type { FunctionSettingValue } from "../codecs/create-function.ts";
 import type {
@@ -25,11 +25,7 @@ export type SessionSettingStatement =
   | ShowSetting;
 
 export interface SettingRefusal {
-  readonly code:
-    | "IncompatibleChange"
-    | "UndeclaredParameter"
-    | typeof NotModelledYet
-    | typeof OpaqueStatement;
+  readonly code: "IncompatibleChange" | "UndeclaredParameter" | typeof OpaqueStatement;
   readonly message: string;
 }
 
@@ -380,19 +376,6 @@ export const settingStartValues: ReadonlyMap<string, string | null> = new Map([
   ["xmloption", "content"],
 ]);
 
-/** The settings replay models, at any value. */
-const modelled: ReadonlySet<string> = new Set([
-  "default_table_access_method",
-  "default_tablespace",
-  "default_text_search_config",
-  "default_transaction_deferrable",
-  "default_transaction_isolation",
-  "default_transaction_read_only",
-  "row_security",
-  "search_path",
-  "session_replication_role",
-]);
-
 /** The settings that change how later text is read, refused by design away from the start value. */
 const opaqueSettings: ReadonlyMap<string, string> = new Map([
   [
@@ -472,18 +455,17 @@ export const settingRefusal = (
     normalized = checked.value;
   }
   const start = settingStartValues.get(name);
-  if (start === undefined || start === normalized || modelled.has(name)) {
+  if (start === undefined || start === normalized) {
     return undefined;
   }
+  // Replay models every other setting at any value.
   const opaque = opaqueSettings.get(name);
-  return opaque === undefined
-    ? { code: NotModelledYet, message: `SET ${name} is not modelled yet` }
-    : { code: OpaqueStatement, message: opaque };
+  return opaque === undefined ? undefined : { code: OpaqueStatement, message: opaque };
 };
 
 /**
  * Why replay does not accept a statement on a parameter: PostgreSQL's refusal, a form refused by
- * design, or a setting not modelled yet (S12). `undefined` for a statement replay accepts.
+ * design. `undefined` for a statement replay accepts.
  */
 export const sessionSettingRefusal = (
   statement: SessionSettingStatement,
@@ -505,7 +487,7 @@ export const sessionSettingRefusal = (
   if (value === "FROM CURRENT") {
     // Changes nothing: only the name and its context are checked, as for a value of its own.
     const found = settingRefusal(name, null);
-    return found?.code === NotModelledYet || found?.code === OpaqueStatement ? undefined : found;
+    return found?.code === OpaqueStatement ? undefined : found;
   }
   if ("kind" in value) {
     return settingRefusal(name, null);

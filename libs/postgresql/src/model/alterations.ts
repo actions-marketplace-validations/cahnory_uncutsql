@@ -191,6 +191,7 @@ import {
   withTriggerState,
 } from "./trigger-states.ts";
 import type { ReplicationRole, TriggerMode } from "./trigger-states.ts";
+import type { ValueSettings } from "./value-settings.ts";
 import { columnDefaultsKey, isMaterialized, queryRelations } from "./views.ts";
 
 /** The structure the statements read so far give, which a change rewrites in place. */
@@ -255,6 +256,8 @@ export interface Structure {
    * model: a view not in it counts as populated.
    */
   readonly unpopulated?: Set<string>;
+  /** The settings that change values where the statement being read is (ADR 0075 Decision 5.5). */
+  readonly valueSettings?: ValueSettings | undefined;
   readonly views: Map<string, DatabaseView>;
 }
 

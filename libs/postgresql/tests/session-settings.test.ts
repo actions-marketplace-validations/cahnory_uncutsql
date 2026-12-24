@@ -212,7 +212,7 @@ test("SHOW, RESET ALL, start values and settings without effect are accepted", (
   assert.ok(found.every((flow) => flow._tag === "StructureFlow" && flow.steps.length === 0));
 });
 
-test("a modelled setting with another value is not modelled yet", () => {
+test("a setting that changes how values print or read is accepted at any value", () => {
   for (const sql of [
     "SET DateStyle = German",
     "SET IntervalStyle = sql_standard",
@@ -224,7 +224,7 @@ test("a modelled setting with another value is not modelled yet", () => {
     "SET lc_monetary = 'C'",
     "SET array_nulls = off",
   ]) {
-    assert.equal(diagnostics(sql)[0]?.[0], "NotModelledYet", sql);
+    assert.deepEqual(diagnostics(sql), [], sql);
   }
 });
 
@@ -277,11 +277,11 @@ test("set_config with constant arguments is SET or SET LOCAL", () => {
     "SELECT set_config('row_security', NULL, true)::text COLLATE \"C\"",
     "SELECT set_config('application_name', current_setting('a.b'), false)",
     "CREATE TABLE c AS SELECT set_config('search_path', 'public', false) AS p",
+    "SELECT set_config('DateStyle', 'German', false)",
   ]) {
     assert.deepEqual(diagnostics(sql), [], sql);
   }
   for (const [sql, code] of [
-    ["SELECT set_config('DateStyle', 'German', false)", "NotModelledYet"],
     ["SELECT set_config('nonsense', 'x', false)", "UndeclaredParameter"],
     ["SELECT set_config('work_mem', 'x', false)", "IncompatibleChange"],
     ["SELECT set_config(NULL, 'x', false)", "IncompatibleChange"],

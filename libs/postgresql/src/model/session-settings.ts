@@ -89,11 +89,15 @@ export const replicationRoleOf = (values: SettingValues): ReplicationRole | unde
 export interface SessionSettings {
   /** The values the statement at `position` sees. */
   readonly at: (position: number) => SettingValues;
+  /** Every setting that differs where the statement at `position` or an earlier one is. */
+  readonly changedBy: (position: number) => ReadonlySet<string>;
 }
 
 const startValues: SettingValues = new Map();
 
-const unchanged: SessionSettings = { at: () => startValues };
+const noNames: ReadonlySet<string> = new Set();
+
+const unchanged: SessionSettings = { at: () => startValues, changedBy: () => noNames };
 
 const applied = (values: SettingValues, { name, value }: SettingChange): SettingValues => {
   if (name === null) {
@@ -148,7 +152,14 @@ export const sessionSettingsOf = (
     startValues,
     layerChanges,
   );
-  return { at: (position) => states[position]! };
+  let changed = noNames;
+  const cumulated = states.map((values) => {
+    if ([...values.keys()].some((name) => !changed.has(name))) {
+      changed = new Set([...changed, ...values.keys()]);
+    }
+    return changed;
+  });
+  return { at: (position) => states[position]!, changedBy: (position) => cumulated[position]! };
 };
 
 /** The objects a setting can name where a statement runs. */

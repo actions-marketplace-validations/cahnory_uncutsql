@@ -96,7 +96,7 @@ test("other statements on temporary tables and other session statements are not 
   ]);
   assert.deepEqual(codes("CREATE TEMP TABLE public.x (a integer);"), ["InvalidTemporaryTable@0"]);
   model("SET search_path = public;");
-  assert.deepEqual(codes("SET DateStyle = German;"), ["NotModelledYet@0"]);
+  assert.deepEqual(codes("SET standard_conforming_strings = off;"), ["OpaqueStatement@0"]);
 });
 
 test("the normal form folds constraint forms, derived names and order", () => {

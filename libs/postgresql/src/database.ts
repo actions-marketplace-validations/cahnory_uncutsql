@@ -1035,6 +1035,7 @@ import {
 } from "./model/triggers.ts";
 import { dropTypes, relocateType, renameValue } from "./model/type-changes.ts";
 import type { TypeStructure } from "./model/type-changes.ts";
+import type { ValueSettings } from "./model/value-settings.ts";
 
 registerClassOps({ dropConstraint, dropIndexes, dropTables, dropTypes, setIndexes });
 import {
@@ -2926,6 +2927,8 @@ const replayWalk = (
     // The role that triggers and rules fire in (ADR 0075 Decision 5.4), set before each statement.
     const settings = sessionSettingsOf(statements, transactions);
     let replicationRole: ReplicationRole | undefined;
+    // The settings that change how the statement's values print or read (Decision 5.5).
+    let valueSettings: ValueSettings | undefined;
     // The tablespace `default_tablespace` gives the indexes a statement copies (Decision 5.4).
     let indexTablespace: string | undefined;
     const standing = standingStatements(
@@ -14532,6 +14535,9 @@ const replayWalk = (
       triggers,
       types,
       unpopulated,
+      get valueSettings() {
+        return valueSettings;
+      },
       views,
     };
     // Whether any object is a member of an extension, so that the statements are checked for losing one.
@@ -15012,6 +15018,8 @@ const replayWalk = (
       );
       running = runningRole(statements, position);
       replicationRole = replicationRoleOf(values);
+      const stored = settings.changedBy(position);
+      valueSettings = stored.size === 0 ? undefined : { now: values, stored };
       // Tablespace names resolve as written; a renamed system tablespace applies as the system one.
       const statement = withSystemNames(asWritten, cluster.systemTablespaces);
       const concluded = transactionRules(statement, position);
