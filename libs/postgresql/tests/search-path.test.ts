@@ -568,3 +568,28 @@ test("files that set the path are ordered by the schemas their names are in", ()
     JSON.stringify(second.declares),
   );
 });
+
+test("the language service takes the names of a document in the schema of their path", () => {
+  const shown = (source: string) => languageService.analyze(source).diagnostics;
+  const app = "CREATE SCHEMA app; SET search_path TO app;";
+  const table = `${app} CREATE TABLE t (a int);`;
+  // One diagnostic, on the last statement.
+  for (const source of [
+    `${table} ALTER TABLE t DROP COLUMN nope;`,
+    `${table} ALTER TABLE app.t DROP COLUMN nope;`,
+    `${table} ALTER TABLE t RENAME TO u; ALTER TABLE u DROP COLUMN nope;`,
+    `${app} CREATE TYPE e AS ENUM ('a'); ALTER TYPE e RENAME TO f; ALTER TYPE f ADD VALUE 'a';`,
+  ]) {
+    const found = shown(source);
+    assert.equal(found.length, 1, `${source}: ${JSON.stringify(found)}`);
+    assert.equal(found[0]!.start, source.slice(0, -1).lastIndexOf("; ") + 2, source);
+  }
+  for (const source of [
+    `${table} ALTER TABLE public.t DROP COLUMN nope;`,
+    // The schema of the path may be in another document, and so may the source of a rename.
+    "SET search_path TO app; CREATE TABLE t (a int); INSERT INTO t VALUES (1);",
+    `${app} ALTER TABLE t RENAME TO u; ALTER TABLE u DROP COLUMN nope;`,
+  ]) {
+    assert.deepEqual(shown(source), [], source);
+  }
+});

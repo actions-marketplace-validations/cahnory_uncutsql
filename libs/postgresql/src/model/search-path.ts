@@ -262,6 +262,9 @@ export interface PathProblem {
   readonly message: string;
 }
 
+/** PostgreSQL's 3F000 for an unqualified `CREATE` when no schema of the path exists. */
+export const noSchemaSelected = "no schema has been selected to create in";
+
 /** `statement` with its names in the schemas PostgreSQL finds or creates them in, or why not. */
 export const inSearchPath = (
   written: Statement,
@@ -349,7 +352,7 @@ export const inSearchPath = (
       if (kind === "extension" && fixedExtensionSchema(name) !== undefined) {
         return undefined;
       }
-      const schema = current("no schema has been selected to create in");
+      const schema = current(noSchemaSelected);
       if (schema !== undefined && systemSchemas.has(schema)) {
         problems.push(systemCreation(statement, kind, name, schema));
       }

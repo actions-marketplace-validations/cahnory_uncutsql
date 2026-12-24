@@ -867,7 +867,13 @@ import {
 import type { ListColumn } from "./model/rules.ts";
 import { schemaName, schemaOwner, schemaPlan } from "./model/schema-elements.ts";
 import { systemColumns } from "./model/scopes.ts";
-import { inSearchPath, searched, searchPathsOf, withCreatedNames } from "./model/search-path.ts";
+import {
+  inSearchPath,
+  noSchemaSelected,
+  searched,
+  searchPathsOf,
+  withCreatedNames,
+} from "./model/search-path.ts";
 import type { SearchPath } from "./model/search-path.ts";
 import {
   foldSecurityLabels,
@@ -1105,9 +1111,6 @@ type Side = DiffDiagnostic["side"];
 
 /** The remedy for an object in a schema the files do not create (ADR 0024). */
 const externalHint = "declare objects that another tool owns with DECLARE EXTERNAL";
-
-/** PostgreSQL's 3F000 for an unqualified `CREATE` once `public` is dropped. */
-const noSchemaSelected = "no schema has been selected to create in";
 
 /** Why the schema of a new object is not declared: none was written, or the one written is missing. */
 const missingSchema = (written: string | undefined, schema: string | undefined, what: string) =>

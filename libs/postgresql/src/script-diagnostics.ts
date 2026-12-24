@@ -12,6 +12,16 @@ import { userMappingId } from "./model/foreign-data.ts";
 import { defaultNamespace } from "./model/identity.ts";
 import { readOnlyTransaction } from "./model/read-only.ts";
 import { schemaName } from "./model/schema-elements.ts";
+import {
+  noSchemaSelected,
+  searched,
+  searchPathsOf,
+  withCreatedNames,
+} from "./model/search-path.ts";
+import type { SearchPath } from "./model/search-path.ts";
+import { temporarySchema } from "./model/temporary-tables.ts";
+import { writtenTextSearchName } from "./model/text-search-uses.ts";
+import { transactionsOf } from "./model/transactions.ts";
 
 /**
  * The codes of failed preconditions (ADR 0036 Decision 3). Other diagnostics are limits of the
@@ -81,8 +91,16 @@ const declaresConstraint = (
   );
 };
 
-/** The names that the statements of a document give to objects. */
-export const declaredNames = (statements: readonly Statement[]) => {
+/**
+ * The names that the statements of a document give to objects. Under another `search_path`,
+ * `statements` have their created names in their schema, and `refused` are the creations no schema
+ * of the path takes: their schema may be in another document.
+ */
+const declaredNames = (
+  statements: readonly Statement[],
+  paths: readonly (SearchPath | undefined)[] | undefined,
+  refused: ReadonlySet<number>,
+) => {
   /** Relations, types and functions, as `schema.name`. */
   const qualified = new Set<string>();
   const relations = new Set<string>();
@@ -114,7 +132,37 @@ export const declaredNames = (statements: readonly Statement[]) => {
     add(schema, name);
     relations.add(`${schema ?? defaultNamespace}.${name}`);
   };
-  for (const statement of statements) {
+  /** A renamed object stays in its schema, which the path gives when none is written. */
+  const renamed = (
+    position: number,
+    written: string | undefined,
+    source: string,
+    target: string,
+    kind: "relation" | "other",
+  ) => {
+    const record = kind === "relation" ? relation : add;
+    const path = paths?.[position];
+    if (written !== undefined || path === undefined) {
+      record(written, target);
+      return;
+    }
+    const recorded = kind === "relation" ? relations : qualified;
+    // Temporary objects are in `qualified` only.
+    const schema = searched(path).find(
+      (item) =>
+        recorded.has(`${item}.${source}`) ||
+        (item === temporarySchema && qualified.has(`${item}.${source}`)),
+    );
+    if (schema === temporarySchema) {
+      add(schema, target);
+    } else if (schema !== undefined) {
+      record(schema, target);
+    }
+  };
+  for (const [position, statement] of statements.entries()) {
+    if (refused.has(position)) {
+      continue;
+    }
     switch (statement._tag) {
       case "CreateSequence": {
         if (statement.persistence === "TEMPORARY") {
@@ -150,7 +198,7 @@ export const declaredNames = (statements: readonly Statement[]) => {
       case "AlterTable": {
         for (const action of statement.actions) {
           if (action._tag === "RenameTable") {
-            relation(statement.schema, action.target);
+            renamed(position, statement.schema, statement.table, action.target, "relation");
           } else if (action._tag === "SetSchema") {
             relation(action.schema, statement.table);
           }
@@ -160,7 +208,7 @@ export const declaredNames = (statements: readonly Statement[]) => {
       case "AlterMaterializedView": {
         for (const action of statement.actions) {
           if (action._tag === "RenameTable") {
-            relation(statement.schema, action.target);
+            renamed(position, statement.schema, statement.name, action.target, "relation");
           } else if (action._tag === "SetSchema") {
             relation(action.schema, statement.name);
           }
@@ -169,14 +217,14 @@ export const declaredNames = (statements: readonly Statement[]) => {
       }
       case "AlterView": {
         if (statement.action._tag === "RenameTable") {
-          relation(statement.schema, statement.action.target);
+          renamed(position, statement.schema, statement.name, statement.action.target, "relation");
         } else if (statement.action._tag === "SetSchema") {
           relation(statement.action.schema, statement.name);
         }
         break;
       }
       case "AlterSequenceRename": {
-        relation(statement.schema, statement.target);
+        renamed(position, statement.schema, statement.name, statement.target, "relation");
         break;
       }
       case "AlterSequenceSetSchema": {
@@ -201,7 +249,7 @@ export const declaredNames = (statements: readonly Statement[]) => {
       case "AlterDomainRename":
       case "AlterFunctionRename":
       case "AlterTypeRename": {
-        add(statement.schema, statement.target);
+        renamed(position, statement.schema, statement.name, statement.target, "other");
         break;
       }
       case "AlterDomainSetSchema":
@@ -404,11 +452,20 @@ export const declaredNames = (statements: readonly Statement[]) => {
 
 const escaped = (text: string) => text.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-/** Whether an `Undeclared…` failure is about an object that the document never declares. */
-const external = (statements: readonly Statement[]) => {
-  const names = declaredNames(statements);
+type DeclaredNames = ReturnType<typeof declaredNames>;
+
+/** Whether a failure is about an object that the document never declares. */
+const external = (statements: readonly Statement[], names: DeclaredNames) => {
   const longest = [...names.qualified].toSorted((a, b) => b.length - a.length);
   return (statement: Statement, { code, message, table }: DiffDiagnostic) => {
+    if (code === "IncompatibleChange") {
+      // Another document may declare the configuration that the setting names.
+      const value = /^invalid value for parameter "default_text_search_config": "(.*)"$/.exec(
+        message,
+      )?.[1];
+      const written = value === undefined ? undefined : writtenTextSearchName(value);
+      return written !== undefined && !names.textSearch.has(`configuration:${written.name}`);
+    }
     if (!code.startsWith("Undeclared") || message.includes("declared later")) {
       return false;
     }
@@ -500,7 +557,10 @@ const external = (statements: readonly Statement[]) => {
     }
     if (code === "UndeclaredTablespace") {
       // The tablespace may be declared by another document: `DECLARE EXTERNAL TABLESPACE` there.
-      const named = /: tablespace "(.*)" does not exist$/.exec(message)?.[1];
+      // A setting that names it is refused without a verb.
+      const named =
+        /(?:^|: )tablespace "(.*)" does not exist$/.exec(message)?.[1] ??
+        /^invalid value for parameter "default_tablespace": "(.*)"$/.exec(message)?.[1];
       return named !== undefined && !names.tablespaces.has(named);
     }
     if (code === "UndeclaredCast") {
@@ -631,6 +691,8 @@ export interface ScriptDiagnostics {
   readonly failed: ReadonlySet<number>;
   /** Whether conversion failed for a reason other than a dependency in another document. */
   readonly hasLocalFailure: boolean;
+  /** The names the document gives to objects. */
+  readonly names: DeclaredNames;
   /** The diagnostics to show, by statement index. */
   readonly shown: ReadonlyMap<number, readonly DiffDiagnostic[]>;
 }
@@ -639,12 +701,29 @@ export const scriptDiagnostics = (statements: readonly Statement[]): ScriptDiagn
   const failed = new Set<number>();
   const shown = new Map<number, DiffDiagnostic[]>();
   const result = Effect.runSync(Effect.result(toDatabaseSchema(statements)));
+  const diagnostics = result._tag === "Success" ? [] : result.failure.diagnostics;
+  const transactions = transactionsOf(statements);
+  const paths = searchPathsOf(statements, transactions);
+  const names =
+    paths === undefined
+      ? declaredNames(statements, paths, new Set())
+      : declaredNames(
+          withCreatedNames(statements, paths, transactions, undefined),
+          paths,
+          new Set(
+            diagnostics.flatMap(({ code, message, statement }) =>
+              code === "UndeclaredNamespace" && message === noSchemaSelected
+                ? (statement ?? [])
+                : [],
+            ),
+          ),
+        );
   if (result._tag === "Success") {
-    return { failed, hasLocalFailure: false, shown };
+    return { failed, hasLocalFailure: false, names, shown };
   }
-  const isExternal = external(statements);
+  const isExternal = external(statements, names);
   let hasLocalFailure = false;
-  for (const diagnostic of result.failure.diagnostics) {
+  for (const diagnostic of diagnostics) {
     const index = diagnostic.statement;
     if (index !== undefined && isExternal(statements[index]!, diagnostic)) {
       continue;
@@ -659,5 +738,5 @@ export const scriptDiagnostics = (statements: readonly Statement[]): ScriptDiagn
     failed.add(index);
     shown.set(index, [...(shown.get(index) ?? []), diagnostic]);
   }
-  return { failed, hasLocalFailure, shown };
+  return { failed, hasLocalFailure, names, shown };
 };

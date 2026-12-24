@@ -48,7 +48,7 @@ import { schemaName } from "./model/schema-elements.ts";
 import { searched, searchPathsOf } from "./model/search-path.ts";
 import { transactionsOf } from "./model/transactions.ts";
 import { rewriteReferences } from "./model/views.ts";
-import { declaredNames, scriptDiagnostics } from "./script-diagnostics.ts";
+import { scriptDiagnostics } from "./script-diagnostics.ts";
 import { keyOf, lifetimes } from "./script-lifetimes.ts";
 import type { Key, Lifetime, Space, Table, TableName } from "./script-lifetimes.ts";
 import { trivia } from "./tokens.ts";
@@ -370,7 +370,12 @@ const walk = (
     return result(false, offset);
   }
   const statements = parsed.success.value;
-  const { failed: refused, hasLocalFailure, shown } = scriptDiagnostics(statements);
+  const {
+    failed: refused,
+    hasLocalFailure,
+    names: documentNames,
+    shown,
+  } = scriptDiagnostics(statements);
   const failed = new Set(refused);
   for (const [index, found] of shown) {
     const node = parsed.success.sourceMap[index]!;
@@ -381,7 +386,6 @@ const walk = (
       parsed.success.sourceMap.findIndex((node) => node.start <= probe && probe < node.end),
     );
   }
-  const documentNames = declaredNames(statements);
   /** The name a name node of the parsed document reads; its source text if it reads none. */
   const nameOf = (node: SourceNode) => {
     const read = Effect.runSync(
