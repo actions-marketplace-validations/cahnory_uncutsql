@@ -103,6 +103,8 @@ export const temporaryTarget = (
 
 /** The tags whose `name` is a relation they read or write. */
 const namingTags: ReadonlySet<unknown> = new Set([
+  "CopyFrom",
+  "CopyTo",
   "Delete",
   "Insert",
   "LockTable",

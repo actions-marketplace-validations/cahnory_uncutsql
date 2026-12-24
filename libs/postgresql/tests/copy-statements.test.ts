@@ -1,5 +1,5 @@
 // ADR 0075 Decision 8 (PGS-05-2): every form of COPY parses to a typed node and is written back
-// canonically; the parse refusals are PostgreSQL 18's. Replay does not model COPY yet.
+// canonically; the parse refusals are PostgreSQL 18's. Replay does not model COPY FROM yet.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
@@ -276,12 +276,16 @@ test("COPY rejects what is no COPY", () => {
   }
 });
 
-test("replay answers NotModelledYet for both directions", async () => {
+test("replay answers NotModelledYet for COPY FROM only", async () => {
   const table = "CREATE TABLE t (a integer);";
-  for (const sql of ["COPY t FROM STDIN", "COPY t TO STDOUT", "COPY (SELECT a FROM t) TO STDOUT"]) {
+  for (const [sql, expected] of [
+    ["COPY t FROM STDIN", [["NotModelledYet", "COPY is not supported yet"]]],
+    ["COPY t TO STDOUT", []],
+    ["COPY (SELECT a FROM t) TO STDOUT", []],
+  ] as const) {
     assert.deepEqual(
       (await replayed(`${table}\n${sql};`)).map(({ code, message }) => [code, message]),
-      [["NotModelledYet", "COPY is not supported yet"]],
+      expected,
       sql,
     );
   }
@@ -300,7 +304,7 @@ test("replay gives the read-only refusal of COPY FROM and of a writing query", a
       found,
       [
         ...(what === undefined ? [] : [`cannot execute ${what} in a read-only transaction`]),
-        "COPY is not supported yet",
+        ...(what === "COPY FROM" ? ["COPY is not supported yet"] : []),
       ],
       sql,
     );

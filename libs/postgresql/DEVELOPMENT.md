@@ -6586,3 +6586,19 @@ C9. Interim state. Until the task that models a form lands, replay answers `NotM
 - Not read: `convert_selectively`, which PostgreSQL accepts but neither documents nor does ADR 0075 list (`option "convert_selectively" not recognized`).
 - Interim replay: `NotModelledYet`, after the read-only refusal (C7). The driver still refuses every `COPY`.
 - Breaking: `COPY` no longer fails to parse; `Statement` has `CopyFrom` and `CopyTo`.
+
+### COPY … TO and options (PGS-05-3)
+
+`model/copy.ts`; `tests/copy.test.ts` and `tests/native/copy.ts` share the scripts of `tests/copy-scripts.ts`.
+
+- The walk gives `COPY … TO` to replay and data flows as the statement it runs: `SELECT columns FROM ONLY table`, or its query. `copiedStatement` gives the query to the other readers (transaction and read-only rules, cursors, settings, call placement, `$n`). The data facts keep the `COPY` print, with the query's condition.
+- Refusals follow PostgreSQL's order: the column list, the kind of relation, the options, the query, then the `FORCE_*` columns. Their messages start with `COPY schema.table:`, or `COPY:` for a query; names inside the query are refused as in that statement.
+- `COPY … FROM` gets the column and option checks where its target is a declared table or view, then `NotModelledYet` (C9).
+- Changed messages: `COPY … TO` is no longer `NotModelledYet`.
+
+Known limits, besides C8:
+
+- The `FORCE_*` columns of a query are not checked where its columns are not known: a `RETURNING *`, or a query replay cannot type.
+- With several faults among `HEADER match`, `ON_ERROR` and `ENCODING`, the first in that order is reported, not the first written.
+- A column list on a sequence, index or composite type is not checked: the kind is refused.
+- A system catalog as `COPY` target is reported as a missing relation, as in other data statements.

@@ -7,6 +7,7 @@ import type { Query } from "../codecs/query/types.ts";
 import type { Statement } from "../codecs/schema.ts";
 import type { QueryStatement } from "../codecs/session-data.ts";
 import { statementLocation } from "../documents.ts";
+import { copiedStatement } from "./copy.ts";
 import { markedStrength } from "./read-only.ts";
 import { transactionsOf } from "./transactions.ts";
 import type { TransactionPosition } from "./transactions.ts";
@@ -60,19 +61,20 @@ export const cursorQuery = ({ query }: { readonly query: Query }): QueryStatemen
 export const currentOfWrites = (
   statement: Statement,
 ): readonly ((Delete | Update) & { readonly cursor: string })[] => {
+  const run = copiedStatement(statement);
   const holder =
-    statement._tag === "QueryStatement"
-      ? statement.query
-      : statement._tag === "Delete" ||
-          statement._tag === "Insert" ||
-          statement._tag === "Merge" ||
-          statement._tag === "Update"
-        ? statement
+    run._tag === "QueryStatement"
+      ? run.query
+      : run._tag === "Delete" ||
+          run._tag === "Insert" ||
+          run._tag === "Merge" ||
+          run._tag === "Update"
+        ? run
         : undefined;
   if (holder === undefined) {
     return [];
   }
-  return [...(holder.with ?? []).map((cte) => cte.query), statement].flatMap((write) =>
+  return [...(holder.with ?? []).map((cte) => cte.query), run].flatMap((write) =>
     (write._tag === "Delete" || write._tag === "Update") && write.cursor !== undefined
       ? [write as (Delete | Update) & { readonly cursor: string }]
       : [],

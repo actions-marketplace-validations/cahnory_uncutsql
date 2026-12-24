@@ -89,6 +89,7 @@ import type { AlterView } from "./codecs/alter-view.ts";
 import type { CreateCast, DropCast } from "./codecs/cast.ts";
 import type { CommentOn, CommentTarget } from "./codecs/comment.ts";
 import type { AlterConversion, CreateConversion, DropConversion } from "./codecs/conversion.ts";
+import type { CopyFrom, CopyTo } from "./codecs/copy.ts";
 import type { AggregateSignature, CreateAggregate } from "./codecs/create-aggregate.ts";
 import type {
   AlterCollation,
@@ -413,6 +414,14 @@ import {
   orderConversions,
   withConversionOwner,
 } from "./model/conversions.ts";
+import {
+  copiedColumns,
+  copiedStatement,
+  copiedTable,
+  copyColumnRefusal,
+  copyOptionRefusal,
+} from "./model/copy.ts";
+import type { CopiedColumn } from "./model/copy.ts";
 import { currentOfRefusal, cursorScan } from "./model/current-of.ts";
 import type { CursorScan } from "./model/current-of.ts";
 import { applyRoleSwitches, createsForCurrentRole, elementRole } from "./model/current-role.ts";
@@ -862,6 +871,7 @@ import {
   typeText,
 } from "./model/routine-transforms.ts";
 import {
+  copyRuleRefusal,
   partsRewrite,
   replicaWritesOf,
   rewrittenFacts,
@@ -14208,6 +14218,130 @@ const replayWalk = (
         report(identity, refused.code, refused.message);
       }
     };
+    /** Reports a refusal of `COPY`, which names its table. */
+    const refuseCopy = (
+      statement: CopyFrom | CopyTo,
+      refusal: { readonly code: string; readonly message: string },
+    ) => {
+      const identity = statementIdentity(statement);
+      const temporary =
+        statement.name !== undefined &&
+        temporaryOf(temporaries, statement.schema, statement.name) !== undefined;
+      const on = temporary ? { ...identity, schema: temporarySchema } : identity;
+      const verb = statement.name === undefined ? "COPY" : `COPY ${on.schema}.${on.name}`;
+      report(on, refusal.code, `${verb}: ${refusal.message}`);
+    };
+    /** The relation `COPY` names, with the columns it can copy when they are known. */
+    const copyRelation = (schema: string | undefined, name: string) => {
+      const identity = relationIdentity(schema, name);
+      const key = tableKey(identity);
+      const temporary = temporaryOf(temporaries, schema, name);
+      const table = temporary?.table ?? relations.get(key) ?? externalTable(structure, key);
+      const view = table === undefined ? views.get(key) : undefined;
+      const columns: readonly CopiedColumn[] | undefined =
+        table === undefined
+          ? view &&
+            columnsOf(structure)(identity.schema!, identity.name)?.map((column) => ({
+              name: column,
+            }))
+          : table.columns.map((column) => ({
+              generated: column.constraints.some((constraint) => constraint.kind === "Generated"),
+              name: column.name,
+            }));
+      return { columns, identity, key, table, view };
+    };
+    /**
+     * `COPY … TO` before it runs (ADR 0075 Decisions 8.3 and 8.4): the statement it runs, or
+     * `undefined` with PostgreSQL's refusal reported. `written` has the names as written.
+     */
+    const copySource = (statement: CopyTo, written: CopyTo): DataStatement | undefined => {
+      const { name, query } = statement;
+      const refuse = (code: string, message: string) => {
+        refuseCopy(statement, { code, message });
+        return undefined;
+      };
+      if (name === undefined) {
+        const refused = copyOptionRefusal(statement, undefined);
+        return refused === undefined ? query : refuse(refused.code, refused.message);
+      }
+      const { columns, identity, key, table, view } = copyRelation(statement.schema, name);
+      if (table === undefined && view === undefined) {
+        const holder = holderOfName(structure, identity);
+        if (holder === "a sequence" || holder === "an identity sequence") {
+          return refuse("WrongObjectKind", `cannot copy from sequence "${name}"`);
+        }
+        if (holder !== undefined || types.get(key)?.kind === "composite") {
+          return refuse("WrongObjectKind", `cannot open relation "${name}"`);
+        }
+        const typed = [written.schema, written.name].filter((part) => part !== undefined);
+        refused(identity, `COPY ${identity.schema}.${identity.name}`, {
+          code: "UndeclaredTable",
+          missing: key,
+          reason: `relation "${typed.join(".")}" does not exist`,
+        });
+        return undefined;
+      }
+      const listed =
+        statement.columns === undefined || columns === undefined
+          ? undefined
+          : copyColumnRefusal(statement.columns, columns, name);
+      if (listed !== undefined) {
+        return refuse(listed.code, listed.message);
+      }
+      if (view !== undefined && !isMaterialized(view)) {
+        return refuse("WrongObjectKind", `cannot copy from view "${name}"`);
+      }
+      if (view !== undefined && unpopulated.has(key)) {
+        return refuse(
+          "IncompatibleChange",
+          `cannot copy from unpopulated materialized view "${name}"`,
+        );
+      }
+      if (table !== undefined && (isForeignTable(table) || isPartitioned(table))) {
+        const kind = isForeignTable(table) ? "foreign" : "partitioned";
+        return refuse("WrongObjectKind", `cannot copy from ${kind} table "${name}"`);
+      }
+      const option = copyOptionRefusal(statement, columns, name);
+      if (option !== undefined) {
+        return refuse(option.code, option.message);
+      }
+      return copiedTable(
+        statement,
+        statement.columns ?? (columns === undefined ? undefined : copiedColumns(columns)),
+      );
+    };
+    /**
+     * `COPY … TO` runs `run`, checked as the statement it is; then what PostgreSQL refuses of the
+     * query of `COPY (query)` itself.
+     */
+    const copyTo = (statement: CopyTo, run: DataStatement, position: number) => {
+      const reported = diagnostics.length;
+      data(run, position);
+      const { query } = statement;
+      if (query === undefined || diagnostics.length > reported) {
+        return;
+      }
+      const message =
+        query._tag === "QueryStatement" && selectIntoTable(query) !== undefined
+          ? "COPY (SELECT INTO) is not supported"
+          : (copyRuleRefusal(structure, temporaries, query) ??
+            (query._tag !== "QueryStatement" && query.returning === undefined
+              ? "COPY query must have a RETURNING clause"
+              : undefined));
+      if (message !== undefined) {
+        refuseCopy(statement, { code: "IncompatibleChange", message });
+        return;
+      }
+      // What `*` of a `RETURNING` adds from other relations than the target is not known.
+      const starred =
+        query._tag !== "QueryStatement" &&
+        query.returning!.outputs.some((output) => output._tag === "AllColumns");
+      const columns = starred ? undefined : resultColumns(query, []);
+      const refusal = copyOptionRefusal(statement, columns);
+      if (refusal !== undefined) {
+        refuseCopy(statement, refusal);
+      }
+    };
     /** Reports the read of a materialized view replay knows unpopulated (ADR 0061 Decision 5.3). */
     const readUnpopulated = (node: unknown, identity: TableIdentity, verb: string): boolean => {
       const read = unpopulatedRead(structure, node);
@@ -14774,8 +14908,13 @@ const replayWalk = (
       if (late && !(statement._tag in dataVerbs) && statement._tag !== "QueryStatement") {
         reportLate(statementIdentity(statement), commandTag(statement));
       }
-      // A `DECLARE` uses the labels of its query; after the envelope it is reported above.
-      const run = statement._tag === "DeclareCursor" && !late ? cursorQuery(statement) : statement;
+      // A `DECLARE` or `COPY (query) TO` uses the labels of its query; after the envelope it is
+      // reported above.
+      const run = late
+        ? statement
+        : statement._tag === "DeclareCursor"
+          ? cursorQuery(statement)
+          : copiedStatement(statement);
       if (
         run._tag === "Insert" ||
         run._tag === "Update" ||
@@ -15244,15 +15383,40 @@ const replayWalk = (
         locate(before, position);
         continue;
       }
-      // Until PGS-05 models it: reported after the transaction's refusal, changing nothing.
-      if (statement._tag === "CopyFrom" || statement._tag === "CopyTo") {
+      // The options of `COPY … FROM` are checked; its write is not modelled yet (planner decision
+      // C9). Reported after the transaction's refusal, changing nothing.
+      if (statement._tag === "CopyFrom") {
         concluded?.();
-        report(statementIdentity(statement), NotModelledYet, "COPY is not supported yet");
+        const { columns, table, view } = copyRelation(statement.schema, statement.name);
+        const refusal =
+          table === undefined && view === undefined
+            ? undefined
+            : ((statement.columns === undefined || columns === undefined
+                ? undefined
+                : copyColumnRefusal(statement.columns, columns, statement.name)) ??
+              copyOptionRefusal(statement, columns, statement.name));
+        if (refusal === undefined) {
+          report(statementIdentity(statement), NotModelledYet, "COPY is not supported yet");
+        } else {
+          refuseCopy(statement, refusal);
+        }
         locate(before, position);
         continue;
       }
+      // `COPY … TO` runs as the statement it copies the rows of.
+      let lowered: Statement = statement;
+      if (statement._tag === "CopyTo") {
+        const source = copySource(statement, unqualified as CopyTo);
+        if (source === undefined) {
+          concluded?.();
+          locate(before, position);
+          continue;
+        }
+        lowered = source;
+      }
       // `$n` has a value only in a SQL-standard function body and in PREPARE.
-      const stray = use?.call === undefined ? strayParameter(statement) : undefined;
+      const stray =
+        use?.call === undefined ? strayParameter(copiedStatement(statement)) : undefined;
       if (stray !== undefined) {
         report(
           statementIdentity(statement),
@@ -15264,7 +15428,7 @@ const replayWalk = (
       }
       // Where PostgreSQL refuses an aggregate or a window call (ADR 0057 Decision 2).
       const misplaced = callPlacementProblem(
-        statement,
+        copiedStatement(statement),
         [...functions.values()].filter(isAggregate),
       );
       if (misplaced !== undefined) {
@@ -15370,7 +15534,7 @@ const replayWalk = (
         locate(before, position);
         continue;
       }
-      const applied = onStatement?.(position, statement, replayState);
+      const applied = onStatement?.(position, lowered, replayState);
       // Only `DROP EXTENSION` drops a member (ADR 0061 Decision 13.7): the members are read before
       // the statement and checked after it.
       const memberView = {
@@ -15416,6 +15580,9 @@ const replayWalk = (
           break;
         case "DeclareCursor":
           declare(statement, position);
+          break;
+        case "CopyTo":
+          copyTo(statement, lowered as DataStatement, position);
           break;
         case "RefreshMaterializedView":
           refresh(statement, position);
@@ -16251,7 +16418,8 @@ const replayWalk = (
         ({ facts, position, statement }) =>
           Effect.gen(function* () {
             const print = yield* grammar.statement.encode(statement);
-            const where = "where" in statement ? statement.where : undefined;
+            const run = copiedStatement(statement);
+            const where = "where" in run ? run.where : undefined;
             told?.({
               ...facts,
               ...statementLocation(statements, position),

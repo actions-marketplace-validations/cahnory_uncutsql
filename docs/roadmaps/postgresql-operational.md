@@ -175,7 +175,8 @@ Green nodes are done, yellow nodes are in progress. The task that starts a miles
 
 - [ ] Every form of `COPY`: `FROM` and `TO` with files, `PROGRAM`, `STDIN` and `STDOUT`, column lists, `(query)`, `WHERE`, every option, the legacy options and the pre-7.3 syntax (ADR 0075 Decision 8.1). Parsed (PGS-05-2).
 - [ ] `COPY … FROM` as an `insert` flow: `Opaque` values for the listed columns, defaults for the others, rows `opaque`, `mayAbort: true`, triggers, foreign keys, partitions and `INSTEAD OF INSERT` views as for `INSERT` (Decision 8.2).
-- [ ] `COPY … TO` as a query; `COPY (data-modifying query) TO` as that statement's flow (Decision 8.3).
+- [x] `COPY … TO` as a query; `COPY (data-modifying query) TO` as that statement's flow (Decision 8.3).
+      Done 2026-12-24 (PGS-05-3), with the option checks of both directions; see [COPY … TO and options](../../libs/postgresql/DEVELOPMENT.md#copy--to-and-options-pgs-05-3).
 - [ ] The refusals of Decision 8.4, `FREEZE` against the transaction state.
 
 **Status:** in progress 2026-12-24; planner decisions C1 to C9 recorded, see [COPY in `libs/postgresql/DEVELOPMENT.md`](../../libs/postgresql/DEVELOPMENT.md#copy-adr-0075-decision-8-pgs-05).

@@ -15,6 +15,7 @@ import type {
   SetSessionAuthorization,
   SetSetting,
 } from "../codecs/session-setting.ts";
+import { copiedStatement } from "./copy.ts";
 import { parameterName } from "./role-settings.ts";
 import {
   catalogSettings,
@@ -103,11 +104,9 @@ const isSetConfig = ({ name, schema }: FunctionCall): boolean =>
  * query of a `CREATE TABLE … AS` that runs it.
  */
 const runQuery = (statement: Statement): Query | undefined => {
-  if (statement._tag === "QueryStatement") {
-    return statement.query;
-  }
-  if (statement._tag === "CopyTo") {
-    return statement.query?._tag === "QueryStatement" ? statement.query.query : undefined;
+  const run = copiedStatement(statement);
+  if (run._tag === "QueryStatement") {
+    return run.query;
   }
   return statement._tag === "CreateTableAs" &&
     !statement.ifNotExists &&

@@ -6,6 +6,7 @@ import { isRecord } from "@uncutsql/core/utils";
 import type { Query } from "../codecs/query/types.ts";
 import type { Statement } from "../codecs/schema.ts";
 import { commandTag } from "./command-tags.ts";
+import { copiedStatement } from "./copy.ts";
 
 /** The diagnostic of a statement refused in a read-only transaction. */
 export const readOnlyTransaction = "ReadOnlyTransaction";
@@ -411,8 +412,9 @@ export const readOnlyRefusal = (
       : { checkedFirst: true, message: refused("setval()") };
   }
   // `COPY (query) TO` is refused where its query is, and as it.
-  if (statement._tag === "CopyTo" && statement.query !== undefined) {
-    return readOnlyRefusal(statement.query, statement.query, isTemporary);
+  const copied = copiedStatement(statement);
+  if (copied !== statement) {
+    return readOnlyRefusal(copied, copied, isTemporary);
   }
   switch (readOnlyKinds[statement._tag]) {
     case "utility":
