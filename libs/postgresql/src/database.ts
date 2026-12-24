@@ -233,6 +233,7 @@ import type {
   DropTextSearch,
   TextSearchKind,
 } from "./codecs/text-search.ts";
+import type { SetConstraints } from "./codecs/transaction.ts";
 import type { CreateTransform, DropTransform } from "./codecs/transform.ts";
 import { isPseudoTypeName, serialSpelling, serialTypes } from "./codecs/type-name.ts";
 import type { TypeName } from "./codecs/type-name.ts";
@@ -807,6 +808,7 @@ import {
   rangeModel,
   rangeOfMultirange,
 } from "./model/range-types.ts";
+import { readOnlyRefusal, readOnlyTransaction } from "./model/read-only.ts";
 import {
   alterGroupMembers,
   alterRole,
@@ -875,6 +877,7 @@ import {
   sequenceSyntax,
 } from "./model/sequences.ts";
 import { serialColumns } from "./model/serial.ts";
+import { constraintProblem } from "./model/set-constraints.ts";
 import {
   byStatistics,
   derivedStatisticsName,
@@ -2226,20 +2229,12 @@ const setsSearchPath = (statement: Statement): string | undefined => {
 /** The transaction form of `statement` that replay does not model yet (ADR 0075). */
 const unmodelledTransactionForm = (statement: Statement): string | undefined => {
   switch (statement._tag) {
-    case "Begin":
-      return statement.modes === undefined ? undefined : "BEGIN with transaction modes";
     case "CommitPrepared":
       return "COMMIT PREPARED";
     case "PrepareTransaction":
       return "PREPARE TRANSACTION";
     case "RollbackPrepared":
       return "ROLLBACK PREPARED";
-    case "SetConstraints":
-      return "SET CONSTRAINTS";
-    case "SetSessionCharacteristics":
-      return "SET SESSION CHARACTERISTICS";
-    case "SetTransaction":
-      return "SET TRANSACTION";
     default:
       return undefined;
   }
@@ -14530,7 +14525,7 @@ const replayWalk = (
      * statement's effect.
      */
     const transactionRules = (statement: Statement, position: number): (() => void) | undefined => {
-      const { open, unmatched } = transactions[position]!;
+      const { open, readOnly, unmatched } = transactions[position]!;
       if (
         !open ||
         statement._tag === "Commit" ||
@@ -14615,20 +14610,51 @@ const replayWalk = (
         report(identity, UnmatchedTransaction, unmatched);
         return suppressLater();
       }
-      const blocked = open ? blockedForm(statement, { hasSlot }) : undefined;
-      if (blocked === undefined) {
-        return undefined;
-      }
-      if (!blocked.checkedFirst) {
-        reportBlocked(identity, blocked);
-        return suppressLater();
-      }
-      const found = diagnostics.length;
-      return () => {
-        if (diagnostics.length === found) {
-          reportBlocked(identity, blocked);
+      /** Reports a refusal before the statement's other ones, or only without any. */
+      const refuse = (checkedFirst: true | undefined, refusal: () => void) => {
+        if (checkedFirst !== true) {
+          refusal();
+          return suppressLater();
         }
+        const found = diagnostics.length;
+        return () => {
+          if (diagnostics.length === found) {
+            refusal();
+          }
+        };
       };
+      // PostgreSQL gives the read-only refusal before the block one.
+      const refused = readOnly
+        ? readOnlyRefusal(
+            statement,
+            statements[position]!,
+            ({ name, schema }) => temporaryOf(temporaries, schema, name) !== undefined,
+          )
+        : undefined;
+      if (refused !== undefined) {
+        return refuse(refused.checkedFirst, () =>
+          report(identity, readOnlyTransaction, refused.message),
+        );
+      }
+      const blocked = open ? blockedForm(statement, { hasSlot }) : undefined;
+      return blocked === undefined
+        ? undefined
+        : refuse(blocked.checkedFirst, () => reportBlocked(identity, blocked));
+    };
+    const setConstraints = (statement: SetConstraints) => {
+      const problem = constraintProblem(statement, {
+        domains: domains.values(),
+        externalTables,
+        // An external table's schema need not be declared.
+        hasSchema: (name) =>
+          namespaces.has(name) || externalTables.some((table) => table.identity.schema === name),
+        tables: relations.values(),
+        temporaryTables: [...temporaries.values()].map((entry) => entry.table),
+        triggers: triggers.values(),
+      });
+      if (problem !== undefined) {
+        report(problem.identity, problem.code, problem.message);
+      }
     };
     const replayState: ReplayState = {
       collations,
@@ -14814,8 +14840,14 @@ const replayWalk = (
         statement._tag === "Commit" ||
         statement._tag === "Rollback" ||
         statement._tag === "Release" ||
-        statement._tag === "Savepoint"
+        statement._tag === "Savepoint" ||
+        statement._tag === "SetSessionCharacteristics" ||
+        statement._tag === "SetTransaction"
       ) {
+        const { refusedModes } = transactions[position]!;
+        if (refusedModes !== undefined) {
+          report(statementIdentity(statement), "InTransactionBlock", refusedModes);
+        }
         const after = onStatement?.(position, statement, replayState);
         transact(statement, position);
         after?.();
@@ -14923,6 +14955,9 @@ const replayWalk = (
           break;
         case "Prepare":
           prepared(statement);
+          break;
+        case "SetConstraints":
+          setConstraints(statement);
           break;
         case "SequencePositionCopy":
           copyPosition(statement, position);

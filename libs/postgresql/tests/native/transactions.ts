@@ -117,6 +117,229 @@ const sqlStates: ReadonlyMap<string, string> = new Map([
   ["UnmatchedTransaction", "25P01"],
 ]);
 
+/** Refused in a read-only transaction before PostgreSQL looks any name up. */
+const utility = [
+  "CREATE TABLE u (a integer)",
+  "CREATE TEMP TABLE u (a integer)",
+  "CREATE TABLE u AS SELECT 1 AS a",
+  "SELECT 1 AS a INTO u",
+  "CREATE VIEW w AS SELECT 1 AS a",
+  "CREATE MATERIALIZED VIEW w AS SELECT 1 AS a",
+  "CREATE INDEX i ON nothing (a)",
+  "CREATE INDEX CONCURRENTLY i ON nothing (a)",
+  "CREATE SCHEMA s",
+  "CREATE SEQUENCE s",
+  "CREATE TYPE x AS ENUM ('a')",
+  "CREATE TYPE x AS (a integer)",
+  "CREATE TYPE x AS RANGE (subtype = integer)",
+  "CREATE TYPE x",
+  "CREATE DOMAIN x AS integer",
+  "CREATE FUNCTION g() RETURNS integer LANGUAGE sql AS 'SELECT 1'",
+  "CREATE PROCEDURE g() LANGUAGE sql AS 'SELECT 1'",
+  "CREATE EXTENSION nothing",
+  "CREATE ROLE pgt_read_only",
+  "CREATE DATABASE pgt_read_only",
+  "CREATE TABLESPACE pgt_read_only LOCATION '/nowhere'",
+  "CREATE OPERATOR CLASS x FOR TYPE integer USING btree AS STORAGE integer",
+  "CREATE OPERATOR FAMILY x USING btree",
+  "CREATE TEXT SEARCH DICTIONARY x (TEMPLATE = simple)",
+  "CREATE TEXT SEARCH CONFIGURATION x (COPY = simple)",
+  "CREATE FOREIGN DATA WRAPPER x",
+  "CREATE SERVER x FOREIGN DATA WRAPPER nothing",
+  "CREATE USER MAPPING FOR PUBLIC SERVER nothing",
+  "CREATE ACCESS METHOD x TYPE INDEX HANDLER nothing",
+  "ALTER TABLE nothing ADD a integer",
+  "ALTER TABLE ALL IN TABLESPACE pg_default SET TABLESPACE pg_default",
+  "ALTER INDEX nothing RENAME TO other",
+  "ALTER VIEW nothing RENAME TO other",
+  "ALTER MATERIALIZED VIEW nothing RENAME TO other",
+  "ALTER SEQUENCE nothing INCREMENT BY 2",
+  "ALTER SCHEMA nothing RENAME TO other",
+  "ALTER TYPE nothing ADD VALUE 'b'",
+  "ALTER DOMAIN nothing SET NOT NULL",
+  "ALTER FUNCTION nothing() RENAME TO other",
+  "ALTER EXTENSION nothing UPDATE",
+  "ALTER EVENT TRIGGER nothing DISABLE",
+  "ALTER FOREIGN DATA WRAPPER nothing RENAME TO other",
+  "ALTER USER MAPPING FOR PUBLIC SERVER nothing OPTIONS (ADD a 'b')",
+  "ALTER OPERATOR CLASS nothing USING btree RENAME TO other",
+  "ALTER OPERATOR FAMILY nothing USING btree RENAME TO other",
+  "ALTER TEXT SEARCH DICTIONARY nothing (a = b)",
+  "ALTER TEXT SEARCH CONFIGURATION nothing RENAME TO other",
+  "ALTER LARGE OBJECT 1 OWNER TO CURRENT_USER",
+  "ALTER ROLE nothing RENAME TO other",
+  "ALTER GROUP nothing ADD USER other",
+  "ALTER DATABASE nothing RENAME TO other",
+  "ALTER DEFAULT PRIVILEGES GRANT SELECT ON TABLES TO PUBLIC",
+  "DROP TABLE IF EXISTS nothing",
+  "DROP INDEX nothing",
+  "DROP FOREIGN TABLE nothing",
+  "DROP MATERIALIZED VIEW nothing",
+  "DROP OPERATOR CLASS nothing USING btree",
+  "DROP TEXT SEARCH TEMPLATE nothing",
+  "DROP USER MAPPING FOR PUBLIC SERVER nothing",
+  "DROP ACCESS METHOD nothing",
+  "DROP EVENT TRIGGER nothing",
+  "DROP OWNED BY CURRENT_USER",
+  "REASSIGN OWNED BY CURRENT_USER TO CURRENT_USER",
+  "TRUNCATE nothing",
+  "COMMENT ON TABLE nothing IS 'x'",
+  "SECURITY LABEL ON TABLE nothing IS 'x'",
+  "GRANT SELECT ON nothing TO PUBLIC",
+  "REVOKE SELECT ON nothing FROM PUBLIC",
+  "GRANT nothing TO CURRENT_USER",
+  "REVOKE nothing FROM CURRENT_USER",
+  "REFRESH MATERIALIZED VIEW nothing",
+  "IMPORT FOREIGN SCHEMA s FROM SERVER nothing INTO public",
+];
+
+const relations = [
+  "CREATE TABLE t (a integer)",
+  "CREATE TEMP TABLE tt (a integer)",
+  "CREATE SEQUENCE q",
+  "CREATE VIEW v AS SELECT a FROM t",
+];
+const rows = [
+  "INSERT INTO t VALUES (1)",
+  "INSERT INTO tt VALUES (1)",
+  "INSERT INTO nothing VALUES (1)",
+  "INSERT INTO tt SELECT a FROM t",
+  "INSERT INTO tt SELECT a FROM t FOR UPDATE",
+  "UPDATE v SET a = 1",
+  "UPDATE tt SET a = t.a FROM t",
+  "DELETE FROM t WHERE false",
+  "DELETE FROM tt",
+  "MERGE INTO t USING tt ON t.a = tt.a WHEN MATCHED THEN DELETE",
+  "MERGE INTO tt USING t ON t.a = tt.a WHEN MATCHED THEN DELETE",
+  "WITH w AS (DELETE FROM t RETURNING a) INSERT INTO tt SELECT a FROM w",
+  "WITH w AS (DELETE FROM tt RETURNING a) SELECT a FROM w",
+  "WITH w AS (DELETE FROM t RETURNING a) SELECT a FROM w",
+  "SELECT a FROM t",
+  "SELECT a FROM t FOR UPDATE",
+  "SELECT a FROM t FOR NO KEY UPDATE",
+  "SELECT a FROM v FOR KEY SHARE",
+  "SELECT a FROM (SELECT a FROM t) AS s FOR SHARE OF s",
+  "SELECT (SELECT a FROM t FOR UPDATE) AS a",
+  "SELECT a FROM tt FOR UPDATE",
+  "SELECT tt.a FROM t, tt FOR UPDATE OF tt",
+  "PREPARE p AS INSERT INTO t VALUES (1)",
+  "LOCK TABLE t IN ACCESS EXCLUSIVE MODE",
+  "SAVEPOINT s",
+  "SET CONSTRAINTS ALL DEFERRED",
+  "SET ROLE NONE",
+  "ALTER SYSTEM SET work_mem = '1MB'",
+];
+
+const characteristics = "SET SESSION CHARACTERISTICS AS TRANSACTION READ ONLY";
+const defaults = [
+  [characteristics, "CREATE TABLE u (a integer)"],
+  [characteristics, "BEGIN READ WRITE", "CREATE TABLE u (a integer)"],
+  ["BEGIN", characteristics, "CREATE TABLE u (a integer)"],
+  ["BEGIN", characteristics, "ROLLBACK", "CREATE TABLE u (a integer)"],
+  ["BEGIN", characteristics, "COMMIT AND CHAIN", "CREATE TABLE u (a integer)"],
+  [
+    "BEGIN",
+    "SAVEPOINT s",
+    characteristics,
+    "ROLLBACK TO s",
+    "ROLLBACK",
+    "CREATE TABLE u (a integer)",
+  ],
+  ["BEGIN", "SAVEPOINT s", "SET TRANSACTION READ ONLY", "RELEASE s", "CREATE TABLE u (a integer)"],
+  [
+    "BEGIN",
+    "SAVEPOINT s",
+    "SET TRANSACTION READ ONLY",
+    "ROLLBACK TO s",
+    "CREATE TABLE u (a integer)",
+  ],
+  [
+    "BEGIN",
+    "SAVEPOINT s",
+    "SET TRANSACTION READ ONLY",
+    "COMMIT AND CHAIN",
+    "CREATE TABLE u (a integer)",
+  ],
+  ["BEGIN READ ONLY", "ROLLBACK AND CHAIN", "CREATE TABLE u (a integer)"],
+];
+
+const serializable = "SET TRANSACTION ISOLATION LEVEL SERIALIZABLE";
+const afterQuery = [
+  "ISOLATION LEVEL SERIALIZABLE",
+  "ISOLATION LEVEL READ UNCOMMITTED",
+  "ISOLATION LEVEL READ COMMITTED",
+  "READ ONLY",
+  "READ WRITE",
+  "DEFERRABLE",
+  "NOT DEFERRABLE",
+  "READ ONLY, READ WRITE",
+];
+const setTransaction = [
+  ...[
+    ["BEGIN", "SELECT 1"],
+    ["BEGIN READ ONLY", "SELECT 1"],
+    ["BEGIN", "SAVEPOINT s"],
+    ["BEGIN READ ONLY", "SAVEPOINT s"],
+  ].flatMap((before) => afterQuery.map((modes) => [...before, `SET TRANSACTION ${modes}`])),
+  ...[
+    "PREPARE p AS SELECT 1",
+    "DEALLOCATE ALL",
+    "LOCK TABLE t IN ACCESS EXCLUSIVE MODE",
+    "SET CONSTRAINTS ALL DEFERRED",
+    "SET ROLE NONE",
+    "RESET ROLE",
+    "CREATE TABLE u (a integer)",
+  ]
+    .filter((sql) => sql !== "DEALLOCATE ALL")
+    .map((sql) => ["CREATE TABLE t (a integer)", "BEGIN", sql, serializable]),
+  ["SELECT 1", serializable],
+  ["BEGIN", "SELECT 1", "COMMIT AND CHAIN", serializable],
+  ["BEGIN", "SAVEPOINT s", "SELECT 1", "ROLLBACK TO s", "RELEASE s", serializable],
+];
+
+const constraints = [
+  "CREATE SCHEMA other",
+  "CREATE TABLE p (id integer PRIMARY KEY)",
+  "CREATE TABLE c (a integer CONSTRAINT fk REFERENCES p DEFERRABLE, b integer NOT NULL, CONSTRAINT positive CHECK (b > 0), CONSTRAINT u UNIQUE (b) INITIALLY DEFERRED)",
+  "CREATE FUNCTION f() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RETURN NEW; END'",
+  "CREATE CONSTRAINT TRIGGER ct AFTER INSERT ON c DEFERRABLE FOR EACH ROW EXECUTE FUNCTION f()",
+  "CREATE CONSTRAINT TRIGGER it AFTER INSERT ON c FOR EACH ROW EXECUTE FUNCTION f()",
+  "CREATE TEMP TABLE tt (a integer CONSTRAINT positive UNIQUE DEFERRABLE)",
+  "CREATE DOMAIN d AS integer CONSTRAINT dc CHECK (VALUE > 0)",
+  "CREATE TABLE r (a integer PRIMARY KEY DEFERRABLE) PARTITION BY LIST (a)",
+  "CREATE TABLE r1 PARTITION OF r FOR VALUES IN (1)",
+];
+const setConstraints = [
+  "ALL DEFERRED",
+  "fk, public.u, ct DEFERRED",
+  "positive DEFERRED",
+  "public.positive DEFERRED",
+  "pg_temp.positive DEFERRED",
+  "p_pkey IMMEDIATE",
+  "p_pkey DEFERRED",
+  "p_id_not_null IMMEDIATE",
+  "c_b_not_null IMMEDIATE",
+  "it DEFERRED",
+  "it IMMEDIATE",
+  "dc DEFERRED",
+  "dc IMMEDIATE",
+  "r_pkey DEFERRED",
+  "r1_pkey DEFERRED",
+  "other.fk DEFERRED",
+  "nowhere.fk DEFERRED",
+  "nothing IMMEDIATE",
+  "fk, nothing DEFERRED",
+].map((rest) => [...constraints, `SET CONSTRAINTS ${rest}`]);
+
+const modeStates: ReadonlyMap<string, string> = new Map([
+  ["InTransactionBlock", "25001"],
+  ["ReadOnlyTransaction", "25006"],
+  ["UndeclaredConstraint", "42704"],
+  ["UndeclaredNamespace", "3F000"],
+  ["UndeclaredTable", "42P01"],
+  ["WrongObjectKind", "42809"],
+]);
+
 /** The diagnostics of the replay at the last statement of `script`. */
 const lastDiagnostics = (script: readonly string[]) => {
   const result = Effect.runSync(
@@ -132,6 +355,43 @@ const lastDiagnostics = (script: readonly string[]) => {
 };
 
 export const transactionTests = (native: Native, server: NativeServer): void => {
+  /** Each script on its own database: the engine and replay refuse its last statement alike. */
+  const agree = async (scripts: readonly (readonly string[])[]) => {
+    const failures: string[] = [];
+    for (const script of scripts) {
+      await server.withDatabase(async (client) => {
+        for (const statement of script.slice(0, -1)) {
+          await client.query(statement);
+        }
+        const engine = await outcome(client, script.at(-1)!);
+        const ours = lastDiagnostics(script);
+        const [found] = ours;
+        const agrees =
+          found === undefined
+            ? engine === undefined
+            : ours.length === 1 &&
+              engine?.code === modeStates.get(found.code) &&
+              (found.code === "UndeclaredTable" || found.message === engine?.text);
+        if (!agrees) {
+          failures.push(
+            `${script.join("; ")}\n  engine ${JSON.stringify(engine)}\n  replay ${JSON.stringify(ours)}`,
+          );
+        }
+      });
+    }
+    assert.deepEqual(failures, []);
+  };
+
+  native("read-only transactions: the refusals are the engine's", () =>
+    agree([
+      ...utility.map((sql) => ["BEGIN READ ONLY", sql]),
+      ...rows.map((sql) => [...relations, "BEGIN READ ONLY", sql]),
+      ...defaults,
+    ]),
+  );
+  native("SET TRANSACTION: the refusals are the engine's", () => agree(setTransaction));
+  native("SET CONSTRAINTS: the refusals are the engine's", () => agree(setConstraints));
+
   native("transaction blocks: the refusals are the engine's", async () => {
     const failures: string[] = [];
     for (const { before = [], block, sql } of refusals) {

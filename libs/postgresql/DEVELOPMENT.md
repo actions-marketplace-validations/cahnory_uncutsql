@@ -6270,6 +6270,17 @@ In every document (ADR 0075 Decision 4; `transactionRules` in `database.ts`; `te
 - The language service shows the two new codes.
 - **Breaking:** `InTransactionBlock` replaces `ConcurrentlyInTransaction` and `StatementAfterCommit` replaces `DataStatementAfterCommit`, now for structural statements too; documents without `COMMIT` or `BEGIN … COMMIT` are now checked; `LOCK TABLE` outside a transaction is refused; the 25P01 messages are PostgreSQL's.
 
+### Modes and SET CONSTRAINTS (PGS-02-6)
+
+`tests/transaction-modes.test.ts`; `tests/native/transactions.ts` compares the refusals with PostgreSQL 18.7.
+
+- **Modes** are read from the statements (`model/transactions.ts`): each position says whether it runs read-only and why a `SET TRANSACTION` is refused. `defaultModes` is the one entry point for what sets the session defaults; PGS-03 adds `default_transaction_*` there.
+- **Read-only** (`model/read-only.ts`): every `Statement` tag has an entry. A utility statement is refused before its other diagnostics, the block refusal included; a write or a row lock only when it has no other one. The identity position copy is refused as `setval()`.
+- **`SET CONSTRAINTS`** (`model/set-constraints.ts`): constraints of managed, temporary and external tables and of domains, and constraint triggers.
+- `commandTag` now gives PostgreSQL's tag for objects named by several words.
+- **Limits:** replay accepts a row lock through a temporary view over a permanent table (the view's query is not kept), which the engine refuses; it refuses a write that a `DO INSTEAD NOTHING` rule turns into nothing, which the engine accepts; an external declaration cannot state deferrability, so `SET CONSTRAINTS … DEFERRED` accepts its constraints.
+- **Breaking:** `BEGIN` with modes, `SET TRANSACTION`, `SET SESSION CHARACTERISTICS` and `SET CONSTRAINTS` are no longer `NotModelledYet`; new codes `ReadOnlyTransaction` and `UndeclaredConstraint`.
+
 ### Planner decisions (PGS-02)
 
 T1. Where the transaction state comes from. Whether a transaction is open at a statement, which savepoints exist, what a rollback undoes and which gid is held depend only on the transaction statements of the document, not on the structure. One module, `model/transactions.ts`, reads them from the statements, as `model/current-role.ts` does for the role, and every reader uses it: the replay walk, the block rules, the current role, the scans made before the walk. The rules that need the structure (a partitioned target, a slot name) stay in the walk. State is per document; each document starts with no transaction.
@@ -6286,11 +6297,11 @@ T6. The envelope and `StatementAfterCommit`. The envelope is what it is today: t
 
 T7. `InTransactionBlock` applies whenever a transaction is open at the statement, with or without a later `COMMIT`; so does `NewEnumValueUsed`, whose labels are forgotten when the transaction ends or when the `ADD VALUE` is undone.
 
-T8. `READ ONLY`. A statement is refused in a read-only transaction when PostgreSQL refuses it (`ClassifyUtilityCommandAsReadOnly` and `ExecCheckXactReadOnly`): writes to a table that is not temporary, row locking clauses, `CREATE`, `ALTER`, `DROP`, `COMMENT`, `GRANT`, `REVOKE`, `TRUNCATE` and the like. Writes to temporary tables, `LOCK`, session and transaction statements are accepted. A query that calls a routine that may write is accepted: whether it writes is known only at run time. The native check of the task that models it settles each form.
+T8. `READ ONLY`. A statement is refused in a read-only transaction when PostgreSQL refuses it (`ClassifyUtilityCommandAsReadOnly` and `ExecCheckXactReadOnly`): every `CREATE`, `ALTER`, `DROP`, `COMMENT`, `GRANT`, `REVOKE`, `TRUNCATE`, `REFRESH` and the like, on temporary objects too, and a write or a row locking clause on a table that is not temporary. Writes to temporary tables, `LOCK`, `ALTER SYSTEM`, `PREPARE`, session and transaction statements are accepted. A query that calls a routine that may write, `nextval` and `setval` included, is accepted: whether it writes is known only at run time. The identity position copy, which always runs `setval`, is refused.
 
-T9. `SET TRANSACTION` after the transaction's first query is refused only where PostgreSQL refuses it: a change of the isolation level or of `DEFERRABLE`, and `READ WRITE` when the transaction is read-only. `READ ONLY` is accepted at any time. Session and transaction statements do not count as a query.
+T9. `SET TRANSACTION` after the transaction's first query refuses a change of the isolation level, `[NOT] DEFERRABLE` whether or not it changes anything, and `READ WRITE` when the transaction is read-only; `READ ONLY` is accepted at any time. In a savepoint it refuses the same three, and `RELEASE` and `ROLLBACK TO` give the parent's read-only state back. The statements that take no snapshot (`PlannedStmtRequiresSnapshot`: transaction, `SET`, `RESET`, `LOCK` and `SET CONSTRAINTS`) do not count as a query.
 
-T10. `SET CONSTRAINTS … DEFERRED` refuses a constraint that is not deferrable; `IMMEDIATE` accepts it, as PostgreSQL does. An unqualified name is searched in the schemas of the search path and the first schema that has it wins; a missing schema of a qualified name is `UndeclaredNamespace`.
+T10. `SET CONSTRAINTS … DEFERRED` refuses a constraint that is not deferrable; `IMMEDIATE` accepts it, as PostgreSQL does. The names are those of `pg_constraint`: constraints of tables and domains, and constraint triggers. An unqualified name is searched in the temporary schema, then in the schemas of the search path, and the first schema that has it wins; a missing schema of a qualified name is `UndeclaredNamespace`.
 
 T11. Two-phase commit. `PREPARE TRANSACTION` of a transaction that used temporary objects is `IncompatibleChange` (0A000), as in PostgreSQL. Session state follows the engine: what `COMMIT` would keep of the session stays, and the structure is restored. A statement is structural, for ADR 0075 Decision 3.7, when it is neither a data statement nor a session, transaction or operational one. A gid is free again after `COMMIT PREPARED` or `ROLLBACK PREPARED`. Holds are per document.
 

@@ -450,11 +450,15 @@ To apply those migrations, also install
   (`CREATE INDEX CONCURRENTLY`, `CREATE DATABASE`, `ALTER SYSTEM` and the like) is refused there
   (`InTransactionBlock`). After the first transaction that commits, a file holds only concurrent
   index statements, `COMMENT ON INDEX` and `DETACH PARTITION … CONCURRENTLY`
-  (`StatementAfterCommit`). Limit: in the editor, the names of
+  (`StatementAfterCommit`). Transaction modes are followed: `BEGIN` with modes, `SET TRANSACTION`
+  and `SET SESSION CHARACTERISTICS` (for later transactions of the file). A read-only transaction
+  refuses structural statements and writes to tables that are not temporary
+  (`ReadOnlyTransaction`). `SET TRANSACTION` after a query is refused where PostgreSQL refuses it
+  (`InTransactionBlock`). `SET CONSTRAINTS` refuses a constraint that is not declared
+  (`UndeclaredConstraint`) or, with `DEFERRED`, not deferrable. Limit: in the editor, the names of
   objects (temporary tables excepted) declared in a rolled back part may stay known.
 - **Not supported yet**: other statements on a temporary table, its foreign keys, other lock modes,
-  other session statements (`SET`, `SET TRANSACTION`, `SET CONSTRAINTS`, `BEGIN` with modes,
-  two-phase commit), and `DO` blocks, refused with "DO blocks are not supported yet: their body is PL/pgSQL, so write the
+  other session statements (`SET`, two-phase commit), and `DO` blocks, refused with "DO blocks are not supported yet: their body is PL/pgSQL, so write the
   statements directly".
 - **`CREATE [UNIQUE] INDEX [CONCURRENTLY] [[IF NOT EXISTS] name] ON table [USING method] (…) [INCLUDE (…)] [NULLS [NOT] DISTINCT] [WITH (…)] [TABLESPACE name] [WHERE …]`**
   on columns or expressions, with `COLLATE`, an operator class with parameters

@@ -4,11 +4,13 @@ import { Effect } from "effect";
 
 import { NotModelledYet, OpaqueStatement, UnmatchedTransaction } from "@uncutsql/core";
 import type { DiffDiagnostic } from "@uncutsql/core";
+import { isRecord } from "@uncutsql/core/utils";
 
 import type { Statement } from "./codecs/schema.ts";
 import { toDatabaseSchema } from "./database.ts";
 import { userMappingId } from "./model/foreign-data.ts";
 import { defaultNamespace } from "./model/identity.ts";
+import { readOnlyTransaction } from "./model/read-only.ts";
 import { schemaName } from "./model/schema-elements.ts";
 
 /**
@@ -28,7 +30,56 @@ const outcomes: ReadonlySet<string> = new Set([
   UnmatchedTransaction,
   "InTransactionBlock",
   "StatementAfterCommit",
+  readOnlyTransaction,
 ]);
+
+/** The nodes whose `name` is the name of a constraint; a constraint trigger is one too. */
+const constraintTags: ReadonlySet<unknown> = new Set([
+  "Check",
+  "DomainCheck",
+  "DomainNotNull",
+  "Exclude",
+  "ForeignKey",
+  "NotNull",
+  "PrimaryKey",
+  "References",
+  "Unique",
+]);
+
+/**
+ * Whether the statements could declare the constraint `name`: it is written there, or has the form
+ * PostgreSQL derives from a table they declare.
+ */
+const declaresConstraint = (
+  statements: readonly Statement[],
+  relations: ReadonlySet<string>,
+  name: string,
+): boolean => {
+  const written = (node: unknown): boolean => {
+    if (Array.isArray(node)) {
+      return node.some(written);
+    }
+    if (!isRecord(node)) {
+      return false;
+    }
+    return (
+      (node["name"] === name &&
+        (constraintTags.has(node["_tag"]) ||
+          (node["_tag"] === "CreateTrigger" && node["constraint"] === true))) ||
+      Object.values(node).some(written)
+    );
+  };
+  return (
+    written(statements) ||
+    [...relations].some((relation) => {
+      const table = relation.slice(relation.indexOf(".") + 1);
+      return (
+        name.startsWith(`${table}_`) &&
+        /(?:^|_)(?:check|excl|fkey|key|not_null|pkey)\d*$/.test(name)
+      );
+    })
+  );
+};
 
 /** The names that the statements of a document give to objects. */
 export const declaredNames = (statements: readonly Statement[]) => {
@@ -360,6 +411,11 @@ const external = (statements: readonly Statement[]) => {
   return (statement: Statement, { code, message, table }: DiffDiagnostic) => {
     if (!code.startsWith("Undeclared") || message.includes("declared later")) {
       return false;
+    }
+    if (code === "UndeclaredConstraint") {
+      // The constraint may be declared by another document.
+      const named = /^constraint "(.*)" does not exist$/.exec(message)?.[1];
+      return named !== undefined && !declaresConstraint(statements, names.relations, named);
     }
     if (code === "UndeclaredNamespace") {
       return !names.namespaces.has(table.schema ?? table.name);

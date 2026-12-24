@@ -8,7 +8,7 @@ Each form of the PostgreSQL 18 grammar has example statements (probes) that the 
 
 Coverage: **92.1%**. Of 1856 forms, 1710 are covered, 1 partial and 145 missing; 3611 of 3989 probes parse.
 
-Modelled: **91.0%**. Of 3989 probes, 3546 are modelled, 15 refused by design, 41 not modelled yet, 9 blocked by setup and 0 defects; 378 do not parse.
+Modelled: **91.6%**. Of 3989 probes, 3582 are modelled, 15 refused by design, 5 not modelled yet, 9 blocked by setup and 0 defects; 378 do not parse.
 
 Rejection probes: the dialect refuses 1219 of 1219.
 
@@ -88,7 +88,7 @@ Model defects: none.
 | [MERGE](#merge) | 100.0% | 22 | 22 | 0 | 0 | 43 / 43 | 100.0% | 43 / 43 | 0 | 0 | 0 | 0 |
 | [TRUNCATE](#truncate) | 100.0% | 5 | 5 | 0 | 0 | 12 / 12 | 100.0% | 12 / 12 | 0 | 0 | 0 | 0 |
 | [COPY](#copy) | 0.0% | 33 | 0 | 0 | 33 | 0 / 73 | 0.0% | 0 / 73 | 0 | 0 | 0 | 0 |
-| [Transactions](#transactions) | 100.0% | 24 | 24 | 0 | 0 | 71 / 71 | 38.3% | 32 / 71 | 0 | 39 | 0 | 0 |
+| [Transactions](#transactions) | 100.0% | 24 | 24 | 0 | 0 | 71 / 71 | 87.5% | 68 / 71 | 0 | 3 | 0 | 0 |
 | [Session: SET, RESET, SHOW](#session-set-reset-show) | 26.1% | 23 | 6 | 0 | 17 | 15 / 61 | 26.1% | 15 / 61 | 0 | 0 | 0 | 0 |
 | [Session: DISCARD, LOAD, notifications](#session-discard-load-notifications) | 0.0% | 5 | 0 | 0 | 5 | 0 / 13 | 0.0% | 0 / 13 | 0 | 0 | 0 | 0 |
 | [Prepared statements](#prepared-statements) | 50.0% | 4 | 2 | 0 | 2 | 10 / 16 | 50.0% | 10 / 16 | 0 | 0 | 0 | 0 |
@@ -114,7 +114,7 @@ Model defects: none.
 | [XML functions and predicates](#xml-functions-and-predicates) | 100.0% | 19 | 19 | 0 | 0 | 42 / 42 | 100.0% | 42 / 42 | 0 | 0 | 0 | 0 |
 | [SQL/JSON](#sqljson) | 100.0% | 37 | 37 | 0 | 0 | 139 / 139 | 100.0% | 139 / 139 | 0 | 0 | 0 | 0 |
 | [Data types](#data-types) | 100.0% | 122 | 122 | 0 | 0 | 160 / 160 | 100.0% | 160 / 160 | 0 | 0 | 0 | 0 |
-| **All** | 92.1% | 1856 | 1710 | 1 | 145 | 3611 / 3989 | 91.0% | 3561 / 3989 | 15 | 41 | 9 | 0 |
+| **All** | 92.1% | 1856 | 1710 | 1 | 145 | 3611 / 3989 | 91.6% | 3597 / 3989 | 15 | 5 | 9 | 0 |
 
 ## CREATE TABLE
 
@@ -1851,13 +1851,13 @@ Model defects: none.
 | Form | Status | Parsed | Model | Modelled |
 | ---- | ------ | ------ | ----- | -------- |
 | [BEGIN [ WORK \| TRANSACTION ]](https://www.postgresql.org/docs/18/sql-begin.html) | covered | 3 / 3 | modelled | 3 / 3 |
-| [BEGIN … ISOLATION LEVEL { SERIALIZABLE \| REPEATABLE READ \| READ COMMITTED \| READ UNCOMMITTED }](https://www.postgresql.org/docs/18/sql-begin.html) | covered | 5 / 5 | not modelled | 0 / 5 |
-| [BEGIN … READ WRITE \| READ ONLY](https://www.postgresql.org/docs/18/sql-begin.html) | covered | 2 / 2 | not modelled | 0 / 2 |
-| [BEGIN … [ NOT ] DEFERRABLE](https://www.postgresql.org/docs/18/sql-begin.html) | covered | 2 / 2 | not modelled | 0 / 2 |
-| [BEGIN transaction_mode, transaction_mode](https://www.postgresql.org/docs/18/sql-begin.html) | covered | 2 / 2 | not modelled | 0 / 2 |
-| [transaction_mode transaction_mode (space-separated)](https://www.postgresql.org/docs/18/sql-begin.html) | covered | 3 / 3 | not modelled | 0 / 3 |
-| [SET TRANSACTION transaction_mode transaction_mode (space-separated)](https://www.postgresql.org/docs/18/sql-set-transaction.html) | covered | 1 / 1 | not modelled | 0 / 1 |
-| [START TRANSACTION](https://www.postgresql.org/docs/18/sql-start-transaction.html) | covered | 5 / 5 | partial | 1 / 5 |
+| [BEGIN … ISOLATION LEVEL { SERIALIZABLE \| REPEATABLE READ \| READ COMMITTED \| READ UNCOMMITTED }](https://www.postgresql.org/docs/18/sql-begin.html) | covered | 5 / 5 | modelled | 5 / 5 |
+| [BEGIN … READ WRITE \| READ ONLY](https://www.postgresql.org/docs/18/sql-begin.html) | covered | 2 / 2 | modelled | 2 / 2 |
+| [BEGIN … [ NOT ] DEFERRABLE](https://www.postgresql.org/docs/18/sql-begin.html) | covered | 2 / 2 | modelled | 2 / 2 |
+| [BEGIN transaction_mode, transaction_mode](https://www.postgresql.org/docs/18/sql-begin.html) | covered | 2 / 2 | modelled | 2 / 2 |
+| [transaction_mode transaction_mode (space-separated)](https://www.postgresql.org/docs/18/sql-begin.html) | covered | 3 / 3 | modelled | 3 / 3 |
+| [SET TRANSACTION transaction_mode transaction_mode (space-separated)](https://www.postgresql.org/docs/18/sql-set-transaction.html) | covered | 1 / 1 | modelled | 1 / 1 |
+| [START TRANSACTION](https://www.postgresql.org/docs/18/sql-start-transaction.html) | covered | 5 / 5 | modelled | 5 / 5 |
 | [COMMIT [ WORK \| TRANSACTION ]](https://www.postgresql.org/docs/18/sql-commit.html) | covered | 3 / 3 | modelled | 3 / 3 |
 | [COMMIT … AND [ NO ] CHAIN](https://www.postgresql.org/docs/18/sql-commit.html) | covered | 3 / 3 | modelled | 3 / 3 |
 | [END [ WORK \| TRANSACTION ] [ AND [ NO ] CHAIN ]](https://www.postgresql.org/docs/18/sql-end.html) | covered | 5 / 5 | modelled | 5 / 5 |
@@ -1866,53 +1866,17 @@ Model defects: none.
 | [SAVEPOINT savepoint_name](https://www.postgresql.org/docs/18/sql-savepoint.html) | covered | 1 / 1 | modelled | 1 / 1 |
 | [RELEASE [ SAVEPOINT ] savepoint_name](https://www.postgresql.org/docs/18/sql-release-savepoint.html) | covered | 2 / 2 | modelled | 2 / 2 |
 | [ROLLBACK [ WORK \| TRANSACTION ] TO [ SAVEPOINT ] savepoint_name](https://www.postgresql.org/docs/18/sql-rollback-to.html) | covered | 4 / 4 | modelled | 4 / 4 |
-| [SET TRANSACTION transaction_mode [, ...]](https://www.postgresql.org/docs/18/sql-set-transaction.html) | covered | 9 / 9 | not modelled | 0 / 9 |
-| [SET TRANSACTION SNAPSHOT snapshot_id](https://www.postgresql.org/docs/18/sql-set-transaction.html) | covered | 1 / 1 | not modelled | 0 / 1 |
-| [SET SESSION CHARACTERISTICS AS TRANSACTION transaction_mode [, ...]](https://www.postgresql.org/docs/18/sql-set-transaction.html) | covered | 3 / 3 | not modelled | 0 / 3 |
-| [SET CONSTRAINTS ALL { DEFERRED \| IMMEDIATE }](https://www.postgresql.org/docs/18/sql-set-constraints.html) | covered | 2 / 2 | not modelled | 0 / 2 |
-| [SET CONSTRAINTS name [, ...] { DEFERRED \| IMMEDIATE }](https://www.postgresql.org/docs/18/sql-set-constraints.html) | covered | 2 / 2 | not modelled | 0 / 2 |
+| [SET TRANSACTION transaction_mode [, ...]](https://www.postgresql.org/docs/18/sql-set-transaction.html) | covered | 9 / 9 | modelled | 9 / 9 |
+| [SET TRANSACTION SNAPSHOT snapshot_id](https://www.postgresql.org/docs/18/sql-set-transaction.html) | covered | 1 / 1 | modelled | 1 / 1 |
+| [SET SESSION CHARACTERISTICS AS TRANSACTION transaction_mode [, ...]](https://www.postgresql.org/docs/18/sql-set-transaction.html) | covered | 3 / 3 | modelled | 3 / 3 |
+| [SET CONSTRAINTS ALL { DEFERRED \| IMMEDIATE }](https://www.postgresql.org/docs/18/sql-set-constraints.html) | covered | 2 / 2 | modelled | 2 / 2 |
+| [SET CONSTRAINTS name [, ...] { DEFERRED \| IMMEDIATE }](https://www.postgresql.org/docs/18/sql-set-constraints.html) | covered | 2 / 2 | modelled | 2 / 2 |
 | [PREPARE TRANSACTION transaction_id](https://www.postgresql.org/docs/18/sql-prepare-transaction.html) | covered | 1 / 1 | not modelled | 0 / 1 |
 | [COMMIT PREPARED transaction_id](https://www.postgresql.org/docs/18/sql-commit-prepared.html) | covered | 1 / 1 | not modelled | 0 / 1 |
 | [ROLLBACK PREPARED transaction_id](https://www.postgresql.org/docs/18/sql-rollback-prepared.html) | covered | 1 / 1 | not modelled | 0 / 1 |
 
 <details><summary>Probes not modelled yet</summary>
 
-- BEGIN … ISOLATION LEVEL { SERIALIZABLE \| REPEATABLE READ \| READ COMMITTED \| READ UNCOMMITTED }: `BEGIN ISOLATION LEVEL SERIALIZABLE;` — NotModelledYet: BEGIN with transaction modes is not supported yet
-- BEGIN … ISOLATION LEVEL { SERIALIZABLE \| REPEATABLE READ \| READ COMMITTED \| READ UNCOMMITTED }: `BEGIN ISOLATION LEVEL REPEATABLE READ;` — NotModelledYet: BEGIN with transaction modes is not supported yet
-- BEGIN … ISOLATION LEVEL { SERIALIZABLE \| REPEATABLE READ \| READ COMMITTED \| READ UNCOMMITTED }: `BEGIN ISOLATION LEVEL READ COMMITTED;` — NotModelledYet: BEGIN with transaction modes is not supported yet
-- BEGIN … ISOLATION LEVEL { SERIALIZABLE \| REPEATABLE READ \| READ COMMITTED \| READ UNCOMMITTED }: `BEGIN ISOLATION LEVEL READ UNCOMMITTED;` — NotModelledYet: BEGIN with transaction modes is not supported yet
-- BEGIN … ISOLATION LEVEL { SERIALIZABLE \| REPEATABLE READ \| READ COMMITTED \| READ UNCOMMITTED }: `BEGIN TRANSACTION ISOLATION LEVEL SERIALIZABLE;` — NotModelledYet: BEGIN with transaction modes is not supported yet
-- BEGIN … READ WRITE \| READ ONLY: `BEGIN READ WRITE;` — NotModelledYet: BEGIN with transaction modes is not supported yet
-- BEGIN … READ WRITE \| READ ONLY: `BEGIN WORK READ ONLY;` — NotModelledYet: BEGIN with transaction modes is not supported yet
-- BEGIN … [ NOT ] DEFERRABLE: `BEGIN DEFERRABLE;` — NotModelledYet: BEGIN with transaction modes is not supported yet
-- BEGIN … [ NOT ] DEFERRABLE: `BEGIN NOT DEFERRABLE;` — NotModelledYet: BEGIN with transaction modes is not supported yet
-- BEGIN transaction_mode, transaction_mode: `BEGIN ISOLATION LEVEL SERIALIZABLE, READ ONLY, DEFERRABLE;` — NotModelledYet: BEGIN with transaction modes is not supported yet
-- BEGIN transaction_mode, transaction_mode: `BEGIN TRANSACTION READ WRITE, ISOLATION LEVEL READ COMMITTED;` — NotModelledYet: BEGIN with transaction modes is not supported yet
-- transaction_mode transaction_mode (space-separated): `BEGIN ISOLATION LEVEL SERIALIZABLE READ ONLY DEFERRABLE;` — NotModelledYet: BEGIN with transaction modes is not supported yet
-- transaction_mode transaction_mode (space-separated): `START TRANSACTION READ ONLY ISOLATION LEVEL REPEATABLE READ;` — NotModelledYet: BEGIN with transaction modes is not supported yet
-- transaction_mode transaction_mode (space-separated): `SET SESSION CHARACTERISTICS AS TRANSACTION READ ONLY NOT DEFERRABLE;` — NotModelledYet: SET SESSION CHARACTERISTICS is not supported yet
-- SET TRANSACTION transaction_mode transaction_mode (space-separated): `SET TRANSACTION ISOLATION LEVEL SERIALIZABLE READ ONLY;` — NotModelledYet: SET TRANSACTION is not supported yet
-- START TRANSACTION: `START TRANSACTION ISOLATION LEVEL REPEATABLE READ;` — NotModelledYet: BEGIN with transaction modes is not supported yet
-- START TRANSACTION: `START TRANSACTION READ ONLY;` — NotModelledYet: BEGIN with transaction modes is not supported yet
-- START TRANSACTION: `START TRANSACTION NOT DEFERRABLE;` — NotModelledYet: BEGIN with transaction modes is not supported yet
-- START TRANSACTION: `START TRANSACTION ISOLATION LEVEL SERIALIZABLE, READ ONLY, DEFERRABLE;` — NotModelledYet: BEGIN with transaction modes is not supported yet
-- SET TRANSACTION transaction_mode [, ...]: `SET TRANSACTION ISOLATION LEVEL SERIALIZABLE;` — NotModelledYet: SET TRANSACTION is not supported yet
-- SET TRANSACTION transaction_mode [, ...]: `SET TRANSACTION ISOLATION LEVEL REPEATABLE READ;` — NotModelledYet: SET TRANSACTION is not supported yet
-- SET TRANSACTION transaction_mode [, ...]: `SET TRANSACTION ISOLATION LEVEL READ COMMITTED;` — NotModelledYet: SET TRANSACTION is not supported yet
-- SET TRANSACTION transaction_mode [, ...]: `SET TRANSACTION ISOLATION LEVEL READ UNCOMMITTED;` — NotModelledYet: SET TRANSACTION is not supported yet
-- SET TRANSACTION transaction_mode [, ...]: `SET TRANSACTION READ WRITE;` — NotModelledYet: SET TRANSACTION is not supported yet
-- SET TRANSACTION transaction_mode [, ...]: `SET TRANSACTION READ ONLY;` — NotModelledYet: SET TRANSACTION is not supported yet
-- SET TRANSACTION transaction_mode [, ...]: `SET TRANSACTION DEFERRABLE;` — NotModelledYet: SET TRANSACTION is not supported yet
-- SET TRANSACTION transaction_mode [, ...]: `SET TRANSACTION NOT DEFERRABLE;` — NotModelledYet: SET TRANSACTION is not supported yet
-- SET TRANSACTION transaction_mode [, ...]: `SET TRANSACTION ISOLATION LEVEL SERIALIZABLE, READ ONLY, DEFERRABLE;` — NotModelledYet: SET TRANSACTION is not supported yet
-- SET TRANSACTION SNAPSHOT snapshot_id: `SET TRANSACTION SNAPSHOT '00000003-0000001B-1';` — NotModelledYet: SET TRANSACTION is not supported yet
-- SET SESSION CHARACTERISTICS AS TRANSACTION transaction_mode [, ...]: `SET SESSION CHARACTERISTICS AS TRANSACTION ISOLATION LEVEL SERIALIZABLE;` — NotModelledYet: SET SESSION CHARACTERISTICS is not supported yet
-- SET SESSION CHARACTERISTICS AS TRANSACTION transaction_mode [, ...]: `SET SESSION CHARACTERISTICS AS TRANSACTION READ ONLY;` — NotModelledYet: SET SESSION CHARACTERISTICS is not supported yet
-- SET SESSION CHARACTERISTICS AS TRANSACTION transaction_mode [, ...]: `SET SESSION CHARACTERISTICS AS TRANSACTION ISOLATION LEVEL READ COMMITTED, READ WRITE, NOT DEFERRABLE;` — NotModelledYet: SET SESSION CHARACTERISTICS is not supported yet
-- SET CONSTRAINTS ALL { DEFERRED \| IMMEDIATE }: `SET CONSTRAINTS ALL DEFERRED;` — NotModelledYet: SET CONSTRAINTS is not supported yet
-- SET CONSTRAINTS ALL { DEFERRED \| IMMEDIATE }: `SET CONSTRAINTS ALL IMMEDIATE;` — NotModelledYet: SET CONSTRAINTS is not supported yet
-- SET CONSTRAINTS name [, ...] { DEFERRED \| IMMEDIATE }: `SET CONSTRAINTS st_k1 DEFERRED;` — NotModelledYet: SET CONSTRAINTS is not supported yet
-- SET CONSTRAINTS name [, ...] { DEFERRED \| IMMEDIATE }: `SET CONSTRAINTS st_k1, public.st_k2 IMMEDIATE;` — NotModelledYet: SET CONSTRAINTS is not supported yet
 - PREPARE TRANSACTION transaction_id: `PREPARE TRANSACTION 'st_gid';` — NotModelledYet: PREPARE TRANSACTION is not supported yet
 - COMMIT PREPARED transaction_id: `COMMIT PREPARED 'st_gid';` — NotModelledYet: COMMIT PREPARED is not supported yet
 - ROLLBACK PREPARED transaction_id: `ROLLBACK PREPARED 'st_gid';` — NotModelledYet: ROLLBACK PREPARED is not supported yet

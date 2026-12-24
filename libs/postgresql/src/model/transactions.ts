@@ -1,14 +1,106 @@
-// The transaction state of each document (ADR 0075 Decisions 3 and 4, planner decisions T1 and
-// T2). Whether a transaction is open, which savepoints exist and what a rollback undoes depend
-// only on the transaction statements, so they are read from the statements. Each document starts
-// with no transaction.
+// The transaction state of each document (ADR 0075 Decisions 3 and 4, planner decisions T1, T2
+// and T9). Whether a transaction is open, which savepoints exist, what a rollback undoes and the
+// modes depend only on the statements, so they are read from them. Each document starts with no
+// transaction and the session's default modes.
 import type { Statement } from "../codecs/schema.ts";
+import type { TransactionMode } from "../codecs/transaction.ts";
 import { statementLocation } from "../documents.ts";
+
+/** The modes of a transaction, or the session's defaults for the next ones. */
+interface Modes {
+  readonly deferrable: boolean;
+  readonly isolation: string;
+  readonly readOnly: boolean;
+}
+
+const startModes: Modes = {
+  deferrable: false,
+  isolation: "ISOLATION LEVEL READ COMMITTED",
+  readOnly: false,
+};
+
+const withMode = (modes: Modes, mode: TransactionMode): Modes =>
+  mode === "READ ONLY" || mode === "READ WRITE"
+    ? { ...modes, readOnly: mode === "READ ONLY" }
+    : mode === "DEFERRABLE" || mode === "NOT DEFERRABLE"
+      ? { ...modes, deferrable: mode === "DEFERRABLE" }
+      : { ...modes, isolation: mode };
+
+/**
+ * The session defaults that `statement` sets: they hold for later transactions of the document.
+ * `SET LOCAL` ends with the current transaction, which they do not change. The one entry point for
+ * what sets them.
+ */
+const defaultModes = (statement: Statement): readonly TransactionMode[] =>
+  statement._tag === "SetSessionCharacteristics" && statement.local !== true ? statement.modes : [];
+
+/**
+ * Whether PostgreSQL takes the transaction's snapshot for `statement`, which makes it a query for
+ * `SET TRANSACTION` (`PlannedStmtRequiresSnapshot`). `DECLARE EXTERNAL` does not run.
+ */
+const takesSnapshot = (statement: Statement): boolean => {
+  switch (statement._tag) {
+    case "Begin":
+    case "Commit":
+    case "CommitPrepared":
+    case "LockTable":
+    case "PrepareTransaction":
+    case "Release":
+    case "ResetRole":
+    case "ResetSessionAuthorization":
+    case "Rollback":
+    case "RollbackPrepared":
+    case "Savepoint":
+    case "SetConstraints":
+    case "SetRole":
+    case "SetSessionAuthorization":
+    case "SetSessionCharacteristics":
+    case "SetTransaction":
+      return false;
+    default:
+      return !statement._tag.startsWith("DeclareExternal");
+  }
+};
+
+/**
+ * Applies one mode of `SET TRANSACTION` to an open transaction; the message of PostgreSQL's
+ * refusal, with the modes unchanged, when it gives one (`variable.c`).
+ */
+const setMode = (
+  modes: Modes,
+  mode: TransactionMode,
+  { nested, queried }: { readonly nested: boolean; readonly queried: boolean },
+): Modes | string => {
+  const next = withMode(modes, mode);
+  if (mode === "READ WRITE" && modes.readOnly) {
+    if (nested) {
+      return "cannot set transaction read-write mode inside a read-only transaction";
+    }
+    return queried ? "transaction read-write mode must be set before any query" : next;
+  }
+  if (next.isolation !== modes.isolation) {
+    if (queried) {
+      return "SET TRANSACTION ISOLATION LEVEL must be called before any query";
+    }
+    return nested ? "SET TRANSACTION ISOLATION LEVEL must not be called in a subtransaction" : next;
+  }
+  if (mode === "DEFERRABLE" || mode === "NOT DEFERRABLE") {
+    if (nested) {
+      return "SET TRANSACTION [NOT] DEFERRABLE cannot be called within a subtransaction";
+    }
+    return queried ? "SET TRANSACTION [NOT] DEFERRABLE must be called before any query" : next;
+  }
+  return next;
+};
 
 /** The transaction state at one statement. */
 export interface TransactionPosition {
   /** Whether a transaction is open before the statement. */
   readonly open: boolean;
+  /** Whether the statement runs in a read-only transaction, its own one outside a block. */
+  readonly readOnly: boolean;
+  /** Why PostgreSQL refuses the modes of a `SET TRANSACTION` (25001). */
+  readonly refusedModes?: string;
   /** Whether a later statement of the document restores the state found after this one. */
   readonly saved: boolean;
   /**
@@ -22,10 +114,13 @@ export interface TransactionPosition {
   readonly unmatched?: string;
 }
 
-/** An open transaction (no name) or savepoint. */
+/** An open transaction (no name) or savepoint, with what a rollback to it gives back. */
 interface Frame {
   readonly at: number;
+  readonly defaults: Modes;
   readonly name?: string;
+  /** `RELEASE` gives it back too: a subtransaction ends with its parent's read-only state. */
+  readonly readOnly: boolean;
 }
 
 const none = "there is no transaction in progress";
@@ -39,14 +134,34 @@ export const transactionsOf = (
   const found: { -readonly [K in keyof TransactionPosition]: TransactionPosition[K] }[] = [];
   let document: number | undefined;
   let frames: Frame[] = [];
+  let defaults = startModes;
+  // The modes of the open transaction, and whether it has taken its snapshot.
+  let modes = startModes;
+  let queried = false;
   for (const [position, statement] of statements.entries()) {
     const own = statementLocation(statements, position).document ?? 0;
     if (own !== document) {
       document = own;
       frames = [];
+      defaults = startModes;
     }
-    const at: (typeof found)[number] = { open: frames.length > 0, saved: false, undone: false };
+    const open = frames.length > 0;
+    const at: (typeof found)[number] = {
+      open,
+      readOnly: open ? modes.readOnly : defaults.readOnly,
+      saved: false,
+      undone: false,
+    };
     found.push(at);
+    defaults = defaultModes(statement).reduce(withMode, defaults);
+    if (open && takesSnapshot(statement)) {
+      queried = true;
+    }
+    /** Starts a transaction at this statement, with the current modes. */
+    const start = () => {
+      queried = false;
+      frames = [{ at: position, defaults, readOnly: modes.readOnly }];
+    };
     /** Reaches the start or savepoint `frame`; a rollback to it undoes what follows it. */
     const reach = (frame: Frame, rollback: boolean) => {
       at.target = frame.at;
@@ -69,7 +184,8 @@ export const transactionsOf = (
         if (at.open) {
           at.unmatched = "there is already a transaction in progress";
         } else {
-          frames = [{ at: position }];
+          modes = (statement.modes ?? []).reduce(withMode, defaults);
+          start();
         }
         break;
       }
@@ -82,8 +198,10 @@ export const transactionsOf = (
       case "Commit": {
         if (!at.open) {
           at.unmatched = statement.chain === true ? onlyInBlocks("COMMIT AND CHAIN") : none;
+        } else if (statement.chain === true) {
+          start();
         } else {
-          frames = statement.chain === true ? [{ at: position }] : [];
+          frames = [];
         }
         break;
       }
@@ -91,7 +209,12 @@ export const transactionsOf = (
         if (!at.open) {
           at.unmatched = onlyInBlocks("SAVEPOINT");
         } else {
-          frames.push({ at: position, name: statement.name });
+          frames.push({
+            at: position,
+            defaults,
+            name: statement.name,
+            readOnly: modes.readOnly,
+          });
         }
         break;
       }
@@ -103,6 +226,7 @@ export const transactionsOf = (
         const index = savepoint(statement.name);
         if (index >= 0) {
           reach(frames[index]!, false);
+          modes = { ...modes, readOnly: frames[index]!.readOnly };
           frames.length = index;
         }
         break;
@@ -116,13 +240,32 @@ export const transactionsOf = (
           const index = savepoint(statement.to);
           if (index >= 0) {
             reach(frames[index]!, true);
+            ({ defaults } = frames[index]!);
+            modes = { ...modes, readOnly: frames[index]!.readOnly };
             frames.length = index + 1;
           }
         } else if (!at.open) {
           at.unmatched = statement.chain === true ? onlyInBlocks("ROLLBACK AND CHAIN") : none;
         } else {
           reach(frames[0]!, true);
-          frames = statement.chain === true ? [{ at: position }] : [];
+          ({ defaults } = frames[0]!);
+          if (statement.chain === true) {
+            start();
+          } else {
+            frames = [];
+          }
+        }
+        break;
+      }
+      case "SetTransaction": {
+        // Outside a transaction it has no effect; the snapshot records nothing.
+        for (const mode of open ? (statement.modes ?? []) : []) {
+          const next = setMode(modes, mode, { nested: frames.length > 1, queried });
+          if (typeof next === "string") {
+            at.refusedModes = next;
+            break;
+          }
+          modes = next;
         }
         break;
       }
