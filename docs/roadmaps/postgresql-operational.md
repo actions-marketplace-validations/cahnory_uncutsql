@@ -132,7 +132,6 @@ Green nodes are done, yellow nodes are in progress. The task that starts a miles
 - [x] The new codes `InTransactionBlock`, `StatementAfterCommit` and `ReadOnlyTransaction` in replay (replay diagnostics, not lowering codes: `MigrationDiagnosticCode` is unchanged). Done (PGS-02-5, PGS-02-6).
 
 **Status:** done 2026-12-24; see [Transactions in `libs/postgresql/DEVELOPMENT.md`](../../libs/postgresql/DEVELOPMENT.md#transactions-adr-0075-decisions-3-and-4-pgs-02).
-
 **Acceptance:** the coverage report shows `Transactions` covered and modelled, the two-phase commit forms of an unknown gid as refused by design. Native tests compare the catalog after `ROLLBACK`, `ROLLBACK TO` and `COMMIT PREPARED` with replay's; a test per refusal.
 **Depends on:** PGS-01
 **Design:** ADR 0075 Decisions 3, 4 and 15; ADR 0053 Decision 4; ADR 0055 Decision 2.2.
