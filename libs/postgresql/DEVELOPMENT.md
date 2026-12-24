@@ -6242,3 +6242,33 @@ The measured 14.94× is above the original 12× bound and within the raised 20×
 `O((D + E) log D)`, and `D log D` alone predicts about 15.5 for these sizes
 (`501 · ln 501 / (51 · ln 51)`), so the measured value fits the design's cost. SLO-02 recorded a ratio
 above 12 on each of its two runs, and this run agrees. The existing medians are within budget.
+
+## Transactions (ADR 0075 Decisions 3 and 4, PGS-02)
+
+### Planner decisions (PGS-02)
+
+T1. Where the transaction state comes from. Whether a transaction is open at a statement, which savepoints exist, what a rollback undoes and which gid is held depend only on the transaction statements of the document, not on the structure. One module, `model/transactions.ts`, reads them from the statements, as `model/current-role.ts` does for the role, and every reader uses it: the replay walk, the block rules, the current role, the scans made before the walk. The rules that need the structure (a partitioned target, a slot name) stay in the walk. State is per document; each document starts with no transaction.
+
+T2. Saving and restoring. The walk saves its state at a `BEGIN`, a `SAVEPOINT` or an `AND CHAIN` only when a later statement of the document restores or holds it, so a generated migration, which never rolls back, copies nothing. Restoring refills the live containers in place, because helpers keep references to them. Everything `ReplayCopy` holds is restored, except the diagnostics already reported and the data statements already told (`dataFacts`). `DECLARE EXTERNAL` inside an undone part is undone like the rest. The scans made over the whole document before the walk (declared relations, functions, extensions, types) skip the statements a rollback undoes. Prepared statements, when replay keeps them (PGS-04), are not restored.
+
+T3. Undone flows. The flows of undone statements become structure flows without steps that keep their costs, as in SQLite (`rolledBack` in `libs/sqlite/src/data-flow.ts`). The PostgreSQL package has its own copy of this helper: core's public API does not change for it. `onDataStatement` still reports every data statement.
+
+T4. End of a document. A transaction left open at the end of a document is not a diagnostic and its changes stay, as today and as in SQLite (ADR 0073 Decision 12.6).
+
+T5. `PREPARE TRANSACTION` without an open transaction is `UnmatchedTransaction`. PostgreSQL only warns, as it does for `COMMIT` and `ROLLBACK`, and ADR 0075 Decision 3.4 refuses those: the statement ends a transaction that is not open, and accepting it would let a later `COMMIT PREPARED` look for a gid that never existed.
+
+T6. The envelope and `StatementAfterCommit`. The envelope is what it is today: the first `BEGIN` of a document and the first statement after it that commits (`COMMIT` or `END`) without `AND CHAIN`. A document whose first transaction ends another way (`ROLLBACK`, `PREPARE TRANSACTION`) has its envelope at its first later `BEGIN` that commits. After the envelope only the steps of ADR 0075 Decision 14 are accepted; every other statement, structural ones included, is `StatementAfterCommit`. Of the forms parsed today the steps are `CREATE INDEX CONCURRENTLY`, `DROP INDEX CONCURRENTLY`, `COMMENT ON INDEX` and `ALTER TABLE … DETACH PARTITION … CONCURRENTLY`; PGS-06 and PGS-09 add the others. Replay decides by the kind of statement; the driver checks the exact form of a step. A `COMMIT`, `ROLLBACK`, `RELEASE` or `ROLLBACK TO` without its start after the envelope is `UnmatchedTransaction` only: one statement gives one of the two codes.
+
+T7. `InTransactionBlock` applies whenever a transaction is open at the statement, with or without a later `COMMIT`; so does `NewEnumValueUsed`, whose labels are forgotten when the transaction ends or when the `ADD VALUE` is undone.
+
+T8. `READ ONLY`. A statement is refused in a read-only transaction when PostgreSQL refuses it (`ClassifyUtilityCommandAsReadOnly` and `ExecCheckXactReadOnly`): writes to a table that is not temporary, row locking clauses, `CREATE`, `ALTER`, `DROP`, `COMMENT`, `GRANT`, `REVOKE`, `TRUNCATE` and the like. Writes to temporary tables, `LOCK`, session and transaction statements are accepted. A query that calls a routine that may write is accepted: whether it writes is known only at run time. The native check of the task that models it settles each form.
+
+T9. `SET TRANSACTION` after the transaction's first query is refused only where PostgreSQL refuses it: a change of the isolation level or of `DEFERRABLE`, and `READ WRITE` when the transaction is read-only. `READ ONLY` is accepted at any time. Session and transaction statements do not count as a query.
+
+T10. `SET CONSTRAINTS … DEFERRED` refuses a constraint that is not deferrable; `IMMEDIATE` accepts it, as PostgreSQL does. An unqualified name is searched in the schemas of the search path and the first schema that has it wins; a missing schema of a qualified name is `UndeclaredNamespace`.
+
+T11. Two-phase commit. `PREPARE TRANSACTION` of a transaction that used temporary objects is `IncompatibleChange` (0A000), as in PostgreSQL. Session state follows the engine: what `COMMIT` would keep of the session stays, and the structure is restored. A statement is structural, for ADR 0075 Decision 3.7, when it is neither a data statement nor a session, transaction or operational one. A gid is free again after `COMMIT PREPARED` or `ROLLBACK PREPARED`. Holds are per document.
+
+T12. Codes. `InTransactionBlock`, `StatementAfterCommit` and `ReadOnlyTransaction` are replay diagnostics, not lowering codes: `MigrationDiagnosticCode` is the union of the codes `generate`'s lowering raises and stays unchanged, as decided for ADR 0074's codes. The language service shows the three codes at their statement.
+
+T13. Interim state. Until the task that models a form lands, replay answers `NotModelledYet` for it; none is left when PGS-02 closes.
