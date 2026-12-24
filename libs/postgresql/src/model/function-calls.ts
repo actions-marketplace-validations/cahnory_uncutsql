@@ -177,7 +177,7 @@ const inputsOf = (
 };
 
 /** Whether a call with `count` arguments (`"*"` for `f(*)`) is accepted by `fn`'s arity. */
-const accepts = (fn: DatabaseFunction, count: number | undefined): boolean => {
+export const accepts = (fn: DatabaseFunction, count: number | undefined): boolean => {
   // `f(*)` is a call of an aggregate without arguments.
   if (count === undefined) {
     return isAggregate(fn) && accepts(fn, 0);
@@ -189,7 +189,7 @@ const accepts = (fn: DatabaseFunction, count: number | undefined): boolean => {
 };
 
 /** The arguments a call resolves with: the sorted ones of `WITHIN GROUP` follow its own. */
-const argumentCount = (call: Record_): number | undefined =>
+export const argumentCount = (call: Record_): number | undefined =>
   Array.isArray(call["arguments"])
     ? call["arguments"].length +
       (Array.isArray(call["withinGroup"]) ? call["withinGroup"].length : 0)

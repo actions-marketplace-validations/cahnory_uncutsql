@@ -6,12 +6,15 @@ import { test } from "node:test";
 
 import { Effect, Result } from "effect";
 
+import { completionCandidates, definitions, referenceAt } from "@uncutsql/core";
+
 import { replayAfter, toDatabaseSchema, toDataFlow } from "../src/database.ts";
 import { combineDocuments } from "../src/documents.ts";
-import { dialect } from "../src/index.ts";
+import { dialect, languageService } from "../src/index.ts";
 import type { Statement } from "../src/index.ts";
 import { inSearchPath, searchPathsOf } from "../src/model/search-path.ts";
 import { transactionsOf } from "../src/model/transactions.ts";
+import { schemaDependencies } from "../src/schema-dependencies.ts";
 import { setup, statements } from "./search-path-statements.ts";
 
 const parse = (sql: string): readonly Statement[] => Effect.runSync(dialect.parse(sql));
@@ -305,7 +308,7 @@ test("pg_catalog: no relation is created in it, and listed last its names are hi
     CREATE FUNCTION app.lower(integer) RETURNS integer LANGUAGE sql AS 'SELECT 1';`;
   const late = `${hidden} SET search_path TO app, pg_catalog;`;
   assert.match(diagnostics(`${late} CREATE TABLE t (a text)`)[0]!, /^NotModelledYet@4: .*text/);
-  assert.match(diagnostics(`${late} SELECT lower('A')`)[0]!, /^NotModelledYet@4: function lower/);
+  assert.match(diagnostics(`${late} SELECT lower('A')`)[0]!, /^AmbiguousFunctionCall@4: /);
   same(
     "CREATE SCHEMA app;",
     "app, pg_catalog",
@@ -325,36 +328,98 @@ test("the elements of CREATE SCHEMA see the new schema, then the path", () => {
   );
 });
 
-test("the objects a later task models are NotModelledYet without their schema", () => {
-  for (const [sql, name] of [
-    ["SELECT twice(1)", "function twice"],
+/** The objects of every other kind that lives in a schema. */
+const others = `CREATE SCHEMA app; CREATE SCHEMA other;
+  CREATE TABLE app.users (id integer PRIMARY KEY, name text, author integer, score integer,
+    CONSTRAINT users_author_fkey FOREIGN KEY (author) REFERENCES app.users DEFERRABLE);
+  CREATE FUNCTION app.twice(integer) RETURNS integer LANGUAGE sql IMMUTABLE AS 'SELECT  * 2';
+  CREATE FUNCTION app.touch() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RETURN NEW; END';
+  CREATE FUNCTION app.same(integer, integer) RETURNS boolean LANGUAGE sql IMMUTABLE AS 'SELECT true';
+  CREATE OPERATOR app.=== (LEFTARG = integer, RIGHTARG = integer, FUNCTION = app.same);
+  CREATE AGGREGATE app.total(integer) (SFUNC = pg_catalog.int4pl, STYPE = integer);
+  CREATE COLLATION app.col FROM "C";
+  CREATE CONVERSION app.conv FOR 'LATIN1' TO 'UTF8' FROM iso8859_1_to_utf8;
+  CREATE TEXT SEARCH DICTIONARY app.dict (TEMPLATE = simple);
+  CREATE TEXT SEARCH CONFIGURATION app.ts (COPY = simple);
+  CREATE OPERATOR FAMILY app.fam USING btree;
+  CREATE STATISTICS app.stats ON id, author FROM app.users;`;
+
+test("routines, operators and the other named objects are the ones written with schemas", async (t) => {
+  for (const [written, qualified] of [
+    ["SELECT twice(1)", "SELECT app.twice(1)"],
     [
-      "CREATE TRIGGER x AFTER INSERT ON users FOR EACH ROW EXECUTE FUNCTION touch()",
-      "function touch",
+      "CREATE TABLE u (a integer DEFAULT twice(1))",
+      "CREATE TABLE other.u (a integer DEFAULT app.twice(1))",
     ],
-    ["DROP FUNCTION twice(integer)", "function twice"],
-    ["COMMENT ON FUNCTION twice(integer) IS 'x'", "function twice"],
-    ["SELECT 1 === 1", "operator ==="],
-    ["SELECT 'a' COLLATE col", "collation col"],
-    ["CREATE INDEX x ON users (name col_ops)", "operator class col_ops"],
-    ["SELECT to_tsvector('ts', 'a')", "text search configuration ts"],
-    ["DROP STATISTICS stats", "statistics object stats"],
-    ["ALTER CONVERSION conv RENAME TO other", "conversion conv"],
-    ["SET CONSTRAINTS posts_author_fkey DEFERRED", "constraint posts_author_fkey"],
+    ["SELECT total(id) FROM users", "SELECT app.total(id) FROM app.users"],
+    ["ALTER FUNCTION twice(integer) STABLE", "ALTER FUNCTION app.twice(integer) STABLE"],
+    ["DROP FUNCTION twice(integer)", "DROP FUNCTION app.twice(integer)"],
+    ["DROP FUNCTION twice", "DROP FUNCTION app.twice"],
+    ["DROP AGGREGATE total(integer)", "DROP AGGREGATE app.total(integer)"],
+    ["COMMENT ON FUNCTION twice(integer) IS 'x'", "COMMENT ON FUNCTION app.twice(integer) IS 'x'"],
+    [
+      "GRANT EXECUTE ON FUNCTION twice(integer) TO PUBLIC",
+      "GRANT EXECUTE ON FUNCTION app.twice(integer) TO PUBLIC",
+    ],
+    [
+      "CREATE TRIGGER x BEFORE INSERT ON users FOR EACH ROW EXECUTE FUNCTION touch()",
+      "CREATE TRIGGER x BEFORE INSERT ON app.users FOR EACH ROW EXECUTE FUNCTION app.touch()",
+    ],
+    ["SELECT 1 === 1", "SELECT 1 OPERATOR(app.===) 1"],
+    ["DROP OPERATOR === (integer, integer)", "DROP OPERATOR app.=== (integer, integer)"],
+    ["SELECT 'a' COLLATE col", "SELECT 'a' COLLATE app.col"],
+    ["ALTER COLLATION col RENAME TO c2", "ALTER COLLATION app.col RENAME TO c2"],
+    ["ALTER CONVERSION conv RENAME TO other", "ALTER CONVERSION app.conv RENAME TO other"],
+    ["SELECT to_tsvector('ts', 'a')", "SELECT to_tsvector('app.ts', 'a')"],
+    [
+      "SELECT ts_lexize('dict'::regdictionary, 'a')",
+      "SELECT ts_lexize('app.dict'::regdictionary, 'a')",
+    ],
+    [
+      "ALTER TEXT SEARCH CONFIGURATION ts ALTER MAPPING FOR asciiword WITH dict",
+      "ALTER TEXT SEARCH CONFIGURATION app.ts ALTER MAPPING FOR asciiword WITH app.dict",
+    ],
+    ["DROP OPERATOR FAMILY fam USING btree", "DROP OPERATOR FAMILY app.fam USING btree"],
+    ["DROP STATISTICS stats", "DROP STATISTICS app.stats"],
+    [
+      "SET CONSTRAINTS users_author_fkey DEFERRED",
+      "SET CONSTRAINTS app.users_author_fkey DEFERRED",
+    ],
   ] as const) {
-    assert.deepEqual(
-      diagnostics(
-        `${setup} CREATE COLLATION app.col FROM "C"; SET search_path TO app, public; ${sql}`,
-      ).map((item) => item.replace(/@\d+/, "")),
-      [
-        `NotModelledYet: ${name} is not modelled yet under a search_path other than public: write its schema`,
-      ],
-      sql,
-    );
+    await t.test(written, () => same(others, "other, app, public", written, qualified));
   }
-  const provided =
-    "SELECT lower(name), count(*) FROM users WHERE score + 1 > 2 AND name LIKE 'a%' COLLATE \"C\" GROUP BY name";
-  same(setup, "app, public", provided, provided.replace("FROM users", "FROM app.users"));
+});
+
+test("overloads split over two schemas", () => {
+  const two = `CREATE SCHEMA a; CREATE SCHEMA b;
+    CREATE FUNCTION a.f(integer) RETURNS integer LANGUAGE sql AS 'SELECT 1';
+    CREATE FUNCTION a.g(integer) RETURNS integer LANGUAGE sql AS 'SELECT 1';
+    CREATE FUNCTION b.f(integer, integer) RETURNS integer LANGUAGE sql AS 'SELECT 2';
+    CREATE FUNCTION b.g(integer) RETURNS integer LANGUAGE sql AS 'SELECT 2';
+    CREATE FUNCTION b.g(text) RETURNS integer LANGUAGE sql AS 'SELECT 3';`;
+  // The arity chooses.
+  same(two, "a, b", "SELECT f(1, 2)", "SELECT b.f(1, 2)");
+  same(two, "a, b", "SELECT f(1)", "SELECT a.f(1)");
+  // The written types choose, the earliest schema among equal ones.
+  same(two, "a, b", "DROP FUNCTION g(text)", "DROP FUNCTION b.g(text)");
+  same(two, "a, b", "DROP FUNCTION g(integer)", "DROP FUNCTION a.g(integer)");
+  same(two, "b, a", "DROP FUNCTION g(integer)", "DROP FUNCTION b.g(integer)");
+  // Only the types of the arguments would choose.
+  assert.match(
+    diagnostics(`${two} SET search_path TO a, b; SELECT g(1)`)[0]!,
+    /^AmbiguousFunctionCall@.*function g is ambiguous: .* a and b/,
+  );
+});
+
+test("pg_catalog listed last: an own function and operator of a built-in signature win", () => {
+  const shadow = `CREATE SCHEMA app;
+    CREATE FUNCTION app.repeat(text, integer) RETURNS text LANGUAGE sql IMMUTABLE AS 'SELECT ';
+    CREATE OPERATOR app.^@ (LEFTARG = text, RIGHTARG = text, FUNCTION = pg_catalog.starts_with);`;
+  same(shadow, "app, pg_catalog", "SELECT repeat('a', 2)", "SELECT app.repeat('a', 2)");
+  same(shadow, "app, pg_catalog", "SELECT 'ab' ^@ 'a'", "SELECT 'ab' OPERATOR(app.^@) 'a'");
+  // Implicitly first, pg_catalog keeps its names.
+  same(shadow, "app", "SELECT repeat('a', 2)", "SELECT repeat('a', 2)");
+  same(shadow, "app", "SELECT 'ab' ^@ 'a'", "SELECT 'ab' ^@ 'a'");
 });
 
 test("a built-in name is the one of pg_catalog, whatever the path hides", () => {
@@ -379,16 +444,16 @@ test("a built-in name is the one of pg_catalog, whatever the path hides", () => 
     diagnostics(
       "CREATE SCHEMA app; CREATE FUNCTION app.lower(integer) RETURNS integer LANGUAGE sql AS 'SELECT 1'; SET search_path TO app; SELECT lower(1)",
     )[0]!,
-    /^NotModelledYet@3: function lower/,
+    /^AmbiguousFunctionCall@3: function lower is ambiguous: .* pg_catalog and app/,
   );
 });
 
-test("the names of information_schema are not known", () => {
+test("the relations of information_schema are found before later schemas", () => {
+  const own = "CREATE TABLE t (a integer); CREATE TABLE tables (a integer);";
+  same(own, "information_schema, public", "SELECT * FROM t", "SELECT * FROM public.t");
   assert.match(
-    diagnostics(
-      "CREATE TABLE t (a integer); SET search_path TO information_schema, public; SELECT * FROM t",
-    )[0]!,
-    /^NotModelledYet@2: relation t, which information_schema may have/,
+    diagnostics(`${own} SET search_path TO information_schema, public; SELECT * FROM tables`)[0]!,
+    /^UndeclaredTable@3: .*information_schema\.tables/,
   );
 });
 
@@ -450,4 +515,56 @@ test("replayAfter gives the flows of the combined document", () => {
     "setup",
   ]);
   run(setup, "SET search_path TO app; SELECT * FROM shared");
+});
+
+test("the language service resolves and completes an unqualified name under the path", () => {
+  const source = `CREATE SCHEMA app;
+CREATE TABLE public.t (a integer);
+SET search_path TO app, public;
+CREATE TABLE t (b integer PRIMARY KEY);
+CREATE TYPE mood AS ENUM ('a');
+CREATE TABLE u (m mood, x integer REFERENCES t);`;
+  const analysis = languageService.analyze(source);
+  assert.deepEqual(analysis.diagnostics, []);
+  for (const [use, declaration] of [
+    [source.lastIndexOf("t)"), source.indexOf("t (b")],
+    [source.lastIndexOf("mood"), source.indexOf("mood")],
+  ] as const) {
+    assert.ok(referenceAt(analysis, use), `${use}: ${JSON.stringify(analysis.references)}`);
+    assert.deepEqual(
+      definitions(referenceAt(analysis, use)!, analysis).map(({ start }) => start),
+      [declaration],
+    );
+  }
+  const marked = `${source}\nSELECT * FROM `;
+  const completion = languageService.complete!(marked, marked.length)!;
+  assert.deepEqual(
+    completionCandidates(completion, [{ declarations: completion.declarations ?? [] }, analysis])
+      .map(({ text }) => text)
+      .toSorted(),
+    ["public.t", "t", "u"],
+  );
+});
+
+test("files that set the path are ordered by the schemas their names are in", () => {
+  const dependencies = (sql: string) => schemaDependencies(parse(sql));
+  const first = dependencies(
+    "CREATE SCHEMA app; SET search_path TO app; CREATE TABLE users (id integer PRIMARY KEY)",
+  );
+  assert.ok(
+    first.declares.some(({ key, kind }) => kind === "relation" && key === '[null,"app","users"]'),
+    JSON.stringify(first.declares),
+  );
+  const second = dependencies(
+    "SET search_path TO app, public; CREATE TABLE posts (id integer); ALTER TABLE users ADD x integer",
+  );
+  assert.deepEqual(second.needs.map(({ label }) => label).toSorted(), [
+    "schema app",
+    "table app.users",
+    "table public.users",
+  ]);
+  assert.ok(
+    second.declares.some(({ key }) => key === '[null,"app","posts"]'),
+    JSON.stringify(second.declares),
+  );
 });

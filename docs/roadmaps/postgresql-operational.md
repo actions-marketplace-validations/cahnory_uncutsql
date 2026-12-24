@@ -146,9 +146,10 @@ Green nodes are done, yellow nodes are in progress. The task that starts a miles
 - [x] Lifetimes: `SET` to the end of the document, `SET LOCAL` to the end of the transaction, undone by rollbacks; `DEFAULT`, `RESET` and `RESET ALL` give the start values (Decision 5.3).
       Done (PGS-03-4), with `set_config` and the default transaction modes: [Lifetimes and set_config](../../libs/postgresql/DEVELOPMENT.md#lifetimes-and-set_config-pgs-03-4).
 - [ ] Modelled settings of Decision 5.4: `search_path` in name resolution and creation (`UndeclaredNamespace` when no schema exists), `standard_conforming_strings = off` refused by design, `session_replication_role` in trigger, rule and foreign-key firing for fit checks and side writes (ADR 0056 Decision 8.4 amended), `row_security`, `default_tablespace` and `default_table_access_method` as table and index properties, the default transaction modes, `default_text_search_config` names.
-      Done: the default transaction modes (PGS-03-4); `search_path` for relations, types and every creation (PGS-03-5), functions, operators and the other kinds are PGS-03-6: [search_path](../../libs/postgresql/DEVELOPMENT.md#search_path-pgs-03-5).
+      Done: the default transaction modes (PGS-03-4); `search_path` for relations, types and every creation (PGS-03-5), functions, operators and the other kinds, the editor and load order (PGS-03-6): [search_path](../../libs/postgresql/DEVELOPMENT.md#search_path-pgs-03-5).
 - [ ] Settings that change how values print or read (Decision 5.5): the native list of literal and cast forms the dialect proves, made domain-less where the setting differs from its start value.
-- [ ] `set_config` with constant arguments as `SET [LOCAL]`; computed arguments refused by design (Decision 5.7). `setsSearchPath`'s `NotModelledYet` goes.
+- [x] `set_config` with constant arguments as `SET [LOCAL]`; computed arguments refused by design (Decision 5.7). `setsSearchPath`'s `NotModelledYet` goes.
+      Done (PGS-03-4, PGS-03-6).
 
 **Status:** in progress 2026-12-24: planner decisions S1 to S12 recorded in [Session settings in `libs/postgresql/DEVELOPMENT.md`](../../libs/postgresql/DEVELOPMENT.md#session-settings-adr-0075-decision-5-pgs-03); ADR 0075 Decision 5.4 amended for `transform_null_equals`.
 

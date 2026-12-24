@@ -2,29 +2,19 @@
 // decisions S7, S8 and S12 of PGS-03): a statement is rewritten to its qualified form before replay
 // reads it, so the resolvers know one rule, `public` for a name without schema.
 import { NotModelledYet, tableKey } from "@uncutsql/core";
-import type { DatabaseCollation, DatabaseExtension, DatabaseExternals } from "@uncutsql/core";
+import type { DatabaseExternals } from "@uncutsql/core";
 import { taggedNodes } from "@uncutsql/core/utils";
 
 import type { Statement } from "../codecs/schema.ts";
 import { isCatalogRowType } from "../codecs/type-name.ts";
 import { identitySequenceOf } from "../migration/names.ts";
 import { holderOfName } from "./alterations.ts";
-import type { Structure } from "./alterations.ts";
-import {
-  builtinConversions,
-  builtinFunctionNames,
-  builtinOperatorFamilies,
-  builtinOperators,
-  builtinTextSearchConfigurations,
-  builtinTextSearchDictionaries,
-  builtinTextSearchParsers,
-  builtinTextSearchTemplates,
-  builtinTypes,
-} from "./builtin-catalog.ts";
-import { extensionByName, extensionRelation, extensionType } from "./extensions/catalog.ts";
+import { builtinTypes } from "./builtin-catalog.ts";
+import { extensionRelation, extensionType } from "./extensions/catalog.ts";
 import { extensionSchema, fixedExtensionSchema } from "./extensions/declarations.ts";
 import { defaultNamespace, identityOfKey, predefinedNamespaces } from "./identity.ts";
-import { operatorClassNames } from "./operator-classes.ts";
+import { lookup } from "./path-lookup.ts";
+import type { LookupScope } from "./path-lookup.ts";
 import { rangeOfMultirange } from "./range-types.ts";
 import { schemaName } from "./schema-elements.ts";
 import { sessionSettingsOf } from "./session-settings.ts";
@@ -37,8 +27,32 @@ import type { TransactionPosition } from "./transactions.ts";
 const catalogSchema = "pg_catalog";
 const informationSchema = "information_schema";
 
+const words = (text: string): ReadonlySet<string> => new Set(text.split(/\s+/));
+
+/** The relations of `information_schema`, checked natively. */
+export const informationSchemaRelations: ReadonlySet<string> = words(`_pg_foreign_data_wrappers
+  _pg_foreign_servers _pg_foreign_table_columns _pg_foreign_tables _pg_user_mappings
+  administrable_role_authorizations applicable_roles attributes character_sets
+  check_constraint_routine_usage check_constraints collation_character_set_applicability collations
+  column_column_usage column_domain_usage column_options column_privileges column_udt_usage columns
+  constraint_column_usage constraint_table_usage data_type_privileges domain_constraints
+  domain_udt_usage domains element_types enabled_roles foreign_data_wrapper_options
+  foreign_data_wrappers foreign_server_options foreign_servers foreign_table_options foreign_tables
+  information_schema_catalog_name key_column_usage parameters referential_constraints
+  role_column_grants role_routine_grants role_table_grants role_udt_grants role_usage_grants
+  routine_column_usage routine_privileges routine_routine_usage routine_sequence_usage
+  routine_table_usage routines schemata sequences sql_features sql_implementation_info sql_parts
+  sql_sizing table_constraints table_privileges tables transforms triggered_update_columns triggers
+  udt_privileges usage_privileges user_defined_types user_mapping_options user_mappings
+  view_column_usage view_routine_usage view_table_usage views`);
+
+/** Its domains, checked natively. */
+export const informationSchemaDomains: ReadonlySet<string> = words(
+  "cardinal_number character_data sql_identifier time_stamp yes_or_no",
+);
+
 /** The schemas every session has beside the declared ones. */
-const systemSchemas: ReadonlySet<string> = new Set([
+export const systemSchemas: ReadonlySet<string> = new Set([
   catalogSchema,
   informationSchema,
   "pg_toast",
@@ -69,14 +83,10 @@ export const searchPathsOf = (
 };
 
 /** What replay holds before the statement, which its names resolve against. */
-export interface PathScope {
-  readonly collations: ReadonlyMap<string, DatabaseCollation>;
-  /** Managed and external, declared so far. */
-  readonly extensions: readonly DatabaseExtension[];
+export interface PathScope extends LookupScope {
   /** The external enums, by `tableKey`. */
   readonly externalTypes: ReadonlyMap<string, unknown>;
   readonly namespaces: { readonly has: (name: string) => boolean };
-  readonly structure: Structure;
   readonly temporaries: Temporaries;
   readonly temporarySequences: TemporarySequences;
 }
@@ -108,6 +118,9 @@ const hasRelation = (scope: PathScope, schema: string, name: string): boolean =>
   if (schema === catalogSchema) {
     return isCatalogRowType(name);
   }
+  if (schema === informationSchema) {
+    return informationSchemaRelations.has(name);
+  }
   const { structure } = scope;
   const key = tableKey({ name, schema });
   return (
@@ -122,6 +135,9 @@ const hasRelation = (scope: PathScope, schema: string, name: string): boolean =>
 const hasType = (scope: PathScope, schema: string, name: string): boolean => {
   if (schema === temporarySchema) {
     return scope.temporaries.has(name);
+  }
+  if (schema === informationSchema) {
+    return informationSchemaDomains.has(name) || informationSchemaRelations.has(name);
   }
   const { structure } = scope;
   const key = tableKey({ name, schema });
@@ -139,113 +155,10 @@ const hasType = (scope: PathScope, schema: string, name: string): boolean => {
 };
 
 /** The schemas a relation or type name is searched in, in order (`recomputeNamespacePath`). */
-const searched = (path: SearchPath): readonly string[] => [
+export const searched = (path: SearchPath): readonly string[] => [
   ...[temporarySchema, catalogSchema].filter((schema) => !path.includes(schema)),
   ...path,
 ];
-
-interface Identified {
-  readonly identity: { readonly name: string; readonly schema?: string };
-}
-
-const namesOf = (items: Iterable<Identified> | undefined, name: string): readonly Identified[] =>
-  [...(items ?? [])].filter((item) => item.identity.name === name);
-
-/** Whether `pg_catalog` has an object of a kind that S12 leaves to a later task, and the declared ones. */
-const candidates = (
-  scope: PathScope,
-  kind: NameKind,
-  name: string,
-): { readonly builtin: boolean; readonly declared: readonly Identified[] } => {
-  const { structure } = scope;
-  const textSearch = (of: string, builtin: readonly { readonly name: string }[]) => ({
-    builtin: builtin.some((item) => item.name === name),
-    declared: namesOf(
-      [...(structure.textSearch?.values() ?? [])].filter((item) => item.kind === of),
-      name,
-    ),
-  });
-  switch (kind) {
-    case "function":
-      return {
-        builtin:
-          builtinFunctionNames().has(name) ||
-          // An extension of the catalog with a fixed schema.
-          scope.extensions.some(
-            (item) =>
-              extensionSchema(item) === catalogSchema &&
-              extensionByName(item.name)?.functions.some((fn) => fn.name === name) === true,
-          ),
-        declared: [
-          ...namesOf(structure.functions.values(), name),
-          ...namesOf(structure.declaredExternalFunctions, name),
-        ],
-      };
-    case "operator":
-      return {
-        builtin: builtinOperators().some((item) => item.name === name),
-        declared: namesOf(structure.operators?.values(), name),
-      };
-    case "collation": {
-      // A name nothing declares is a collation `initdb` imported from the host.
-      const declared = namesOf(scope.collations.values(), name);
-      return { builtin: declared.length === 0, declared };
-    }
-    case "conversion":
-      return {
-        builtin: builtinConversions().some((item) => item.name === name),
-        declared: namesOf(structure.conversions?.values(), name),
-      };
-    case "operator class":
-      return {
-        builtin: operatorClassNames.has(name),
-        declared: namesOf(
-          [...(structure.operatorFamilies?.values() ?? [])].flatMap(({ classes }) => classes ?? []),
-          name,
-        ),
-      };
-    case "operator family":
-      return {
-        builtin: builtinOperatorFamilies().some((item) => item.name === name),
-        declared: namesOf(structure.operatorFamilies?.values(), name),
-      };
-    case "text search configuration":
-      return textSearch("configuration", builtinTextSearchConfigurations());
-    case "text search dictionary":
-      return textSearch("dictionary", builtinTextSearchDictionaries());
-    case "text search parser":
-      return textSearch("parser", builtinTextSearchParsers());
-    case "text search template":
-      return textSearch("template", builtinTextSearchTemplates());
-    default:
-      return { builtin: false, declared: [] };
-  }
-};
-
-/**
- * Where a name of those kinds is read: as written, in `pg_catalog`, or `undefined` when the choice
- * needs what a later task models. `pg_catalog` has the name in every accepted case, and wins unless
- * another schema of the path has it too: before `pg_catalog`, or, for a function or an operator,
- * with another signature. The overloads an extension adds to a built-in name are not told apart, as
- * under the start value.
- */
-const builtinReading = (
-  scope: PathScope,
-  path: SearchPath,
-  kind: NameKind,
-  name: string,
-): "written" | typeof catalogSchema | undefined => {
-  const { builtin, declared } = candidates(scope, kind, name);
-  const visible = declared.filter(({ identity }) => path.includes(identity.schema!));
-  const signed = kind === "function" || kind === "operator";
-  if (!builtin || (isLate(path) ? visible.length > 0 : signed && !visible.every(inPublic))) {
-    return undefined;
-  }
-  // The resolvers would read a declared one of `public`, outside the path.
-  return signed && visible.length === 0 && declared.some(inPublic) ? catalogSchema : "written";
-};
-
-const inPublic = ({ identity }: Identified): boolean => identity.schema === defaultNamespace;
 
 /** Whether the path lists `pg_catalog` after another schema, whose objects then hide the built-in ones. */
 const isLate = (path: SearchPath): boolean => path.indexOf(catalogSchema) > 0;
@@ -253,16 +166,15 @@ const isLate = (path: SearchPath): boolean => path.indexOf(catalogSchema) > 0;
 const builtinTypeNames = (): ReadonlySet<string> => new Set(builtinTypes().map(({ name }) => name));
 
 /** A type of a schema listed before `pg_catalog` that has the name of a built-in one. */
-const hidesBuiltinType = (scope: PathScope, path: SearchPath): string | undefined => {
+const hidesBuiltinType = (scope: PathScope, path: SearchPath, name: string): boolean => {
   const before = isLate(path) ? path.slice(0, path.indexOf(catalogSchema)) : [];
-  if (before.length === 0) {
-    return undefined;
+  if (before.length === 0 || !builtinTypeNames().has(name)) {
+    return false;
   }
   const { domains, enums, types } = scope.structure;
-  const builtin = builtinTypeNames();
-  return [...enums.values(), ...(domains?.values() ?? []), ...(types?.values() ?? [])].find(
-    ({ identity }) => before.includes(identity.schema!) && builtin.has(identity.name),
-  )?.identity.name;
+  return [...enums.values(), ...(domains?.values() ?? []), ...(types?.values() ?? [])].some(
+    ({ identity }) => before.includes(identity.schema!) && identity.name === name,
+  );
 };
 
 /**
@@ -340,7 +252,7 @@ const systemCreation = (
   }
   return {
     code: NotModelledYet,
-    message: `the creation of ${kind} ${name} in ${schema}, the first schema of search_path, is not modelled yet`,
+    message: `the creation of ${kind} ${name} in ${schema} is not modelled yet`,
   };
 };
 
@@ -363,32 +275,68 @@ export const inSearchPath = (
   const creation = creationSchema(path, (name) => schemaExists(scope, name));
   const statement = creation === temporarySchema ? asTemporary(written) : written;
   const problems: PathProblem[] = [];
-  const later = (what: string) => {
-    problems.push({
-      code: NotModelledYet,
-      message: `${what} is not modelled yet under a search_path other than public: write its schema`,
-    });
-    return undefined;
-  };
   // `public` is what a name without schema means to the resolvers, unless a temporary object, which
   // they look up first, has the name.
   const asRead = (schema: string, name: string) =>
     schema === defaultNamespace && !hasRelation(scope, temporarySchema, name) ? undefined : schema;
   const find = (
-    kind: string,
     name: string,
     has: (scope: PathScope, schema: string, name: string) => boolean,
   ): string | undefined => {
     for (const schema of searched(path)) {
-      if (schema === informationSchema) {
-        return later(`${kind} ${name}, which information_schema may have,`);
-      }
       if (has(scope, schema, name)) {
         return asRead(schema, name);
       }
     }
     // Never read from `public`, outside the path.
     return asRead(path[0] ?? catalogSchema, name);
+  };
+  /** The schema of a routine, an operator or another object that is no relation or type. */
+  const other = (
+    kind: NameKind,
+    name: string,
+    node: Readonly<Record<string, unknown>> | undefined,
+  ): string | undefined => {
+    const order = searched(path).filter((schema) => schema !== temporarySchema);
+    const found = lookup(scope, order, kind, name, node);
+    const ambiguous = (schemas: readonly string[]) => {
+      problems.push({
+        code: "AmbiguousFunctionCall",
+        message: `${kind} ${name} is ambiguous: replay cannot choose between those of ${schemas.join(" and ")}; write its schema`,
+      });
+      return undefined;
+    };
+    if ("ambiguous" in found) {
+      // Between `pg_catalog` and `public` the start value's rule reads the name without a schema.
+      return found.ambiguous.every(
+        (schema) => schema === catalogSchema || schema === defaultNamespace,
+      )
+        ? undefined
+        : ambiguous(found.ambiguous);
+    }
+    // `a(c)` of one argument may be the field selection `(c).a`.
+    if (
+      found.schema === undefined &&
+      node?.["_tag"] === "FunctionCall" &&
+      (node["arguments"] as { readonly length: number }).length === 1 &&
+      ![...scope.structure.functions.values()].some((fn) => fn.name === name)
+    ) {
+      return undefined;
+    }
+    const schema = found.schema ?? path[0] ?? catalogSchema;
+    const signed = kind === "function" || kind === "operator";
+    // A keyword form looks its operator up by name and cannot write a schema.
+    if (kind === "operator" && node === undefined) {
+      return schema === catalogSchema || schema === defaultNamespace
+        ? undefined
+        : ambiguous([schema, catalogSchema]);
+    }
+    const alsoIn = (other: string) => "schema" in lookup(scope, [other], kind, name);
+    if (schema === catalogSchema) {
+      // Written bare, it would be read as the one of `public`, outside the path.
+      return signed && alsoIn(defaultNamespace) ? catalogSchema : undefined;
+    }
+    return schema === defaultNamespace && !alsoIn(catalogSchema) ? undefined : schema;
   };
   const current = (none: string): string | undefined => {
     if (creation === undefined) {
@@ -408,26 +356,24 @@ export const inSearchPath = (
       return schema === defaultNamespace && kind !== "multirange type" ? undefined : schema;
     },
     current: () => current("no schema has been selected for CURRENT_SCHEMA"),
-    named: (kind, name) => {
+    named: (kind, name, node) => {
       switch (kind) {
         case "relation":
-          return find(kind, name, hasRelation);
+          return find(name, hasRelation);
         case "type":
-          return find(kind, name, hasType);
+          return find(name, hasType);
         case "built-in type": {
-          const hiding = hidesBuiltinType(scope, path);
-          return hiding === undefined
-            ? undefined
-            : later(`a built-in type name after type ${hiding}, which hides one of pg_catalog,`);
+          // The AST does not tell `text` from `pg_catalog.text`.
+          if (hidesBuiltinType(scope, path, name)) {
+            problems.push({
+              code: NotModelledYet,
+              message: `the built-in type name ${name} beside a type of that name that hides it is not modelled yet: give the other type its schema`,
+            });
+          }
+          return undefined;
         }
-        default: {
-          const reading = builtinReading(scope, path, kind, name);
-          return reading === undefined
-            ? later(`${kind} ${name}`)
-            : reading === "written"
-              ? undefined
-              : reading;
-        }
+        default:
+          return other(kind, name, node);
       }
     },
   });

@@ -866,7 +866,8 @@ import {
 import type { ListColumn } from "./model/rules.ts";
 import { schemaName, schemaOwner, schemaPlan } from "./model/schema-elements.ts";
 import { systemColumns } from "./model/scopes.ts";
-import { inSearchPath, searchPathsOf, withCreatedNames } from "./model/search-path.ts";
+import { inSearchPath, searched, searchPathsOf, withCreatedNames } from "./model/search-path.ts";
+import type { SearchPath } from "./model/search-path.ts";
 import {
   foldSecurityLabels,
   resolveSecurityLabel,
@@ -14645,13 +14646,14 @@ const replayWalk = (
         ? undefined
         : refuse(blocked.checkedFirst, () => reportBlocked(identity, blocked));
     };
-    const setConstraints = (statement: SetConstraints) => {
+    const setConstraints = (statement: SetConstraints, path: SearchPath | undefined) => {
       const problem = constraintProblem(statement, {
         domains: domains.values(),
         externalTables,
         // An external table's schema need not be declared.
         hasSchema: (name) =>
           namespaces.has(name) || externalTables.some((table) => table.identity.schema === name),
+        searchPath: path === undefined ? [temporarySchema, defaultNamespace] : searched(path),
         tables: relations.values(),
         temporaryTables: [...temporaries.values()].map((entry) => entry.table),
         triggers: triggers.values(),
@@ -15066,7 +15068,7 @@ const replayWalk = (
           prepared(statement);
           break;
         case "SetConstraints":
-          setConstraints(statement);
+          setConstraints(statement, paths?.[position]);
           break;
         case "SequencePositionCopy":
           copyPosition(statement, position);

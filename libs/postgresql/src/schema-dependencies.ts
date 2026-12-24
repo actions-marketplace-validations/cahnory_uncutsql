@@ -1,6 +1,7 @@
 // What a document declares and needs, for ordering the documents of a schema directory (ADR 0062
 // Decision 2). Keys are what replay resolves a name to: folded names, an unqualified name in
-// `public`. A key that an earlier statement of the same document declares is not a need.
+// `public`, or in the schemas of the `search_path` at its statement. A key that an earlier statement
+// of the same document declares is not a need.
 import { tableKey } from "@uncutsql/core";
 import type { DocumentDependencies, SchemaKey, SchemaNeed, TableIdentity } from "@uncutsql/core";
 
@@ -21,7 +22,10 @@ import { typeValue } from "./model/functions.ts";
 import { defaultNamespace, relationIdentity } from "./model/identity.ts";
 import { multirangeIdentity, multirangeKey } from "./model/range-types.ts";
 import { schemaName, schemaPlan } from "./model/schema-elements.ts";
+import { searchPathsOf, systemSchemas } from "./model/search-path.ts";
+import { qualifyNames } from "./model/statement-names.ts";
 import { textSearchConstants, writtenTextSearchName } from "./model/text-search-uses.ts";
+import { transactionsOf } from "./model/transactions.ts";
 
 type Kind =
   | "cast"
@@ -165,8 +169,12 @@ export const schemaDependencies = (document: readonly Statement[]): DocumentDepe
   const declared = new Set<string>();
 
   // A role switch can name the schema of an unnamed `CREATE SCHEMA AUTHORIZATION`.
-  applyRoleSwitches(document).forEach((statement, index) => {
+  const statements = applyRoleSwitches(document);
+  const paths = searchPathsOf(statements, transactionsOf(statements));
+  statements.forEach((statement, index) => {
     const seen = new Set<string>();
+    /** Off while a statement is read again for another schema of its path: it declares nothing new. */
+    let declaring = true;
     const need = (kind: Kind, key: string, description: string) => {
       const id = keyId(kind, key);
       if (!declared.has(id) && !seen.has(id)) {
@@ -212,7 +220,7 @@ export const schemaDependencies = (document: readonly Statement[]): DocumentDepe
     };
     const declare = (kind: Kind, key: string) => {
       const id = keyId(kind, key);
-      if (!declared.has(id)) {
+      if (declaring && !declared.has(id)) {
         declared.add(id);
         declares.push({ key, kind });
       }
@@ -656,7 +664,36 @@ export const schemaDependencies = (document: readonly Statement[]): DocumentDepe
       }
     };
 
-    visit(statement);
+    const path = paths?.[index];
+    if (
+      path === undefined ||
+      statement._tag === "CreateSchema" ||
+      statement._tag.startsWith("DeclareExternal")
+    ) {
+      visit(statement);
+      return;
+    }
+    // Which schemas exist depends on the other documents: an object is created in the first one
+    // listed, and a name may be of any of them. A need no document declares orders nothing.
+    const listed = path.filter((schema) => !systemSchemas.has(schema));
+    (listed.length === 0 ? [undefined] : listed).forEach((schema, variant) => {
+      declaring = variant === 0;
+      visit(
+        qualifyNames(statement, {
+          created: () => listed[0],
+          named: (kind, name) => {
+            const space = kind === "relation" || kind === "type" ? kind : undefined;
+            const own =
+              space === undefined
+                ? undefined
+                : listed.find((item) =>
+                    declared.has(keyId(space, tableKey(relationIdentity(item, name)))),
+                  );
+            return own ?? schema;
+          },
+        }),
+      );
+    });
   });
 
   return { declares, needs };

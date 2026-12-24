@@ -16,12 +16,9 @@ type Json = Readonly<Record<string, unknown>>;
 export type NameKind =
   | "built-in type"
   | "collation"
-  | "constraint"
   | "conversion"
   | "extension"
   | "function"
-  /** The commutator or negator of an operator: PostgreSQL creates a shell for a missing one. */
-  | "linked operator"
   /** Its own creation schema, whatever that of its range type. */
   | "multirange type"
   | "operator"
@@ -41,8 +38,15 @@ export interface NameSchemas {
   readonly created: (kind: NameKind, name: string) => string | undefined;
   /** `CURRENT_SCHEMA`; absent, it stays as written. */
   readonly current?: () => string | undefined;
-  /** The schema of an object the statement refers to. */
-  readonly named: (kind: NameKind, name: string) => string | undefined;
+  /**
+   * The schema of an object the statement refers to. `node` holds the name and says which routine
+   * or operator is meant; absent for an operator that a keyword form looks up.
+   */
+  readonly named: (
+    kind: NameKind,
+    name: string,
+    node?: Readonly<Record<string, unknown>>,
+  ) => string | undefined;
 }
 
 /** A place that holds names of one kind. */
@@ -53,6 +57,8 @@ interface Place {
   readonly kind: NameKind;
   /** The field of the name: `name` unless given. */
   readonly name?: string;
+  /** A routine that takes no argument, as the one a trigger executes. */
+  readonly noArguments?: true;
   /** The field of the schema: `schema` unless given. */
   readonly schema?: string;
 }
@@ -140,7 +146,13 @@ const tableNames: readonly Place[] = [
 ];
 
 const operatorFunctions = at("function", "function", "join", "restrict");
-const operatorLinks = at("linked operator", "commutator", "negator");
+const operatorLinks = at("operator", "commutator", "negator");
+// PostgreSQL creates a shell for a missing commutator or negator where it creates operators.
+const newOperatorLinks = operatorLinks.map((place): Place => ({ ...place, created: true }));
+const triggerFunction = at("function", "function").map((place): Place => ({
+  ...place,
+  noArguments: true,
+}));
 
 /**
  * The names of each statement that its nodes (`nodeNames`), its type names and its clauses do not
@@ -299,14 +311,14 @@ const statementNames: Readonly<Record<Statement["_tag"], Places>> = {
   CreateDatabase: none,
   CreateDomain: newType,
   CreateEnumType: newType,
-  CreateEventTrigger: at("function", "function"),
+  CreateEventTrigger: triggerFunction,
   CreateExtension: [created("extension")],
   CreateForeignDataWrapper: at("function", "handler", "validator"),
   CreateForeignTable: [created("relation"), ...tableNames],
   CreateFunction: [created("function")],
   CreateIndex: onTable,
   CreateLanguage: at("function", "handler", "inline", "validator"),
-  CreateOperator: [created("operator"), ...operatorLinks, ...operatorFunctions],
+  CreateOperator: [created("operator"), ...newOperatorLinks, ...operatorFunctions],
   CreateOperatorClass: [created("operator class"), ...at("operator family", "family")],
   CreateOperatorFamily: [created("operator family")],
   CreatePolicy: onTable,
@@ -351,7 +363,7 @@ const statementNames: Readonly<Record<Statement["_tag"], Places>> = {
   CreateTrigger: [
     { kind: "relation", name: "table" },
     ...at("relation", "from"),
-    ...at("function", "function"),
+    ...triggerFunction,
   ],
   CreateUserMapping: none,
   CreateView: newRelation(),
@@ -424,7 +436,8 @@ const statementNames: Readonly<Record<Statement["_tag"], Places>> = {
   Savepoint: none,
   SecurityLabel: described("target"),
   SequencePositionCopy: at("relation", "source", "target"),
-  SetConstraints: at("constraint", "constraints"),
+  // `model/set-constraints.ts` searches the path itself.
+  SetConstraints: none,
   SetRole: none,
   SetSessionAuthorization: none,
   SetSessionCharacteristics: none,
@@ -507,6 +520,7 @@ const sequenceFunctions: ReadonlySet<unknown> = new Set(["currval", "nextval", "
 /** `node` with its name at `place` in the schema `schemas` gives. */
 const placed = (node: Json, place: Place, schemas: NameSchemas): Json => {
   const { created: isNew, kind, name: field = "name", schema: schemaField = "schema" } = place;
+  const use = place.noArguments === true ? { arguments: [] } : node;
   const name = node[field];
   if (typeof name !== "string" || node[schemaField] !== undefined) {
     return node;
@@ -515,7 +529,7 @@ const placed = (node: Json, place: Place, schemas: NameSchemas): Json => {
     schemas.named(kind, wordOperators[name]!);
     return node;
   }
-  const schema = isNew === true ? schemas.created(kind, name) : schemas.named(kind, name);
+  const schema = isNew === true ? schemas.created(kind, name) : schemas.named(kind, name, use);
   return schema === undefined ? node : { ...node, [schemaField]: schema };
 };
 
@@ -613,6 +627,8 @@ const walk = (value: unknown, field: string | undefined, schemas: NameSchemas): 
   }
   const tag = value["_tag"];
   let node: Json = value;
+  /** The fields the places of the statement or node have read. */
+  const read = new Set<string>();
   if (tag === undefined && field !== undefined && typeFields.has(field)) {
     node = typeName(node, schemas);
   } else if (isUserTypeName(node)) {
@@ -627,6 +643,9 @@ const walk = (value: unknown, field: string | undefined, schemas: NameSchemas): 
       statementNames[tag as Statement["_tag"]] ??
       (Object.hasOwn(nodeNames, tag) ? nodeNames[tag]! : none);
     for (const place of typeof places === "function" ? places(node) : places) {
+      if (place.at !== undefined) {
+        read.add(place.at);
+      }
       node = changedAt(node, place.at?.split(".") ?? [], (record) =>
         placed(record, place, schemas),
       ) as Json;
@@ -648,7 +667,7 @@ const walk = (value: unknown, field: string | undefined, schemas: NameSchemas): 
   }
   for (const [key, places] of Object.entries(clauseNames)) {
     const clause = node[key];
-    if (isRecord(clause) && clause["_tag"] === undefined) {
+    if (!read.has(key) && isRecord(clause) && clause["_tag"] === undefined) {
       node = {
         ...node,
         [key]: places.reduce((item, place) => placed(item, place, schemas), clause as Json),

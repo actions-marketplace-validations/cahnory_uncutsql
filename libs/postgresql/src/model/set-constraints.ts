@@ -15,6 +15,8 @@ export interface ConstraintHolders {
   readonly domains: Iterable<DatabaseDomain>;
   readonly externalTables: Iterable<DatabaseTable>;
   readonly hasSchema: (name: string) => boolean;
+  /** The schemas a name written without one is searched in, in order. */
+  readonly searchPath: readonly string[];
   /** Managed tables. */
   readonly tables: Iterable<DatabaseTable>;
   readonly temporaryTables: Iterable<DatabaseTable>;
@@ -91,7 +93,7 @@ export const constraintProblem = (
       };
     }
     // The first schema of the search path that has the name wins.
-    const matches = (schema === undefined ? [temporarySchema, defaultNamespace] : [schema])
+    const matches = (schema === undefined ? holders.searchPath : [schema])
       .map((searched) =>
         constraints.filter((item) => item.schema === searched && item.name === name),
       )

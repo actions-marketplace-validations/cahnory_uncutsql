@@ -472,15 +472,18 @@ To apply those migrations, also install
   as `SET TRANSACTION`. Any other setting that changes how later statements read or run
   (`TimeZone`, `DateStyle`, `session_replication_role` and the like) can only be set to its start
   value for now (`NotModelledYet`). A migration driver still refuses `SET`, `RESET` and `SHOW`.
-- **`search_path`** is followed: under `SET search_path TO app, public`, relations and types written
-  without schema are found, and objects created, where PostgreSQL finds and creates them. A name that
-  no schema of the path has is undeclared, even when `public` has it; a creation without an existing
-  schema in the path is refused (`UndeclaredNamespace`). Limits: under another path than `public`, a
-  function, operator, collation, operator class, text search object, conversion, statistics object
-  or constraint of `SET CONSTRAINTS` that is not built in must be written with its schema
-  (`NotModelledYet`); `"$user"` names no schema; `DECLARE EXTERNAL` ignores the path; in the
-  editor, go to definition, and the ordering of a schema directory, still read a name without schema
-  as one of `public`.
+- **`search_path`** is followed: under `SET search_path TO app, public`, names written without
+  schema (relations, types, functions, operators and every other object that lives in a schema) are
+  found, and objects created, where PostgreSQL finds and creates them. A name that no schema of the
+  path has is undeclared, even when `public` has it; a creation without an existing schema in the
+  path is refused (`UndeclaredNamespace`). The editor and the ordering of a schema directory follow
+  the path too. Functions and operators are chosen by their number of arguments or the signature
+  written; when only the argument types would choose between two schemas, the use is refused
+  (`AmbiguousFunctionCall`): write the schema. Limits: `"$user"` names no schema, since the
+  migration role has no name; the string body of a routine is not read; `DECLARE EXTERNAL` ignores
+  the path; creating in `pg_temp`, `pg_catalog` or `information_schema` what the model cannot hold
+  there, and a built-in type name beside a type of that name listed before `pg_catalog`, are
+  `NotModelledYet`.
 - **`set_config`** with constant arguments is `SET` or `SET LOCAL`, the role included. It is refused
   (`OpaqueStatement`, write `SET` instead) with a computed setting name, and, for a setting replay
   reads (the role, `search_path`, the transaction modes and the like), with a computed argument or

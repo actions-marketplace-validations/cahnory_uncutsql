@@ -45,6 +45,7 @@ import {
 import { writtenClassExtension } from "./model/extensions/indexes.ts";
 import { defaultNamespace, relationIdentity } from "./model/identity.ts";
 import { schemaName } from "./model/schema-elements.ts";
+import { searched, searchPathsOf } from "./model/search-path.ts";
 import { transactionsOf } from "./model/transactions.ts";
 import { rewriteReferences } from "./model/views.ts";
 import { declaredNames, scriptDiagnostics } from "./script-diagnostics.ts";
@@ -248,11 +249,14 @@ const changes = (statement: Statement) =>
  * The names of the relations that have no declaration here (views, indexes, sequences and the
  * indexes of constraints), which a renamed table or type cannot take.
  */
-const otherRelations = (statements: readonly Statement[]) =>
-  statements.flatMap((statement) => {
+const otherRelations = (
+  statements: readonly Statement[],
+  createdIn: (statement: number) => string,
+) =>
+  statements.flatMap((statement, position) => {
     const found = (schema: string | undefined, names: readonly (string | undefined)[]) =>
       names.flatMap((name) =>
-        name === undefined ? [] : [{ name, schema: schema ?? defaultNamespace }],
+        name === undefined ? [] : [{ name, schema: schema ?? createdIn(position) }],
       );
     switch (statement._tag) {
       case "CreateSequence": {
@@ -402,9 +406,45 @@ const walk = (
     return { name, schema: parts.length > 1 ? nameOf(parts[0]!) : undefined };
   };
   /** The namespace and name that a `QualifiedName` node denotes. */
-  const relationOf = (node: SourceNode): readonly [string, string] => {
+  const relationOf = (node: SourceNode, statement: number): readonly [string, string] => {
     const { name, schema } = qualified(node);
-    return [schema ?? defaultNamespace, nameOf(name)];
+    return [schema ?? relationSchema(statement, nameOf(name)), nameOf(name)];
+  };
+  const paths = searchPathsOf(statements, transactionsOf(statements));
+  /**
+   * The schema a name written without one denotes at `statement` under its `search_path`: the
+   * first one where the document `declared` it, else the first listed.
+   */
+  const schemaAt = (statement: number, declared: (schema: string) => boolean): string => {
+    const path = paths?.[statement];
+    return path === undefined
+      ? defaultNamespace
+      : (searched(path).find(declared) ?? path[0] ?? "pg_catalog");
+  };
+  const relationSchema = (statement: number, name: string): string =>
+    schemaAt(
+      statement,
+      (schema) =>
+        names.tables.at(keyOf(schema, name), statement) !== undefined ||
+        views.has(keyOf(schema, name)),
+    );
+  const typeSchema = (statement: number, name: string): string =>
+    schemaAt(
+      statement,
+      (schema) => names.types.at(typeKeyOf(schema, name), statement) !== undefined,
+    );
+  const functionSchema = (statement: number, name: string): string =>
+    schemaAt(statement, (schema) =>
+      Boolean(names.functions.at(functionKeyOf(schema, name), statement)),
+    );
+  const documentSchemas = new Set([
+    defaultNamespace,
+    ...statements.flatMap((item) => (item._tag === "CreateSchema" ? (schemaName(item) ?? []) : [])),
+  ]);
+  /** The schema an object created without one is in: the first of the path that exists. */
+  const createdIn = (statement: number): string => {
+    const path = paths?.[statement];
+    return path?.find((schema) => documentSchemas.has(schema)) ?? path?.[0] ?? defaultNamespace;
   };
 
   const site = (
@@ -422,7 +462,7 @@ const walk = (
   };
   /** References or occurrences of the table that `written` names at `statement`. */
   const addTarget = (uses: Use[], written: SourceNode, statement: number, completes = true) => {
-    const [namespace, name] = relationOf(written);
+    const [namespace, name] = relationOf(written, statement);
     const found = names.tables.at(keyOf(namespace, name), statement);
     const key = names.tableKey(found, namespace, name);
     const token = qualified(written).name;
@@ -491,12 +531,12 @@ const walk = (
         });
         const target = item?.children.find((child) => child.kind === "QualifiedName");
         if (item !== undefined && identifiers(item)[0] === undefined) {
-          const [namespace, name] = relationOf(target!);
+          const [namespace, name] = relationOf(target!, statement);
           const found = names.tables.at(keyOf(namespace, name), statement);
           tableUse(references, written, token, names.tableKey(found, namespace, name));
         }
         if (completes) {
-          site(token, statement, "table", () => keyOf(defaultNamespace));
+          site(token, statement, "table", () => keyOf(schemaAt(statement, () => false)));
         }
       }
     }
@@ -656,7 +696,7 @@ const walk = (
     // after it name transition tables or are arguments.
     const direct = identifiers(node);
     const [nameNode, ...updated] = direct.filter((child) => child.start < target.start);
-    const table = relationOf(target);
+    const table = relationOf(target, statement);
     const trigger = nameOf(nameNode!);
     symbols.push({
       children: [],
@@ -751,7 +791,7 @@ const walk = (
         const table = parts.at(-2)!;
         const schema = parts.at(-3);
         const relation = [
-          schema === undefined ? defaultNamespace : nameOf(schema),
+          schema === undefined ? relationSchema(statement, nameOf(table)) : nameOf(schema),
           nameOf(table),
         ] as const;
         tableUse(
@@ -1036,13 +1076,16 @@ const walk = (
         if (at >= statement || item._tag !== "CreateView" || failed.has(at)) {
           continue;
         }
-        const view = keyOf(item.schema ?? defaultNamespace, item.name);
+        const view = keyOf(item.schema ?? createdIn(at), item.name);
         let reads = false;
         rewriteReferences(item.query, (reference, cte) => {
           if (
             !cte &&
             reading.has(
-              keyOf(String(reference["schema"] ?? defaultNamespace), String(reference["table"])),
+              keyOf(
+                String(reference["schema"] ?? relationSchema(at, String(reference["table"]))),
+                String(reference["table"]),
+              ),
             )
           ) {
             reads = true;
@@ -1051,7 +1094,7 @@ const walk = (
         });
         if (reads && !reading.has(view)) {
           reading.add(view);
-          taken.push([item.schema ?? defaultNamespace, item.name]);
+          taken.push([item.schema ?? createdIn(at), item.name]);
           grew = true;
         }
       }
@@ -1087,7 +1130,9 @@ const walk = (
   const overloads = new Map<string, number>();
   const dropFunctions = (node: SourceNode, statement: number) => {
     for (const written of node.children.filter((child) => child.kind === "QualifiedName")) {
-      const [namespace, name] = relationOf(written);
+      const read = qualified(written);
+      const name = nameOf(read.name);
+      const namespace = read.schema ?? functionSchema(statement, name);
       const base = functionKeyOf(namespace, name);
       tableUse(
         occurrences,
@@ -1117,7 +1162,7 @@ const walk = (
     /** The use of the type that `target` names, with the live declaration of its name. */
     const useType = (target: SourceNode) => {
       const { name, schema } = qualified(target);
-      const namespace = schema ?? defaultNamespace;
+      const namespace = schema ?? typeSchema(statement, nameOf(name));
       const base = typeKeyOf(namespace, nameOf(name));
       const known = names.types.at(base, statement);
       typeUses.push({
@@ -1205,7 +1250,7 @@ const walk = (
       case "DropView": {
         if (applies) {
           for (const written of node.children.filter((child) => child.kind === "QualifiedName")) {
-            const [namespace, name] = relationOf(written);
+            const [namespace, name] = relationOf(written, statement);
             names.dropHolder(namespace, name, statement);
           }
         }
@@ -1330,7 +1375,7 @@ const walk = (
       const table = owner.at(-2)!;
       const schema = owner.length > 2 ? owner.at(-3) : undefined;
       const relation = [
-        schema === undefined ? defaultNamespace : nameOf(schema),
+        schema === undefined ? relationSchema(position, nameOf(table)) : nameOf(schema),
         nameOf(table),
       ] as const;
       tableUse(
@@ -1435,7 +1480,7 @@ const walk = (
     }
     if (kind === "type") {
       // Labels are data: they declare nothing.
-      const namespace = written ?? defaultNamespace;
+      const namespace = written ?? createdIn(position);
       declareNamed(
         names.types,
         typeKeyOf(namespace, symbol.name),
@@ -1453,7 +1498,7 @@ const walk = (
     addCalls(node, position);
     if (outer.kind === "CreateFunction" || outer.kind === "DeclareExternalFunction") {
       // Overloads share one key, so a call has every overload as its definition.
-      const base = functionKeyOf(written ?? defaultNamespace, symbol.name);
+      const base = functionKeyOf(written ?? createdIn(position), symbol.name);
       if (!failed.has(position)) {
         overloads.set(base, (names.functions.live(base) ? (overloads.get(base) ?? 0) : 0) + 1);
       }
@@ -1464,7 +1509,7 @@ const walk = (
       });
     }
     if (outer.kind === "CreateView") {
-      views.add(keyOf(written ?? defaultNamespace, symbol.name));
+      views.add(keyOf(written ?? createdIn(position), symbol.name));
       // FROM tables are references; their names stay unresolved too, so rename still refuses them.
       if (!completing) {
         addRelations(node, parsed.success.value[position], position);
@@ -1504,7 +1549,7 @@ const walk = (
     ) {
       continue;
     }
-    const namespace = written ?? defaultNamespace;
+    const namespace = written ?? createdIn(position);
     const found = names.create(namespace, symbol.name, position);
     const managed = outer.kind === "CreateTable" || outer.kind === "CreateForeignTable";
     declareTable(found, symbol.selection, managed);
@@ -1588,7 +1633,7 @@ const walk = (
   // name. A built-in name never reaches an extension unless qualified (ADR 0026 Decision 3).
   for (const call of calls) {
     const called = nameOf(call.name);
-    const key = functionKeyOf(call.schema ?? defaultNamespace, called);
+    const key = functionKeyOf(call.schema ?? functionSchema(call.statement, called), called);
     if (names.functions.at(key, call.statement)) {
       tableUse(
         references,
@@ -1613,7 +1658,10 @@ const walk = (
   }
   // Completion in type positions is not offered, so no type name is a site.
   for (const use of completing ? [] : typeUses) {
-    const base = typeKeyOf(use.schema ?? defaultNamespace, nameOf(use.name));
+    const base = typeKeyOf(
+      use.schema ?? typeSchema(use.statement, nameOf(use.name)),
+      nameOf(use.name),
+    );
     if (use.bound !== undefined || names.types.at(base, use.statement)) {
       tableUse(
         references,
@@ -1627,7 +1675,7 @@ const walk = (
   }
   // In a script that drops or renames, a table rename must not take the name of another relation.
   if (statements.some(changes)) {
-    for (const [index, { name, schema }] of otherRelations(statements).entries()) {
+    for (const [index, { name, schema }] of otherRelations(statements, createdIn).entries()) {
       reserved.push({
         key: keyOf(schema, name) + names.suffix(-index - 1),
         nameKey: name,
@@ -1880,9 +1928,11 @@ const complete = (
       if (alone === undefined) {
         continue;
       }
-      // Without ALTER or DROP, the analyses of the documents hold all that resolves here.
+      // Without ALTER, DROP or a `search_path`, the analyses of the documents hold all that
+      // resolves here.
       const found =
-        preceding || /\b(?:ALTER|DROP)\b/i.test(source)
+        preceding ||
+        /\b(?:ALTER|DROP|search_path|SET(?:\s+(?:SESSION|LOCAL))?\s+SCHEMA)\b/i.test(source)
           ? (inDocument(source, offset, boundary, head, tail, preceding) ?? alone)
           : alone;
       return { ...found, span: { end: offset, start } };

@@ -7,10 +7,17 @@ import type { TestContext } from "node:test";
 import { Effect, Result } from "effect";
 import type pg from "pg";
 
+import { taggedNodes } from "@uncutsql/core/utils";
+
+import { toDatabaseSchema } from "../../src/database.ts";
 import { runningRole } from "../../src/documents.ts";
 import { dialect } from "../../src/index.ts";
 import { builtinSettingParameters } from "../../src/model/builtin-catalog.ts";
 import { applyRoleSwitches } from "../../src/model/current-role.ts";
+import {
+  informationSchemaDomains,
+  informationSchemaRelations,
+} from "../../src/model/search-path.ts";
 import { sessionSettingsOf } from "../../src/model/session-settings.ts";
 import {
   hiddenEnumValues,
@@ -320,6 +327,51 @@ export const sessionSettingTests = (
     }
     assert.deepEqual(failures, []);
   });
+
+  native("search_path: a call over two schemas reaches the overload the engine runs", () =>
+    server.withDatabase(async (client) => {
+      const overloads = `CREATE SCHEMA a; CREATE SCHEMA b;
+CREATE FUNCTION a.f(integer) RETURNS text LANGUAGE sql AS 'SELECT ''a(integer)''';
+CREATE FUNCTION b.f(integer) RETURNS text LANGUAGE sql AS 'SELECT ''b(integer)''';
+CREATE FUNCTION b.f(integer, integer) RETURNS text LANGUAGE sql AS 'SELECT ''b(integer,integer)''';`;
+      await client.query(overloads);
+      for (const [path, call] of [
+        ["a, b", "f(1)"],
+        ["b, a", "f(1)"],
+        ["a, b", "f(1, 2)"],
+      ] as const) {
+        await client.query(`SET search_path TO ${path}`);
+        const { rows } = await client.query<{ readonly f: string }>(`SELECT ${call} AS f`);
+        const view = `SET search_path TO ${path}; CREATE VIEW public.v AS SELECT ${call}`;
+        const model = await Effect.runPromise(
+          toDatabaseSchema(await Effect.runPromise(dialect.parse(`${overloads} ${view}`))),
+        );
+        const found = taggedNodes(model.views, "FunctionCall").map((node) => node["schema"]);
+        assert.deepEqual(found, [rows[0]!.f.split("(")[0]], `${path}: ${call}`);
+      }
+    }),
+  );
+
+  native("information_schema: replay knows its relations and domains", () =>
+    server.withDatabase(async (client) => {
+      const names = async (sql: string) =>
+        (await client.query<{ readonly name: string }>(sql)).rows
+          .map(({ name }) => name)
+          .toSorted();
+      assert.deepEqual(
+        await names(
+          "SELECT relname AS name FROM pg_class WHERE relnamespace = 'information_schema'::regnamespace AND relkind IN ('r', 'v')",
+        ),
+        [...informationSchemaRelations].toSorted(),
+      );
+      assert.deepEqual(
+        await names(
+          "SELECT typname AS name FROM pg_type WHERE typnamespace = 'information_schema'::regnamespace AND typtype = 'd'",
+        ),
+        [...informationSchemaDomains].toSorted(),
+      );
+    }),
+  );
 
   native("search_path: a creation in no schema or in a system one is what the engine does", () =>
     server.withDatabase(async (client) => {
