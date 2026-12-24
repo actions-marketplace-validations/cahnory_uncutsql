@@ -180,7 +180,7 @@ const general = (value: number): string => {
 };
 
 /** `SplitIdentifierString` at commas: unquoted names are folded; `undefined` for bad syntax. */
-const splitList = (text: string): readonly string[] | undefined => {
+export const splitList = (text: string): readonly string[] | undefined => {
   const found: string[] = [];
   const space = /[ \t\n\r\f\v]*/y;
   const item = /"((?:[^"]|"")*)"|([^, \t\n\r\f\v]+)/y;
@@ -382,6 +382,9 @@ export const settingStartValues: ReadonlyMap<string, string | null> = new Map([
 
 /** The settings replay models, at any value. */
 const modelled: ReadonlySet<string> = new Set([
+  "default_table_access_method",
+  "default_tablespace",
+  "default_text_search_config",
   "default_transaction_deferrable",
   "default_transaction_isolation",
   "default_transaction_read_only",

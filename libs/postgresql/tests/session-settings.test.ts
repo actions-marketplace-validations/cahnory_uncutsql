@@ -214,9 +214,6 @@ test("SHOW, RESET ALL, start values and settings without effect are accepted", (
 
 test("a modelled setting with another value is not modelled yet", () => {
   for (const sql of [
-    "SET default_tablespace = pg_default",
-    "SET default_table_access_method = x",
-    "SET default_text_search_config = 'pg_catalog.simple'",
     "SET DateStyle = German",
     "SET IntervalStyle = sql_standard",
     "SET TIME ZONE 'UTC'",

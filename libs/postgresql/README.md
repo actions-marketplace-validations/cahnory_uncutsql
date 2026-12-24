@@ -472,7 +472,10 @@ To apply those migrations, also install
   as `SET TRANSACTION`. `session_replication_role` decides which triggers, rules and foreign-key
   actions fire in data flows and fit checks: under `replica`, only those enabled `REPLICA` or
   `ALWAYS` do, so no foreign key with default triggers is enforced and it runs no action.
-  `row_security = off` is accepted; a statement on a table with row security may fail under it. Any
+  `row_security = off` is accepted; a statement on a table with row security may fail under it.
+  `default_tablespace` and `default_table_access_method` apply to later tables, indexes and
+  materialized views that write no clause, as PostgreSQL applies them; `SET` of them, of
+  `temp_tablespaces` and of `default_text_search_config` refuses a name that does not exist. Any
   other setting that changes how later statements read or run (`TimeZone`, `DateStyle` and the
   like) can only be set to its start value for now (`NotModelledYet`). A migration driver still refuses `SET`, `RESET` and `SHOW`.
 - **`search_path`** is followed: under `SET search_path TO app, public`, names written without

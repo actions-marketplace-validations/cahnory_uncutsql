@@ -6430,3 +6430,16 @@ Breaking changes: `SET search_path` to another value is no longer `NotModelledYe
 Tests: `tests/replication-role.test.ts`; `tests/native/session-settings.ts` (`session_replication_role: …`).
 
 Breaking changes: `SET session_replication_role` and `SET row_security` to another value are no longer `NotModelledYet`; `firesOnlyOutsideOrigin` is `firesIn`; `firingRules`, `firingRulesOfAnyEvent` and `insteadRule` take the structure instead of its rules.
+
+### Creation defaults (PGS-03-8)
+
+- `withDefaultTablespace` (`model/tablespaces.ts`) and `withDefaultAccessMethod` (`model/access-methods.ts`) write the omitted clause before `replayWalk` reads the statement, which is also recorded with `settleStatement`, so model and flows are those of the written statement. `CREATE SCHEMA` elements are statements by then.
+- **Indexes replay copies** (`LIKE … INCLUDING INDEXES`, partition indexes and keys) take `Structure.indexTablespace` when the source has none, even when the partition's table has another tablespace.
+- **Checked natively.** `ALTER COLUMN … TYPE` rebuilds an index in its own tablespace, not the setting's. `ALTER TABLE | MATERIALIZED VIEW … SET ACCESS METHOD DEFAULT` reads the setting (a partitioned table clears its method). A tablespace dropped or renamed while named is the database's; a dropped method fails the next table (`UndeclaredAccessMethod`). `pg_global` is accepted by `SET` and refused for every permanent relation, views, sequences, composite types and foreign tables included.
+- `settingNames` (`model/session-settings.ts`) checks the names at the `SET` or constant `set_config`.
+- An index on a partitioned table that writes `TABLESPACE pg_default` is now refused, with or without the setting.
+- **Known limits.** A partition takes its parent's access method only when the setting differs from `heap`; otherwise the model leaves it `heap`, whatever the parent's. A parent written `USING heap` cannot be told from one without a method. A three-part text search name gets the invalid-value message, not PostgreSQL's cross-database one.
+
+Tests: `tests/creation-defaults.test.ts`; `tests/native/session-settings.ts` (`settings: the creation defaults …`, `settings: the names …`).
+
+Breaking changes: `SET default_tablespace`, `default_table_access_method` and `default_text_search_config` are no longer `NotModelledYet`; `SET` of a missing tablespace, method or configuration is refused.

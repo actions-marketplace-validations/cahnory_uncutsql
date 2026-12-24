@@ -268,6 +268,7 @@ import {
   dropAccessMethodDependents,
   resolveIndexMethod,
   tableMethodProblem,
+  withDefaultAccessMethod,
   withResolvedMethods,
 } from "./model/access-methods.ts";
 import type { AccessMethodScope } from "./model/access-methods.ts";
@@ -886,7 +887,7 @@ import {
   sequenceSyntax,
 } from "./model/sequences.ts";
 import { serialColumns } from "./model/serial.ts";
-import { replicationRoleOf, sessionSettingsOf } from "./model/session-settings.ts";
+import { replicationRoleOf, sessionSettingsOf, settingNames } from "./model/session-settings.ts";
 import { constraintProblem } from "./model/set-constraints.ts";
 import { settingEffects } from "./model/setting-changes.ts";
 import { sessionSettingRefusal } from "./model/setting-values.ts";
@@ -932,7 +933,16 @@ import {
   reservedTablespaceName,
 } from "./model/tablespace-statements.ts";
 import type { TablespaceContext } from "./model/tablespace-statements.ts";
-import { resolveTablespaces, tablespaceReferences, withSystemNames } from "./model/tablespaces.ts";
+import {
+  constraintInTablespace,
+  defaultIndexTablespace,
+  indexInTablespace,
+  resolveTablespaces,
+  tablespaceKind,
+  tablespaceReferences,
+  withDefaultTablespace,
+  withSystemNames,
+} from "./model/tablespaces.ts";
 import {
   periodActionProblem,
   periodReferenceProblem,
@@ -1140,6 +1150,8 @@ interface TableHooks {
   ) => readonly { readonly code: string; readonly column?: string; readonly message: string }[];
   /** The built-in method whose capabilities the declared index method has (ADR 0073 Decision 6.3). */
   readonly indexLike: (written: string | undefined) => string | undefined;
+  /** The tablespace of an index `LIKE` copies without one (`default_tablespace`). */
+  readonly indexTablespace?: string | undefined;
   /**
    * The column of the parent that a partition's `name [WITH OPTIONS] …` element names: present
    * exactly when the table is a partition, whose elements take their types from its parent.
@@ -1647,10 +1659,16 @@ const tableModel = (
             `multiple primary keys for table "${identity.name}" are not allowed`,
           );
         } else {
-          constraints.push(item);
+          constraints.push(constraintInTablespace(item, hooks.indexTablespace));
         }
       }
-      likes.push({ copy, indexes: named.indexes });
+      likes.push({
+        copy,
+        indexes: named.indexes.map(({ from, index }) => ({
+          from,
+          index: indexInTablespace(index, hooks.indexTablespace),
+        })),
+      });
     }
     const resolved = namedConstraints(current());
     const repeated = resolved.find(
@@ -2908,6 +2926,8 @@ const replayWalk = (
     // The role that triggers and rules fire in (ADR 0075 Decision 5.4), set before each statement.
     const settings = sessionSettingsOf(statements, transactions);
     let replicationRole: ReplicationRole | undefined;
+    // The tablespace `default_tablespace` gives the indexes a statement copies (Decision 5.4).
+    let indexTablespace: string | undefined;
     const standing = standingStatements(
       paths === undefined
         ? statements
@@ -3074,6 +3094,37 @@ const replayWalk = (
         return false;
       }
       found.externals.forEach((name) => uses.tablespace(name));
+      return true;
+    };
+    /**
+     * Reports the first object a setting of `statement` names that does not resolve (ADR 0075
+     * Decision 5.4) and records the others as uses; `false` when refused.
+     */
+    const checkSettingNames = (statement: Statement, path: SearchPath | undefined): boolean => {
+      for (const change of settingEffects(statement).changes) {
+        const found = settingNames(change, {
+          accessMethods: accessMethodScope(),
+          schemas: path === undefined ? undefined : searched(path),
+          tablespaces: clusterTablespaceScope(cluster, [
+            ...externalTablespaces,
+            ...declaredTablespaces,
+          ]),
+          textSearch: {
+            extensions: [...extensions, ...externalExtensions],
+            objects: textSearch,
+          },
+        });
+        if ("code" in found) {
+          report(statementIdentity(statement), found.code, found.message);
+          return false;
+        }
+        found.tablespaces.forEach((name) => uses.tablespace(name));
+        for (const extension of [...extensions, ...externalExtensions]) {
+          if (found.extensions.includes(extension.name)) {
+            uses.extension(extension);
+          }
+        }
+      }
       return true;
     };
     /** The managed members of each external publication, by name (Decision 17.3). */
@@ -5274,6 +5325,7 @@ const replayWalk = (
         (code, message, column) => report(identity, code, message, column),
         tableHooks(identity, {
           ...parentColumns(parent),
+          ...(foreign === undefined ? { indexTablespace } : {}),
           like: (element) =>
             likeCopy(element, identity, `${head} ${identity.schema}.${identity.name}`),
           taken: (name) => relationNameTaken(identity.schema, name),
@@ -14460,6 +14512,9 @@ const replayWalk = (
       foreignData,
       functions,
       indexes,
+      get indexTablespace() {
+        return indexTablespace;
+      },
       operatorFamilies,
       operators,
       policies,
@@ -14918,13 +14973,45 @@ const replayWalk = (
         resolved._tag === "SequencePositionCopy" && !inMigration(position)
           ? positionCopyQuery(resolved)
           : resolved;
+      // What `default_tablespace` and `default_table_access_method` write into a creation that
+      // leaves the clause out (ADR 0075 Decision 5.4). A tablespace that no longer exists is the
+      // database's, as PostgreSQL reads it.
+      const values = settings.at(position);
+      const spaceSetting = values.get("default_tablespace") ?? undefined;
+      const creationSpace =
+        spaceSetting !== undefined &&
+        tablespaceKind(
+          spaceSetting,
+          clusterTablespaceScope(cluster, [...externalTablespaces, ...declaredTablespaces]),
+        ) !== undefined
+          ? spaceSetting
+          : undefined;
+      const { pg_default: systemDefault, pg_global: systemGlobal } = cluster.systemTablespaces;
+      indexTablespace =
+        creationSpace === systemDefault || creationSpace === systemGlobal
+          ? undefined
+          : creationSpace;
+      const tableOf = ({ name, schema }: { readonly name: string; readonly schema?: string }) =>
+        temporaryOf(temporaries, schema, name)?.table ??
+        relations.get(tableKey(relationIdentity(schema, name)));
+      const withDefaults = (item: Statement): Statement =>
+        withDefaultAccessMethod(
+          withDefaultTablespace(item, creationSpace, tableOf),
+          values.get("default_table_access_method") ?? undefined,
+          tableOf,
+        );
+      // The flows are of the statement with its clauses too.
+      const settledDefaults = withDefaults(written);
+      if (settledDefaults !== written) {
+        settleStatement(statements, position, settledDefaults);
+      }
       // `SELECT … INTO` is the structural `CREATE TABLE … AS` (ADR 0054 Decision 6).
       const asWritten = withResolvedMethods(
-        read._tag === "QueryStatement" ? (selectIntoTable(read) ?? read) : read,
+        withDefaults(read._tag === "QueryStatement" ? (selectIntoTable(read) ?? read) : read),
         accessMethodScope(),
       );
       running = runningRole(statements, position);
-      replicationRole = replicationRoleOf(settings.at(position));
+      replicationRole = replicationRoleOf(values);
       // Tablespace names resolve as written; a renamed system tablespace applies as the system one.
       const statement = withSystemNames(asWritten, cluster.systemTablespaces);
       const concluded = transactionRules(statement, position);
@@ -14984,10 +15071,10 @@ const replayWalk = (
         statement._tag === "ShowAllSettings"
       ) {
         const refused = sessionSettingRefusal(statement);
-        if (refused === undefined) {
-          onStatement?.(position, statement, replayState)?.();
-        } else {
+        if (refused !== undefined) {
           report(statementIdentity(statement), refused.code, refused.message);
+        } else if (checkSettingNames(statement, paths?.[position])) {
+          onStatement?.(position, statement, replayState)?.();
         }
         locate(before, position);
         continue;
@@ -14996,6 +15083,46 @@ const replayWalk = (
       const { refusals, roles } = settingEffects(written);
       if (refusals.length > 0) {
         report(statementIdentity(statement), refusals[0]!.code, refusals[0]!.message);
+        locate(before, position);
+        continue;
+      }
+      if (!checkSettingNames(written, paths?.[position])) {
+        locate(before, position);
+        continue;
+      }
+      const defaultVerb = defaultIndexTablespace(statement);
+      if (
+        defaultVerb !== undefined &&
+        ((statement._tag === "CreateTable" && statement.partitionBy !== undefined) ||
+          ((statement._tag === "CreateIndex" || statement._tag === "AlterTable") &&
+            tableOf({
+              name: statement.table,
+              ...(statement.schema === undefined ? {} : { schema: statement.schema }),
+            })?.options[partitionByOption] !== undefined))
+      ) {
+        report(
+          statementIdentity(statement),
+          "IncompatibleChange",
+          `${defaultVerb}: cannot specify default tablespace for partitioned relations`,
+        );
+        locate(before, position);
+        continue;
+      }
+      // `default_tablespace = pg_global` is read for every permanent relation, which none accepts.
+      if (
+        creationSpace === systemGlobal &&
+        ((statement._tag === "CreateView" &&
+          statement.materialized !== true &&
+          statement.temporary !== true) ||
+          (statement._tag === "CreateSequence" && statement.persistence !== "TEMPORARY") ||
+          statement._tag === "CreateForeignTable" ||
+          statement._tag === "CreateCompositeType")
+      ) {
+        report(
+          statementIdentity(statement),
+          "IncompatibleChange",
+          "only shared relations can be placed in pg_global tablespace",
+        );
         locate(before, position);
         continue;
       }

@@ -729,6 +729,91 @@ INSERT INTO p VALUES (1); INSERT INTO c VALUES (1);`;
     }),
   );
 
+  native("settings: the creation defaults give the engine's tablespaces and methods", () =>
+    server.withDatabase(async (client) => {
+      const space = "uncutsql_defaults_ts";
+      await client.query("SET allow_in_place_tablespaces = on");
+      await client.query(`CREATE TABLESPACE ${space} LOCATION ''`);
+      const script = [
+        "CREATE ACCESS METHOD am TYPE TABLE HANDLER heap_tableam_handler",
+        "CREATE TABLE src (a integer PRIMARY KEY, b integer)",
+        "CREATE INDEX src_b ON src (b)",
+        "CREATE TABLE q (a integer) PARTITION BY RANGE (a)",
+        "CREATE INDEX q_a ON q (a)",
+        `SET default_tablespace = ${space}`,
+        "SET default_table_access_method = am",
+        "CREATE TABLE t (a integer PRIMARY KEY)",
+        "CREATE TABLE p (a integer PRIMARY KEY) PARTITION BY RANGE (a)",
+        "CREATE TABLE p1 PARTITION OF p FOR VALUES FROM (0) TO (1)",
+        "CREATE TABLE q1 PARTITION OF q FOR VALUES FROM (0) TO (1)",
+        "CREATE MATERIALIZED VIEW m AS SELECT a FROM t",
+        "CREATE TABLE l (LIKE src INCLUDING INDEXES)",
+        "ALTER TABLE src SET ACCESS METHOD DEFAULT",
+        "ALTER TABLE src ALTER COLUMN b TYPE bigint",
+      ];
+      const placed = async (statements: readonly string[]) => {
+        let found: unknown;
+        await server.withDatabase(async (own) => {
+          for (const sql of statements) {
+            await own.query(sql);
+          }
+          ({ rows: found } = await own.query(
+            `SELECT c.relname, t.spcname, a.amname FROM pg_class c
+             LEFT JOIN pg_tablespace t ON t.oid = c.reltablespace
+             LEFT JOIN pg_am a ON a.oid = c.relam
+             WHERE c.relnamespace = 'public'::regnamespace ORDER BY 1`,
+          ));
+        });
+        return found;
+      };
+      try {
+        const written = await throughModel(
+          [`DECLARE EXTERNAL TABLESPACE ${space}`, ...script].join(";\n"),
+        );
+        assert.deepEqual(await placed([written]), await placed(script));
+      } finally {
+        await client.query(`DROP TABLESPACE ${space}`);
+      }
+    }),
+  );
+
+  native("settings: the names a setting takes are refused as the engine does", () =>
+    server.withDatabase(async (client) => {
+      const failures: string[] = [];
+      for (const sql of [
+        "SET default_tablespace = nope",
+        "SET temp_tablespaces = 'a, nope'",
+        "SET temp_tablespaces = nope, pg_default",
+        "SET default_table_access_method = nope",
+        "SET default_table_access_method = ''",
+        "SET default_table_access_method = btree",
+        "SET default_text_search_config = nope",
+        "SET default_text_search_config = 'x.simple'",
+        "SET default_tablespace = pg_default; CREATE TABLE t (a integer) PARTITION BY RANGE (a)",
+        "SET default_tablespace = pg_global; CREATE VIEW v AS SELECT 1 AS a",
+        "SET default_tablespace = pg_global",
+        "SET temp_tablespaces = pg_global",
+        "SET default_text_search_config = english",
+      ]) {
+        let message = "";
+        for (const statement of sql.split("; ")) {
+          message ||= await client.query(statement).then(
+            () => "",
+            (error: pg.DatabaseError) => error.message,
+          );
+        }
+        await client.query("RESET ALL");
+        await client.query("DROP TABLE IF EXISTS t");
+        const found = (await replayed(sql)).map((item) => item.message);
+        // Replay words the statement before PostgreSQL's message.
+        if (found.length !== (message === "" ? 0 : 1) || !(found[0] ?? "").endsWith(message)) {
+          failures.push(`${sql}: ${message}, replay says ${found.join()}`);
+        }
+      }
+      assert.deepEqual(failures, []);
+    }),
+  );
+
   native("settings: the transaction modes are refused and applied as the engine does", () =>
     server.withDatabase(async (client) => {
       const failures: string[] = [];

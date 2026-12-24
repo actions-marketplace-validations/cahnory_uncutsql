@@ -23,6 +23,7 @@ import {
 import type { IndexReference } from "./partition-indexes.ts";
 import { isPartitioned, keyedConstraintProblem } from "./partitioning.ts";
 import { partitionChildren, partitionKeys } from "./partitions.ts";
+import { constraintInTablespace, indexInTablespace } from "./tablespaces.ts";
 import { mapTableConstraints } from "./trigger-states.ts";
 
 /*
@@ -78,7 +79,7 @@ const ensureIndex = (
     includeOf(parent),
     (taken) => holderOfName(state, relationIdentity(child.identity.schema, taken)) !== undefined,
   );
-  const built = cloneOfIndex(parent, name, reference);
+  const built = indexInTablespace(cloneOfIndex(parent, name, reference), state.indexTablespace);
   setIndexes(state, childKey, [...own, built]);
   if (isPartitioned(child)) {
     for (const grandchild of partitionChildren(state.relations, childKey)) {
@@ -192,8 +193,10 @@ const cloneKeys = (
     const added = cloneOfKey(key, undefined);
     const name = derivedKeyName(child.name, added, taken);
     // The name is written only where it is not the one the model derives.
-    const stored =
-      name === derivedKeyName(child.name, added, () => false) ? added : cloneOfKey(key, name);
+    const stored = constraintInTablespace(
+      name === derivedKeyName(child.name, added, () => false) ? added : cloneOfKey(key, name),
+      state.indexTablespace,
+    );
     matched.add(name);
     child = { ...child, constraints: [...child.constraints, stored] };
     state.relations.set(childKey, child);

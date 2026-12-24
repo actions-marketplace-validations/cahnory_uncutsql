@@ -220,6 +220,11 @@ export interface Structure {
   readonly foreignData?: Map<string, DatabaseForeignData>;
   readonly functions: Map<string, DatabaseFunction>;
   readonly indexes: Map<string, { readonly index: DatabaseIndex; readonly table: string }>;
+  /**
+   * The tablespace `default_tablespace` gives, at the statement being read, an index PostgreSQL
+   * copies without one; absent for the database's.
+   */
+  readonly indexTablespace?: string | undefined;
   /** The operator families with their classes, by `operatorFamilyKey` (ADR 0073 Decision 4). */
   readonly operatorFamilies?: Map<string, DatabaseOperatorFamily>;
   /** The operators, by `operatorKey` (ADR 0073 Decision 3). */

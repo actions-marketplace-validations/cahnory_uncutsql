@@ -9,6 +9,7 @@ import type {
 import { isRecord } from "@uncutsql/core/utils";
 
 import type { CreateIndex, IndexMethod } from "../codecs/create-index.ts";
+import type { CreateTable } from "../codecs/create-table/types.ts";
 import type { Statement } from "../codecs/schema.ts";
 import { dropConstraint, dropIndexes, dropTables, dropViews } from "./alterations.ts";
 import type { Refusal, Structure } from "./alterations.ts";
@@ -22,7 +23,7 @@ import type { ColumnTypes } from "./indexes.ts";
 import { termColumn } from "./indexes.ts";
 import { declaredClasses, declaredDefault } from "./operator-classes.ts";
 import type { ClassScope } from "./operator-classes.ts";
-import { accessMethodOf, accessMethodOption } from "./table-options.ts";
+import { accessMethodOf, accessMethodOption, partitionByOption } from "./table-options.ts";
 import { isMaterialized } from "./views.ts";
 
 /*
@@ -248,6 +249,77 @@ export const withResolvedMethods = (statement: Statement, scope: AccessMethodSco
         ),
       };
     }
+    default:
+      return statement;
+  }
+};
+
+/**
+ * `statement` with `USING` written where it leaves it out, as `default_table_access_method` fills
+ * it: tables, temporary ones and partitions included (a parent's method first), materialized views
+ * and `SET ACCESS METHOD DEFAULT`. A partitioned or foreign table takes none. The statement is the
+ * same object when the setting is at its start value.
+ */
+export const withDefaultAccessMethod = (
+  statement: Statement,
+  method: string | undefined,
+  tableOf: (name: { readonly name: string; readonly schema?: string }) => DatabaseTable | undefined,
+): Statement => {
+  if (method === undefined) {
+    return statement;
+  }
+  const forTable = (table: CreateTable): string | undefined => {
+    if (table.using !== undefined || table.partitionBy !== undefined) {
+      return table.using;
+    }
+    const parent = table.partitionOf && tableOf(table.partitionOf.parent);
+    const inherited = parent?.options?.[accessMethodOption];
+    return typeof inherited === "string" ? inherited : method;
+  };
+  switch (statement._tag) {
+    case "CreateTable": {
+      const using = forTable(statement);
+      return using === statement.using ? statement : { ...statement, using: using! };
+    }
+    case "CreateTemporaryTable": {
+      const using = forTable(statement.table);
+      return using === statement.table.using
+        ? statement
+        : { ...statement, table: { ...statement.table, using: using! } };
+    }
+    case "CreateTableAs":
+      return { ...statement, using: statement.using ?? method };
+    case "CreateView":
+      return statement.materialized === true
+        ? { ...statement, using: statement.using ?? method }
+        : statement;
+    case "AlterTable": {
+      const table = tableOf({
+        name: statement.table,
+        ...(statement.schema === undefined ? {} : { schema: statement.schema }),
+      });
+      // `DEFAULT` of a partitioned table clears its method, whatever the setting says.
+      if (statement.foreign === true || table?.options[partitionByOption] !== undefined) {
+        return statement;
+      }
+      return {
+        ...statement,
+        actions: statement.actions.map((action) =>
+          action._tag === "SetAccessMethod" && action.method === undefined
+            ? { ...action, method }
+            : action,
+        ),
+      };
+    }
+    case "AlterMaterializedView":
+      return {
+        ...statement,
+        actions: statement.actions.map((action) =>
+          action._tag === "SetAccessMethod" && action.method === undefined
+            ? { ...action, method }
+            : action,
+        ),
+      };
     default:
       return statement;
   }

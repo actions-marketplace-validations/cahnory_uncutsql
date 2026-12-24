@@ -3,10 +3,18 @@
 // document. `tests/native/session-settings.ts` compares it with the engine.
 import type { Statement } from "../codecs/schema.ts";
 import { statementLocation } from "../documents.ts";
+import { tableMethodProblem } from "./access-methods.ts";
+import type { AccessMethodScope } from "./access-methods.ts";
 import { builtinSettingParameters } from "./builtin-catalog.ts";
+import { declaresUnlistedExtension } from "./extensions/declarations.ts";
 import { settingEffects } from "./setting-changes.ts";
 import type { SettingChange } from "./setting-changes.ts";
-import { parameterValue, settingStartValues } from "./setting-values.ts";
+import { parameterValue, settingStartValues, splitList } from "./setting-values.ts";
+import { resolveTablespaces, tablespaceKind } from "./tablespaces.ts";
+import type { TablespaceScope } from "./tablespaces.ts";
+import { writtenTextSearchName } from "./text-search-uses.ts";
+import { textSearchSource } from "./text-search.ts";
+import type { TextSearchScope } from "./text-search.ts";
 import { transactionsOf } from "./transactions.ts";
 import type { TransactionPosition } from "./transactions.ts";
 import type { ReplicationRole } from "./trigger-states.ts";
@@ -141,4 +149,105 @@ export const sessionSettingsOf = (
     layerChanges,
   );
   return { at: (position) => states[position]! };
+};
+
+/** The objects a setting can name where a statement runs. */
+export interface SettingNameScope {
+  readonly accessMethods: AccessMethodScope;
+  /** The schemas an unqualified name is looked up in, in order; absent for the start path. */
+  readonly schemas?: readonly string[] | undefined;
+  readonly tablespaces: TablespaceScope;
+  readonly textSearch: TextSearchScope;
+}
+
+export type SettingNames =
+  | {
+      /** The external tablespaces and the extensions the names resolved to, recorded as uses. */
+      readonly extensions: readonly string[];
+      readonly tablespaces: readonly string[];
+    }
+  | {
+      readonly code: "IncompatibleChange" | "UndeclaredAccessMethod" | "UndeclaredTablespace";
+      readonly message: string;
+    };
+
+const invalid = (name: string, value: string): string =>
+  `invalid value for parameter "${name}": "${value}"`;
+
+/**
+ * Resolves the objects that the value of `change` names, as PostgreSQL's check hooks do at the
+ * `SET`; a setting that names none resolves to nothing.
+ */
+export const settingNames = (
+  { name, value }: SettingChange,
+  scope: SettingNameScope,
+): SettingNames => {
+  const found: { extensions: string[]; tablespaces: string[] } = {
+    extensions: [],
+    tablespaces: [],
+  };
+  if (typeof value !== "string") {
+    return found;
+  }
+  const tablespace = (written: string): boolean => {
+    if (tablespaceKind(written, scope.tablespaces) === undefined) {
+      return false;
+    }
+    // The setting accepts `pg_global`; a creation under it does not.
+    const resolved = resolveTablespaces(
+      [{ move: false, name: written, verb: "SET" }],
+      scope.tablespaces,
+    );
+    if ("externals" in resolved) {
+      found.tablespaces.push(...resolved.externals);
+    }
+    return true;
+  };
+  switch (name) {
+    case "default_tablespace":
+      return value === "" || tablespace(value)
+        ? found
+        : { code: "UndeclaredTablespace", message: invalid(name, value) };
+    case "temp_tablespaces": {
+      const missing = (splitList(value) ?? []).find((item) => item !== "" && !tablespace(item));
+      return missing === undefined
+        ? found
+        : {
+            code: "UndeclaredTablespace",
+            message: `tablespace "${missing}" does not exist`,
+          };
+    }
+    case "default_table_access_method": {
+      const problem = tableMethodProblem(value, scope.accessMethods);
+      if (problem === undefined) {
+        return found;
+      }
+      return problem.code === "UndeclaredAccessMethod"
+        ? { code: problem.code, message: invalid(name, value) }
+        : { code: "IncompatibleChange", message: problem.message };
+    }
+    case "default_text_search_config": {
+      const written = writtenTextSearchName(value);
+      const schemas =
+        written?.schema === undefined ? (scope.schemas ?? [undefined]) : [written.schema];
+      for (const schema of written === undefined ? [] : schemas) {
+        const source = textSearchSource(
+          "configuration",
+          { name: written!.name, ...(schema === undefined ? {} : { schema }) },
+          scope.textSearch,
+        );
+        if (source !== undefined) {
+          if (source.kind === "extension") {
+            found.extensions.push(source.extension);
+          }
+          return found;
+        }
+      }
+      return written !== undefined && declaresUnlistedExtension(scope.textSearch.extensions)
+        ? found
+        : { code: "IncompatibleChange", message: invalid(name, value) };
+    }
+    default:
+      return found;
+  }
 };
