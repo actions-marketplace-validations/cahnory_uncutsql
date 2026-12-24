@@ -2,6 +2,7 @@
 // Which cursors are open, held or positioned depends only on the statements and their
 // transactions, so it is read from them. Each document starts with none.
 import type { DeclareCursor, Fetch } from "../codecs/cursor.ts";
+import type { Delete, Update } from "../codecs/data-statements.ts";
 import type { Query } from "../codecs/query/types.ts";
 import type { Statement } from "../codecs/schema.ts";
 import type { QueryStatement } from "../codecs/session-data.ts";
@@ -15,8 +16,20 @@ export interface CursorRefusal {
   readonly message: string;
 }
 
+/** An open cursor, as `WHERE CURRENT OF` finds it. */
+export interface OpenCursor {
+  /** The position of its `DECLARE`. */
+  readonly cursor: number;
+  /** Whether it was declared `WITH HOLD` in an earlier transaction. */
+  readonly held: boolean;
+  /** Whether a `FETCH` or `MOVE` has positioned it. */
+  readonly positioned: boolean;
+}
+
 /** The cursors at one statement. */
 export interface CursorPosition {
+  /** The open cursors that the `WHERE CURRENT OF` of the statement name, by name. */
+  readonly currentOf?: ReadonlyMap<string, OpenCursor>;
   /** The position of the `DECLARE` of the open cursor the statement names. */
   readonly cursor?: number;
   /** Whether that cursor was declared `WITH HOLD` in an earlier transaction. */
@@ -42,6 +55,29 @@ export const cursorQuery = ({ query }: { readonly query: Query }): QueryStatemen
   _tag: "QueryStatement",
   query,
 });
+
+/** The writes of `statement`, itself or in its `WITH`, that have a `WHERE CURRENT OF`. */
+export const currentOfWrites = (
+  statement: Statement,
+): readonly ((Delete | Update) & { readonly cursor: string })[] => {
+  const holder =
+    statement._tag === "QueryStatement"
+      ? statement.query
+      : statement._tag === "Delete" ||
+          statement._tag === "Insert" ||
+          statement._tag === "Merge" ||
+          statement._tag === "Update"
+        ? statement
+        : undefined;
+  if (holder === undefined) {
+    return [];
+  }
+  return [...(holder.with ?? []).map((cte) => cte.query), statement].flatMap((write) =>
+    (write._tag === "Delete" || write._tag === "Update") && write.cursor !== undefined
+      ? [write as (Delete | Update) & { readonly cursor: string }]
+      : [],
+  );
+};
 
 /**
  * Whether PostgreSQL refuses the direction on a `NO SCROLL` cursor wherever it stands. `FORWARD 0`,
@@ -117,15 +153,13 @@ export const cursorsOf = (
             },
           },
         }
-      : {
-          found,
-          state: {
-            cursor: found.at,
-            held: found.hold && found.committed,
-            positioned: found.positioned,
-          },
-        };
+      : { found, state: opened(found) };
   };
+  const opened = (found: Open): OpenCursor => ({
+    cursor: found.at,
+    held: found.hold && found.committed,
+    positioned: found.positioned,
+  });
   return statements.map((statement, position): CursorPosition | undefined => {
     const own = statementLocation(statements, position).document ?? 0;
     if (own !== document) {
@@ -222,7 +256,13 @@ export const cursorsOf = (
           : undefined;
       }
       default: {
-        return undefined;
+        const named = currentOfWrites(statement).flatMap(
+          ({ cursor: name }): [string, OpenCursor][] => {
+            const found = cursors.get(name);
+            return found === undefined ? [] : [[name, opened(found)]];
+          },
+        );
+        return named.length > 0 ? { currentOf: new Map(named) } : undefined;
       }
     }
   });

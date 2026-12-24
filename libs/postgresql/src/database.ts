@@ -413,8 +413,10 @@ import {
   orderConversions,
   withConversionOwner,
 } from "./model/conversions.ts";
+import { currentOfRefusal, cursorScan } from "./model/current-of.ts";
+import type { CursorScan } from "./model/current-of.ts";
 import { applyRoleSwitches, createsForCurrentRole, elementRole } from "./model/current-role.ts";
-import { cursorQuery, cursorsOf, declarationRefusal } from "./model/cursors.ts";
+import { currentOfWrites, cursorQuery, cursorsOf, declarationRefusal } from "./model/cursors.ts";
 import { flowLowering } from "./model/data-flow.ts";
 import type { ReplayState } from "./model/data-flow.ts";
 import {
@@ -582,6 +584,7 @@ import {
   qualifyBuiltinCalls,
   resolveCalls,
   resolveLanguageFunction,
+  returnsSet,
 } from "./model/function-calls.ts";
 import type { CallPosition, CallScope } from "./model/function-calls.ts";
 import {
@@ -759,6 +762,7 @@ import {
 } from "./model/partition-index-clones.ts";
 import { indexWritings, writingKey } from "./model/partition-index-writing.ts";
 import { keyConstraintsOf } from "./model/partition-indexes.ts";
+import { treeRelations, writtenKeys } from "./model/partition-tree.ts";
 import {
   addTriggerClones,
   isTriggerClone,
@@ -2827,6 +2831,8 @@ interface ReplayCopy {
   readonly collations: ReadonlyMap<string, DatabaseCollation>;
   readonly comments: ReadonlyMap<string, string>;
   readonly conversions: ReadonlyMap<string, DatabaseConversion>;
+  /** The tables of each `DECLARE` query, as resolved there (ADR 0075 Decision 7.4). */
+  readonly cursorScans: ReadonlyMap<string, CursorScan>;
   readonly dataFacts: readonly DataFact[];
   readonly defaultPrivileges: ReadonlyMap<string, DatabaseDefaultPrivileges>;
   readonly diagnostics: readonly DiffDiagnostic[];
@@ -14012,6 +14018,7 @@ const replayWalk = (
     /** What the data statements read and write, told at the end of the replay. */
     const dataFacts: DataFact[] = [...(from?.dataFacts ?? [])];
     const preparedFacts = new Map<string, PreparedFacts>(from?.preparedFacts);
+    const cursorScans = new Map<string, CursorScan>(from?.cursorScans);
     // The arguments of the `EXECUTE` that runs the statement being read.
     let executeArguments: readonly Expression[] | undefined;
     /** The external uses of the tables a data statement, or one of its data-modifying CTEs, names. */
@@ -14076,6 +14083,13 @@ const replayWalk = (
           rewritten,
         );
       }
+      const unwritable =
+        refusals.length === 0 && rewritten === undefined
+          ? currentOfProblem(statement, position)
+          : undefined;
+      if (unwritable !== undefined) {
+        report(unwritable.identity, unwritable.code, unwritable.message);
+      }
       if (refusals.length === 0 && rewritten === undefined) {
         // The updates and deletes it runs, on a table a publication publishes them from (Decision 11.4).
         const at = statementIdentity(statement);
@@ -14116,6 +14130,41 @@ const replayWalk = (
         );
       }
     };
+    /** Why a `WHERE CURRENT OF` of `statement` cannot run here (ADR 0075 Decision 7.4). */
+    const currentOfProblem = (statement: Statement, position: number) => {
+      for (const write of currentOfWrites(statement)) {
+        // Under an unconditional `INSTEAD NOTHING` nothing runs, so no cursor is looked up.
+        const rewrite =
+          write === statement ? ruleRewrite(structure, qualified(write, temporaries)) : undefined;
+        if (rewrite?._tag === "Rewritten" && rewrite.queries.length === 0) {
+          continue;
+        }
+        const identity =
+          temporaryOf(temporaries, write.schema, write.name) === undefined
+            ? relationIdentity(write.schema, write.name)
+            : { name: write.name, schema: temporarySchema };
+        const open = cursors[position]?.currentOf?.get(write.cursor);
+        const problem = currentOfRefusal(
+          write.cursor,
+          open,
+          open && cursorScans.get(preparedKey(open.cursor)),
+          writtenKeys(
+            treeRelations(relations, temporaries),
+            tableKey(identity),
+            write.only === true,
+          ),
+        );
+        if (problem !== undefined) {
+          const verb = write._tag === "Update" ? "UPDATE" : "DELETE FROM";
+          return {
+            code: problem.code,
+            identity,
+            message: `${verb} ${identity.schema}.${identity.name}: ${problem.message}`,
+          };
+        }
+      }
+      return undefined;
+    };
     /**
      * `DECLARE` (ADR 0075 Decision 7.1): its query is checked as a top-level one, then the
      * refusals of its options and of its name.
@@ -14126,6 +14175,23 @@ const replayWalk = (
       if (diagnostics.length > reported) {
         return;
       }
+      const declared = [...functions.values(), ...externalFunctions];
+      cursorScans.set(
+        preparedKey(position),
+        cursorScan(qualified(statement.query, temporaries), {
+          aggregates: [...functions.values()].filter(isAggregate),
+          declaresFunction: (name) => declared.some((fn) => fn.name === name),
+          relations: treeRelations(relations, temporaries),
+          returnsSet: (schema, name) =>
+            declared.some(
+              (fn) =>
+                fn.name === name &&
+                fn.identity.schema === (schema ?? defaultNamespace) &&
+                returnsSet(fn),
+            ),
+          views,
+        }),
+      );
       const identity = statementIdentity(statement);
       const options = declarationRefusal(statement);
       if (options !== undefined) {
@@ -14841,7 +14907,7 @@ const replayWalk = (
      */
     const containers = (): Omit<
       ReplayCopy,
-      "dataFacts" | "diagnostics" | "preparedFacts" | "removedExtensions"
+      "cursorScans" | "dataFacts" | "diagnostics" | "preparedFacts" | "removedExtensions"
     > => ({
       accessMethods,
       addedLabels,
@@ -15981,6 +16047,7 @@ const replayWalk = (
     }
     const copy = (): ReplayCopy => ({
       ...containers(),
+      cursorScans,
       dataFacts,
       diagnostics,
       preparedFacts,

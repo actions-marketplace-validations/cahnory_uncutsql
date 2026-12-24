@@ -255,6 +255,169 @@ test("a cursor's query is told as a data statement of kind query", () => {
   assert.deepEqual(told, [`query ${c}`]);
 });
 
+const declared = (query: string, setup = "") =>
+  `${setup} BEGIN; DECLARE c CURSOR FOR ${query}; FETCH c;`;
+const update = (target: string) => `UPDATE ${target} SET b = 'n' WHERE CURRENT OF c;`;
+
+/** The refusals of the script `before`, then the write of `target`, then `COMMIT`. */
+const currentOf = (before: string, target = "t") =>
+  diagnostics(`${table} ${before} ${update(target)} COMMIT;`);
+
+const refusal = (message: string, target = "t") => [
+  `IncompatibleChange: UPDATE public.${target}: cursor "c" ${message}`,
+];
+const notUpdatable = (target = "t") =>
+  refusal(`is not a simply updatable scan of table "${target}"`, target);
+
+test("WHERE CURRENT OF needs a cursor positioned in this transaction", () => {
+  assert.deepEqual(currentOf(declared("SELECT * FROM t")), []);
+  assert.deepEqual(currentOf("BEGIN;"), [
+    'UndeclaredCursor: UPDATE public.t: cursor "c" does not exist',
+  ]);
+  assert.deepEqual(diagnostics(`${table} DELETE FROM t WHERE CURRENT OF c;`), [
+    'UndeclaredCursor: DELETE FROM public.t: cursor "c" does not exist',
+  ]);
+  const unpositioned = refusal("is not positioned on a row");
+  assert.deepEqual(currentOf(`BEGIN; ${c};`), unpositioned);
+  assert.deepEqual(currentOf(`BEGIN; ${c}; FETCH ALL FROM c;`), unpositioned);
+  assert.deepEqual(
+    currentOf(`${held}; FETCH c; BEGIN;`),
+    refusal("is held from a previous transaction"),
+  );
+});
+
+test("a query PostgreSQL never updates through is refused", () => {
+  for (const query of [
+    "SELECT 1",
+    "VALUES (1)",
+    "SELECT a FROM t GROUP BY a",
+    "SELECT 1 FROM t HAVING true",
+    "SELECT DISTINCT * FROM t",
+    "SELECT count(*) FROM t",
+    "SELECT count(*) OVER () FROM t",
+    "SELECT generate_series(1, 2) FROM t",
+    "SELECT * FROM t UNION SELECT * FROM t",
+    "SELECT * FROM (SELECT DISTINCT * FROM t) s",
+    "WITH w AS MATERIALIZED (SELECT * FROM t) SELECT * FROM w",
+    "WITH w AS (SELECT * FROM t) SELECT * FROM w, w x",
+    "SELECT (SELECT a FROM t LIMIT 1)",
+  ]) {
+    assert.deepEqual(currentOf(declared(query)), notUpdatable(), query);
+  }
+});
+
+test("a query the plan decides on is accepted", () => {
+  for (const query of [
+    "TABLE t",
+    "SELECT * FROM t ORDER BY b LIMIT 1",
+    "SELECT * FROM t a, t b",
+    "SELECT * FROM t UNION ALL SELECT * FROM t",
+    "SELECT * FROM (SELECT * FROM t) s",
+    "WITH w AS (SELECT * FROM t) SELECT * FROM w",
+    "SELECT * FROM t WHERE EXISTS (SELECT 1)",
+  ]) {
+    assert.deepEqual(currentOf(declared(query)), [], query);
+  }
+});
+
+test("with a locking clause the target is locked exactly once", () => {
+  const u = "CREATE TABLE u (a integer);";
+  for (const query of [
+    "SELECT * FROM t FOR UPDATE",
+    "SELECT * FROM t a, t b FOR SHARE OF a",
+    "SELECT * FROM (SELECT * FROM t FOR UPDATE) s",
+    "WITH w AS (SELECT * FROM t FOR UPDATE) SELECT * FROM w",
+  ]) {
+    assert.deepEqual(currentOf(declared(query)), [], query);
+  }
+  const unlocked = refusal('does not have a FOR UPDATE/SHARE reference to table "t"');
+  assert.deepEqual(currentOf(declared("SELECT * FROM t, u FOR UPDATE OF u", u)), unlocked);
+  assert.deepEqual(currentOf(declared("SELECT * FROM u FOR UPDATE", u)), unlocked);
+  assert.deepEqual(
+    currentOf(declared("SELECT * FROM t a, t b FOR UPDATE")),
+    refusal('has multiple FOR UPDATE/SHARE references to table "t"'),
+  );
+});
+
+test("the table is found through views, partitions and children", () => {
+  const view = "CREATE VIEW v AS SELECT * FROM t;";
+  assert.deepEqual(currentOf(declared("SELECT * FROM v", view)), []);
+  assert.deepEqual(currentOf(declared("SELECT * FROM v", view), "v"), [
+    "IncompatibleChange: UPDATE public.v: WHERE CURRENT OF on a view is not implemented",
+  ]);
+  const partitions =
+    "CREATE TABLE p (a integer, b text) PARTITION BY RANGE (a); CREATE TABLE p1 PARTITION OF p FOR VALUES FROM (0) TO (2); CREATE TABLE p2 PARTITION OF p FOR VALUES FROM (2) TO (9);";
+  assert.deepEqual(currentOf(declared("SELECT * FROM p", partitions), "p"), []);
+  assert.deepEqual(currentOf(declared("SELECT * FROM p", partitions), "p2"), []);
+  assert.deepEqual(currentOf(declared("SELECT * FROM p1", partitions), "ONLY p"), []);
+  assert.deepEqual(currentOf(declared("SELECT * FROM p1", partitions), "p"), [
+    'IncompatibleChange: UPDATE public.p: cursor "c" is not a simply updatable scan of table "p2"',
+  ]);
+  const inherited = "CREATE TABLE h (b text); CREATE TABLE h1 () INHERITS (h);";
+  assert.deepEqual(currentOf(declared("SELECT * FROM h", inherited), "h"), []);
+  assert.deepEqual(currentOf(declared("SELECT * FROM ONLY h", inherited), "ONLY h"), []);
+  assert.deepEqual(currentOf(declared("SELECT * FROM ONLY h", inherited), "h"), [
+    'IncompatibleChange: UPDATE public.h: cursor "c" is not a simply updatable scan of table "h1"',
+  ]);
+});
+
+test("the cursor is looked up when the statement runs", () => {
+  refuses(`PREPARE p AS ${update("t")}`);
+  refuses(
+    `BEGIN; PREPARE p AS ${update("t")} DECLARE c CURSOR FOR SELECT * FROM t; FETCH c; EXECUTE p; COMMIT;`,
+  );
+  refuses(
+    `PREPARE p AS ${update("t")} EXECUTE p;`,
+    'UndeclaredCursor: UPDATE public.t: cursor "c" does not exist',
+  );
+  refuses(
+    "WITH d AS (DELETE FROM t WHERE CURRENT OF c) SELECT 1;",
+    'UndeclaredCursor: DELETE FROM public.t: cursor "c" does not exist',
+  );
+  refuses(
+    "CREATE FUNCTION f() RETURNS void LANGUAGE sql BEGIN ATOMIC DELETE FROM t WHERE CURRENT OF c; END;",
+  );
+  refuses(
+    "CREATE TABLE u (a integer); CREATE RULE r AS ON DELETE TO u DO ALSO DELETE FROM t WHERE CURRENT OF c;",
+  );
+  // Nothing runs under an unconditional INSTEAD NOTHING.
+  refuses(`CREATE RULE r AS ON UPDATE TO t DO INSTEAD NOTHING; ${update("t")}`);
+});
+
+test("WHERE CURRENT OF writes the rows of its cursor's reads, not known which", () => {
+  const found = (script: string) =>
+    flows(`${table} ${script} COMMIT;`).flatMap((flow) =>
+      flow._tag === "DataFlow" && flow.write !== "none" ? [flow] : [],
+    );
+  const columns = (names: readonly string[]) =>
+    names.map((column) => ({ column, table: { name: "t", schema: "public" } }));
+  const query = declared("SELECT a FROM t WHERE b = 'x'");
+  for (const [write, assigned] of [
+    ["UPDATE t SET b = 'n'", ["b"]],
+    ["DELETE FROM t", []],
+  ] as const) {
+    const [flow, ...others] = found(`${query} ${write} WHERE CURRENT OF c;`);
+    assert.equal(others.length, 0);
+    assert.equal(flow!.mayAbort, true);
+    assert.deepEqual(flow!.rows.shape, {
+      _tag: "Filtered",
+      condition: { _tag: "OpaqueCondition", reads: columns(["a", "b"]) },
+    });
+    assert.deepEqual(flow!.reads, columns(["a", "b"]));
+    assert.deepEqual(
+      flow!.assignments.map((item) => item.column),
+      assigned,
+    );
+  }
+  // A rule's action gets the condition too.
+  const rule =
+    "CREATE TABLE log (n integer); CREATE RULE r AS ON UPDATE TO t DO ALSO INSERT INTO log VALUES (OLD.a);";
+  assert.deepEqual(
+    found(`${rule} ${query} ${update("t")}`).map((flow) => flow.rows.shape._tag),
+    ["Opaque", "Filtered"],
+  );
+});
+
 test("the editor shows an undeclared cursor", () => {
   const { shown } = scriptDiagnostics(parse("FETCH c;"));
   assert.deepEqual(

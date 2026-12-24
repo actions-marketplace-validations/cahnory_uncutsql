@@ -151,6 +151,8 @@ import { rewriteReferences } from "./views.ts";
 export interface ReplayState {
   /** The collations and schemas, which a member of an extension may be. */
   readonly collations?: Map<string, DatabaseCollation>;
+  /** The reads of the query of the open cursor `name`, `undefined` when not known. */
+  readonly currentOf?: (name: string) => readonly ColumnRef[] | undefined;
   /** The extensions declared so far, managed and external. */
   readonly extensions?: {
     readonly external: readonly DatabaseExtension[];
@@ -1600,11 +1602,24 @@ const unsecuredFlow = (
   const mayWrite = callsVolatileDeclared(resolution.calls, state.structure);
   const every = facts.reads === "every table" ? [] : columnRefs(facts.reads.columns);
   const reads: Reads = (node) => columnRefs(resolution.readsOf(node));
+  // `WHERE CURRENT OF` keeps the current row of its cursor (ADR 0075 Decision 7.4).
+  const cursor =
+    statement._tag === "Delete" || statement._tag === "Update" ? statement.cursor : undefined;
+  const cursorReads = cursor === undefined ? undefined : state.currentOf?.(cursor);
+  const currentRow: RowShape | undefined =
+    cursor === undefined
+      ? undefined
+      : cursorReads === undefined
+        ? { _tag: "Opaque" }
+        : {
+            _tag: "Filtered",
+            condition: { _tag: "OpaqueCondition", reads: columnRefs(cursorReads) },
+          };
   const base = {
     _tag: "DataFlow" as const,
     assignments: [],
     mayAbort: true,
-    reads: unresolved ? ("every table" as const) : every,
+    reads: unresolved ? ("every table" as const) : columnRefs([...every, ...(cursorReads ?? [])]),
     sideWrites: mayWrite ? ("every table" as const) : [],
   };
   /** The writes that fire triggers and actions: an upsert also updates. */
@@ -2157,7 +2172,7 @@ const unsecuredFlow = (
               ? { _tag: "Opaque" }
               : item
                 ? { _tag: "MayMultiply" }
-                : viewed(filtered(statement.where, reads, modeled)),
+                : (currentRow ?? viewed(filtered(statement.where, reads, modeled))),
             sources: tables([target!, ...sources]),
           }),
           target: target!,
@@ -2231,7 +2246,7 @@ const unsecuredFlow = (
               ? { _tag: "Opaque" }
               : viewed(
                   from === undefined
-                    ? filtered(where, reads, modeled)
+                    ? (currentRow ?? filtered(where, reads, modeled))
                     : (keyed() ?? { _tag: "MayMultiply" }),
                 ),
             sources: tables([target!, ...sources]),
@@ -2394,6 +2409,11 @@ const opaqueFlow = (flow: Flow): Flow => ({
 const rewrittenFlows = (
   queries: readonly RewrittenQuery[],
   state: ReplayState,
+  /**
+   * Whether the statement has a `WHERE CURRENT OF`: PostgreSQL adds it to each action, whose rows
+   * and values are then not known.
+   */
+  currentOf = false,
 ): readonly Flow[] => {
   const written = new Set<string>();
   let everything = false;
@@ -2420,7 +2440,8 @@ const rewrittenFlows = (
     } else {
       facts.writes.tables.forEach((table) => written.add(tableKey(table)));
     }
-    return late || inexact === true ? flows.map(opaqueFlow) : flows;
+    const action = currentOf && !("cursor" in statement && statement.cursor !== undefined);
+    return late || action || inexact === true ? flows.map(opaqueFlow) : flows;
   });
 };
 
@@ -2448,7 +2469,7 @@ const writeFlows = (statement: DataStatement, state: ReplayState): readonly Flow
     }
     const rewrittenPart = replaced?.parts.get(at);
     if (rewrittenPart !== undefined) {
-      return rewrittenFlows(rewrittenPart, state);
+      return rewrittenFlows(rewrittenPart, state, "cursor" in cte.query);
     }
     const visible = partCtes(holder, cte, at);
     return [
@@ -2469,7 +2490,7 @@ const writeFlows = (statement: DataStatement, state: ReplayState): readonly Flow
   });
   const own: readonly Flow[] =
     rewrite?._tag === "Rewritten"
-      ? rewrittenFlows(rewrite.queries, state)
+      ? rewrittenFlows(rewrite.queries, state, "cursor" in statement)
       : [dataFlow(statement, state, ctes.length)].flat();
   // A part a rule replaced answers with the `RETURNING` of the rule's action, which the statement
   // reads as written: what the statement does with those rows is not known.
@@ -2484,6 +2505,8 @@ export const flowLowering = (statements: readonly Statement[]) => {
    * keeps the cursor (ADR 0075 Decision 7.3).
    */
   const cursorWrites = new Map<number, readonly DataFlow[]>();
+  /** What each cursor's query reads, by the position of its `DECLARE`; absent when not known. */
+  const cursorReads = new Map<number, readonly ColumnRef[]>();
   /** The writes of the cursor declared at `declared`, as the statement at `location` gives them. */
   const rerun = (declared: number, location: ReturnType<typeof statementLocation>) =>
     (cursorWrites.get(declared) ?? []).map((flow) => ({ ...flow, ...location }));
@@ -2654,7 +2677,11 @@ export const flowLowering = (statements: readonly Statement[]) => {
         const guarded: Pick<DataFlow, "costs" | "guard"> = guard
           ? { costs: [{ _tag: "Scan", reason: "guard", table: guard.table! }], guard }
           : {};
-        const flows = writeFlows(statement, state).map((flow) => ({
+        const currentOf = (name: string) => {
+          const declared = cursors[position]?.currentOf?.get(name)?.cursor;
+          return declared === undefined ? undefined : cursorReads.get(declared);
+        };
+        const flows = writeFlows(statement, { ...state, currentOf }).map((flow) => ({
           ...flow,
           ...guarded,
           ...location,
@@ -2666,6 +2693,12 @@ export const flowLowering = (statements: readonly Statement[]) => {
           ...flow,
           ...location,
         }));
+        if (flows.every((flow) => flow.reads !== "every table")) {
+          cursorReads.set(
+            position,
+            flows.flatMap((flow) => flow.reads as readonly ColumnRef[]),
+          );
+        }
         cursorWrites.set(
           position,
           flows.flatMap(({ costs: _, ...flow }) =>

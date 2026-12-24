@@ -1412,19 +1412,22 @@ export const resolveDataStatement = (
       const place = targetOf(statement, verb, true);
       const where = verb(place.identity);
       const declared = columnNames(place);
-      const throughTo = place.isView
-        ? throughView(
-            place,
-            where,
-            statement.alias,
-            [update ? "update" : "delete"],
-            update
-              ? [
-                  ...new Set(assignedColumns(statement.assignments).map((item) => item.column)),
-                ].filter((name) => declared?.includes(name) !== false)
-              : [],
-          )
-        : undefined;
+      // PostgreSQL refuses the view before it looks at what writing through it takes.
+      const currentOfView = place.isView === true && statement.cursor !== undefined;
+      const throughTo =
+        place.isView && !currentOfView
+          ? throughView(
+              place,
+              where,
+              statement.alias,
+              [update ? "update" : "delete"],
+              update
+                ? [
+                    ...new Set(assignedColumns(statement.assignments).map((item) => item.column)),
+                  ].filter((name) => declared?.includes(name) !== false)
+                : [],
+            )
+          : undefined;
       if (throughTo?.path._tag === "Table") {
         viewWrite = {
           ...throughTo.write!,
@@ -1451,11 +1454,14 @@ export const resolveDataStatement = (
           returningOf(statement.returning, own),
         );
       }
-      if (statement.cursor !== undefined) {
+      if (currentOfView) {
         refusals.push({
           identity: place.identity,
-          refusal: { code: NotModelledYet, reason: "cursors are not supported yet" },
-          verb: `${where} … WHERE CURRENT OF`,
+          refusal: {
+            code: "IncompatibleChange",
+            reason: "WHERE CURRENT OF on a view is not implemented",
+          },
+          verb: where,
         });
       }
       reading = true;

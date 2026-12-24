@@ -8,7 +8,7 @@ Each form of the PostgreSQL 18 grammar has example statements (probes) that the 
 
 Coverage: **94.3%**. Of 1856 forms, 1751 are covered, 1 partial and 104 missing; 3721 of 3989 probes parse.
 
-Modelled: **94.0%**. Of 3989 probes, 3695 are modelled, 17 refused by design, 2 not modelled yet, 7 blocked by setup and 0 defects; 268 do not parse.
+Modelled: **94.1%**. Of 3989 probes, 3697 are modelled, 17 refused by design, 0 not modelled yet, 7 blocked by setup and 0 defects; 268 do not parse.
 
 Rejection probes: the dialect refuses 1219 of 1219.
 
@@ -83,8 +83,8 @@ Model defects: none.
 | [Query: WITH](#query-with) | 100.0% | 17 | 17 | 0 | 0 | 21 / 21 | 100.0% | 21 / 21 | 0 | 0 | 0 | 0 |
 | [Query: VALUES, TABLE and SELECT INTO](#query-values-table-and-select-into) | 100.0% | 9 | 9 | 0 | 0 | 24 / 24 | 100.0% | 24 / 24 | 0 | 0 | 0 | 0 |
 | [INSERT](#insert) | 100.0% | 27 | 27 | 0 | 0 | 47 / 47 | 100.0% | 47 / 47 | 0 | 0 | 0 | 0 |
-| [UPDATE](#update) | 100.0% | 15 | 15 | 0 | 0 | 29 / 29 | 93.3% | 28 / 29 | 0 | 1 | 0 | 0 |
-| [DELETE](#delete) | 100.0% | 11 | 11 | 0 | 0 | 19 / 19 | 90.9% | 18 / 19 | 0 | 1 | 0 | 0 |
+| [UPDATE](#update) | 100.0% | 15 | 15 | 0 | 0 | 29 / 29 | 100.0% | 29 / 29 | 0 | 0 | 0 | 0 |
+| [DELETE](#delete) | 100.0% | 11 | 11 | 0 | 0 | 19 / 19 | 100.0% | 19 / 19 | 0 | 0 | 0 | 0 |
 | [MERGE](#merge) | 100.0% | 22 | 22 | 0 | 0 | 43 / 43 | 100.0% | 43 / 43 | 0 | 0 | 0 | 0 |
 | [TRUNCATE](#truncate) | 100.0% | 5 | 5 | 0 | 0 | 12 / 12 | 100.0% | 12 / 12 | 0 | 0 | 0 | 0 |
 | [COPY](#copy) | 0.0% | 33 | 0 | 0 | 33 | 0 / 73 | 0.0% | 0 / 73 | 0 | 0 | 0 | 0 |
@@ -114,7 +114,7 @@ Model defects: none.
 | [XML functions and predicates](#xml-functions-and-predicates) | 100.0% | 19 | 19 | 0 | 0 | 42 / 42 | 100.0% | 42 / 42 | 0 | 0 | 0 | 0 |
 | [SQL/JSON](#sqljson) | 100.0% | 37 | 37 | 0 | 0 | 139 / 139 | 100.0% | 139 / 139 | 0 | 0 | 0 | 0 |
 | [Data types](#data-types) | 100.0% | 122 | 122 | 0 | 0 | 160 / 160 | 100.0% | 160 / 160 | 0 | 0 | 0 | 0 |
-| **All** | 94.3% | 1856 | 1751 | 1 | 104 | 3721 / 3989 | 94.0% | 3712 / 3989 | 17 | 2 | 7 | 0 |
+| **All** | 94.3% | 1856 | 1751 | 1 | 104 | 3721 / 3989 | 94.1% | 3714 / 3989 | 17 | 0 | 7 | 0 |
 
 ## CREATE TABLE
 
@@ -1652,17 +1652,11 @@ Model defects: none.
 | [UPDATE table_name [ AS ] alias](https://www.postgresql.org/docs/18/sql-update.html) | covered | 2 / 2 | modelled | 2 / 2 |
 | [UPDATE … FROM from_item [, ...]](https://www.postgresql.org/docs/18/sql-update.html) | covered | 3 / 3 | modelled | 3 / 3 |
 | [UPDATE … WHERE condition](https://www.postgresql.org/docs/18/sql-update.html) | covered | 1 / 1 | modelled | 1 / 1 |
-| [UPDATE … WHERE CURRENT OF cursor_name](https://www.postgresql.org/docs/18/sql-update.html) | covered | 1 / 1 | not modelled | 0 / 1 |
+| [UPDATE … WHERE CURRENT OF cursor_name](https://www.postgresql.org/docs/18/sql-update.html) | covered | 1 / 1 | modelled | 1 / 1 |
 | [UPDATE … RETURNING](https://www.postgresql.org/docs/18/sql-update.html) | covered | 3 / 3 | modelled | 3 / 3 |
 | [UPDATE … RETURNING old / new references](https://www.postgresql.org/docs/18/sql-update.html) | covered | 2 / 2 | modelled | 2 / 2 |
 | [UPDATE … RETURNING WITH ( { OLD \| NEW } AS output_alias [, ...] )](https://www.postgresql.org/docs/18/sql-update.html) | covered | 3 / 3 | modelled | 3 / 3 |
 | [WITH … UPDATE](https://www.postgresql.org/docs/18/sql-update.html) | covered | 2 / 2 | modelled | 2 / 2 |
-
-<details><summary>Probes not modelled yet</summary>
-
-- UPDATE … WHERE CURRENT OF cursor_name: `UPDATE st_t SET b = 'z' WHERE CURRENT OF st_cur;` — NotModelledYet: UPDATE public.st_t … WHERE CURRENT OF: cursors are not supported yet
-
-</details>
 
 ## DELETE
 
@@ -1674,17 +1668,11 @@ Model defects: none.
 | [DELETE FROM table_name [ AS ] alias](https://www.postgresql.org/docs/18/sql-delete.html) | covered | 2 / 2 | modelled | 2 / 2 |
 | [DELETE … USING from_item [, ...]](https://www.postgresql.org/docs/18/sql-delete.html) | covered | 3 / 3 | modelled | 3 / 3 |
 | [DELETE … WHERE condition](https://www.postgresql.org/docs/18/sql-delete.html) | covered | 1 / 1 | modelled | 1 / 1 |
-| [DELETE … WHERE CURRENT OF cursor_name](https://www.postgresql.org/docs/18/sql-delete.html) | covered | 1 / 1 | not modelled | 0 / 1 |
+| [DELETE … WHERE CURRENT OF cursor_name](https://www.postgresql.org/docs/18/sql-delete.html) | covered | 1 / 1 | modelled | 1 / 1 |
 | [DELETE … RETURNING](https://www.postgresql.org/docs/18/sql-delete.html) | covered | 3 / 3 | modelled | 3 / 3 |
 | [DELETE … RETURNING old / new references](https://www.postgresql.org/docs/18/sql-delete.html) | covered | 1 / 1 | modelled | 1 / 1 |
 | [DELETE … RETURNING WITH ( { OLD \| NEW } AS output_alias [, ...] )](https://www.postgresql.org/docs/18/sql-delete.html) | covered | 2 / 2 | modelled | 2 / 2 |
 | [WITH … DELETE](https://www.postgresql.org/docs/18/sql-delete.html) | covered | 2 / 2 | modelled | 2 / 2 |
-
-<details><summary>Probes not modelled yet</summary>
-
-- DELETE … WHERE CURRENT OF cursor_name: `DELETE FROM st_t WHERE CURRENT OF st_cur;` — NotModelledYet: DELETE FROM public.st_t … WHERE CURRENT OF: cursors are not supported yet
-
-</details>
 
 ## MERGE
 

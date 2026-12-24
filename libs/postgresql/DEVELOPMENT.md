@@ -6538,3 +6538,17 @@ Refusals, with PostgreSQL's messages: `DuplicateCursor`, `UndeclaredCursor` (alw
 Known limit (E12): `ALTER`, `DROP` and `TRUNCATE` of a table an open cursor reads are accepted; PostgreSQL refuses them (55006) and the migration rolls back.
 
 Breaking changes: cursor statements no longer give `NotModelledYet`; the refusals above are new.
+
+### WHERE CURRENT OF (PGS-04-5)
+
+`model/current-of.ts` reads the tables of a `DECLARE` query where it is declared (`cursorScan`) and refuses a write as PostgreSQL does (`currentOfRefusal`), for each table the statement scans: the target, or its leaf partitions and children, without the partitioned tables. `cursorsOf` gives the open cursors the statement and its data-modifying CTEs name. The flow keeps the shape of the statement with a `WHERE`; without `FROM` or `USING` its rows are `filtered` by an `OpaqueCondition` over the reads of the cursor query. A rule's actions on such a statement get opaque rows and values. Tests: `tests/cursors.test.ts`, `tests/native/cursors.ts`.
+
+Refused, in this order for each table: a missing cursor (`UndeclaredCursor`); then `IncompatibleChange`: held from an earlier transaction; with a locking clause anywhere in the query, the table not locked or locked more than once; without one, a query that cannot scan it; not positioned. A view as the target is `IncompatibleChange` wherever the statement is written, `PREPARE`, `BEGIN ATOMIC` and rule actions included.
+
+- Cannot scan: the query does not read the table; a level with `DISTINCT`, `GROUP BY`, `HAVING`, an aggregate, a window or a set-returning call; `UNION`, `INTERSECT` or `EXCEPT` without being `UNION ALL`; a `MATERIALIZED` CTE, or one referenced twice without `NOT MATERIALIZED`; a subquery in an expression.
+- Accepted, though the plan may refuse it: a join, `ORDER BY`, `UNION ALL`, `LIMIT`.
+- No cursor is looked up when nothing is scanned (a partitioned table without partitions, `ONLY` of one) or under an unconditional `DO INSTEAD NOTHING` rule.
+
+Known limits: a partition PostgreSQL prunes from the cursor's plan (`WHERE` on the key) is taken as scanned; a position past the last row is a run-time refusal. Both roll the migration back.
+
+Breaking changes: `WHERE CURRENT OF` no longer gives `NotModelledYet`; the refusals above are new.
