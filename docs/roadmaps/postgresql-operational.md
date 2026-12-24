@@ -2,17 +2,17 @@
 
 ## Goal and scope
 
-After the [PostgreSQL tables roadmap](postgresql-tables.md), the [PostgreSQL types and expressions roadmap](postgresql-types-expressions.md), the [PostgreSQL schema objects roadmap](postgresql-schema-objects.md), the [PostgreSQL catalog objects roadmap](postgresql-catalog-objects.md) and the [PostgreSQL roles and privileges roadmap](postgresql-roles-privileges.md), the PostgreSQL dialect parses about 90.9% of PostgreSQL 18's grammar and models about 90.5% ([syntax coverage report](../syntax-coverage/postgresql.md); 29.5% and 23.9% today). What remains is what a migration does around its schema: transactions and savepoints, session settings, prepared statements, cursors, `COPY`, `DO` and `CALL`, maintenance, `EXPLAIN` and `LOCK`. The earlier roadmaps also left the driver paths of the forms PostgreSQL refuses in a transaction block to this one.
+After the [PostgreSQL tables roadmap](postgresql-tables.md), the [PostgreSQL types and expressions roadmap](postgresql-types-expressions.md), the [PostgreSQL schema objects roadmap](postgresql-schema-objects.md), the [PostgreSQL catalog objects roadmap](postgresql-catalog-objects.md) and the [PostgreSQL roles and privileges roadmap](postgresql-roles-privileges.md), the PostgreSQL dialect parses about 90.9% of PostgreSQL 18's grammar and models about 90.5% ([syntax coverage report](../syntax-coverage/postgresql.md), read at PGS-01). What remains is what a migration does around its schema: transactions and savepoints, session settings, prepared statements, cursors, `COPY`, `DO` and `CALL`, maintenance, `EXPLAIN` and `LOCK`. The earlier roadmaps also left the driver paths of the forms PostgreSQL refuses in a transaction block to this one.
 
-This is the last PostgreSQL roadmap. It brings these report sections to 100% parsed and 100% modelled, as [ADR 0075](../adr/0075-postgresql-operational-statements.md) decides and [ADR 0055 Decision 3.4](../adr/0055-model-coverage.md#decision-3--where-it-is-reported) measures (178 forms and 475 probes; 3 probes parse today):
+This is the last PostgreSQL roadmap. It brings these report sections to 100% parsed and 100% modelled, as [ADR 0075](../adr/0075-postgresql-operational-statements.md) decides and [ADR 0055 Decision 3.4](../adr/0055-model-coverage.md#decision-3--where-it-is-reported) measures (178 forms and 475 probes; 28 probes parse today):
 
 | Section                                                      | Forms | Probes | Covered | Partial | Probes parsed | Probes modelled |
 | ------------------------------------------------------------ | ----- | ------ | ------- | ------- | ------------- | --------------- |
 | `COPY`                                                       | 33    | 73     | 0       | 0       | 0             | 0               |
 | `Transactions`                                               | 24    | 71     | 0       | 2       | 2             | 2               |
-| `Session: SET, RESET, SHOW`                                  | 23    | 61     | 0       | 0       | 0             | 0               |
+| `Session: SET, RESET, SHOW`                                  | 23    | 61     | 6       | 0       | 15            | 15              |
 | `Session: DISCARD, LOAD, notifications`                      | 5     | 13     | 0       | 0       | 0             | 0               |
-| `Prepared statements`                                        | 4     | 16     | 0       | 0       | 0             | 0               |
+| `Prepared statements`                                        | 4     | 16     | 2       | 0       | 10            | 10              |
 | `Cursors`                                                    | 22    | 58     | 0       | 0       | 0             | 0               |
 | `DO and CALL`                                                | 4     | 9      | 0       | 0       | 0             | 0               |
 | `Maintenance: VACUUM and ANALYZE`                            | 26    | 74     | 0       | 0       | 0             | 0               |
@@ -20,7 +20,7 @@ This is the last PostgreSQL roadmap. It brings these report sections to 100% par
 | `EXPLAIN`                                                    | 16    | 49     | 0       | 0       | 0             | 0               |
 | `LOCK and REFRESH MATERIALIZED VIEW` (the five `LOCK` forms) | 5     | 18     | 0       | 1       | 1             | 1               |
 
-The forms come from `apps/syntax-coverage/catalogs/postgresql/statements.ts`. No other section of the report is left without an owner: the three `REFRESH` forms are the schema objects roadmap's. Two groups of these forms are parsed and modelled before this roadmap starts: the two `PREPARE … AS` forms (10 probes; ADR 0057 settled question 2) and the six role-switch forms of `Session: SET, RESET, SHOW` (15 probes; ADR 0074 settled question 2).
+The forms come from `apps/syntax-coverage/catalogs/postgresql/statements.ts`. No other section of the report is left without an owner: the three `REFRESH` forms are the schema objects roadmap's. Two groups of these forms were parsed and modelled before this roadmap: the two `PREPARE … AS` forms (10 probes; ADR 0057 settled question 2) and the six role-switch forms of `Session: SET, RESET, SHOW` (15 probes; ADR 0074 settled question 2).
 
 The roadmap also takes every item the earlier roadmaps left to "the operational roadmap":
 
@@ -32,16 +32,16 @@ The roadmap also takes every item the earlier roadmaps left to "the operational 
 
 It is the last step of [ADR 0053 Decision 7](../adr/0053-full-grammar-and-statement-outcomes.md#decision-7--order-of-the-work).
 
-Expected at PGS-10, with ADR 0075 settled questions 1 and 2: the report reads **100% parsed and about 99.8% modelled** (1856 forms), that is about 9.1 points parsed and 9.3 points modelled over the figures the roles and privileges roadmap expects. Every section of the report reads 100% parsed, and 100% modelled (refused by design included) with no defect and no probe not modelled yet, except two setups that can never replay (ADR 0075 Decision 16):
+Expected at PGS-10, with ADR 0075 settled questions 1 and 2: the report reads **100% parsed and about 99.8% modelled** (1856 forms), that is about 9.1 points parsed and 9.3 points modelled over today's figures. Every section of the report reads 100% parsed, and 100% modelled (refused by design included) with no defect and no probe not modelled yet, except two setups that can never replay (ADR 0075 Decision 16):
 
 - `IMPORT FOREIGN SCHEMA` (3 forms, 6 probes): the setup builds its server and user mapping in `DO` blocks from run-time values (ADR 0073 settled question 4);
 - `ALTER TABLE … DETACH PARTITION … FINALIZE` (1 form, 1 probe): the setup writes `pg_inherits` (ADR 0056 settled question 2).
 
 Without settled question 1 (a), the `EXECUTE`, `DEALLOCATE`, `CREATE TABLE … AS EXECUTE` and `EXPLAIN EXECUTE` probes whose setup prepares a statement become defects and the report reads about 99.6% modelled.
 
-Decided 2026-12-12 (Claude, under the user's delegation for the PostgreSQL roadmaps; open to the user's review):
+Decided 2026-12-12 (Claude, under the user's delegation for the PostgreSQL roadmaps; accepted 2026-12-24):
 
-- **Everything is modelled or refused by design, sound before exact.** `NotModelledYet` has no use left in the PostgreSQL dialect at the end of this roadmap (ADR 0075 Decisions 1 and 16).
+- **Everything is modelled or refused by design, sound before exact.** No form of this roadmap is refused with `NotModelledYet` for being that form; the limits listed in ADR 0075 Decision 16 stay (ADR 0075 Decisions 1 and 16).
 - **Transactions follow ADR 0053 Decision 4,** as SQLite does: rollback restores the structure and the session state, savepoints nest, `UnmatchedTransaction` for a rollback without a start. `READ ONLY` is modelled. Two-phase commit hides the transaction's changes until `COMMIT PREPARED`; a gid the document did not prepare is refused by design (ADR 0075 Decision 3).
 - **Transaction-block rules mirror PostgreSQL** (25001 and 25P01) in every document; after `COMMIT` only steps are accepted (ADR 0075 Decision 4).
 - **Settings that change what later statements do are modelled:** `search_path`, `standard_conforming_strings` (`off` refused by design), `session_replication_role` (tied to the trigger states of ADR 0056), `row_security`, `default_tablespace`, `default_table_access_method`, the default transaction modes. Settings that change how values print or read make the values that depend on them inexact. Others have no effect. Parameters and values are checked against PostgreSQL 18.7's `pg_settings` (ADR 0075 Decision 5).
@@ -52,7 +52,7 @@ Decided 2026-12-12 (Claude, under the user's delegation for the PostgreSQL roadm
 - **`EXPLAIN ANALYZE` has its statement's effect;** `EXPLAIN` alone has none (ADR 0075 Decision 10).
 - **`DO` and `CALL` stay refused by design** after their names are checked (ADR 0075 Decision 12).
 - **The driver keeps one transaction, then steps.** Inside the transaction it allows `SET LOCAL`, savepoints, `SET CONSTRAINTS`, prepared statements, cursors without `WITH HOLD`, `NOTIFY`, `LOCK`, `EXPLAIN`, `ANALYZE`, `CLUSTER` and non-concurrent `REINDEX`, and `DROP SUBSCRIPTION` after `slot_name = NONE`. After `COMMIT` it runs `VACUUM`, `ANALYZE`, `CLUSTER`, `REINDEX` and `DETACH PARTITION … CONCURRENTLY` as steps, with progress, cleanup and resumption as for concurrent indexes. It refuses for good: session-level `SET` and `RESET`, transaction modes, two-phase commit, `COPY`, `LISTEN`, `UNLISTEN`, `LOAD`, `DISCARD`, `CHECKPOINT`, `DECLARE … WITH HOLD`, `FINALIZE`, slot-creating and refreshing subscription forms, databases, tablespaces and `ALTER SYSTEM` (ADR 0075 Decisions 13 and 14).
-- **The driver connects with its script settings as startup options** and deallocates prepared statements before each migration, so `DEFAULT` and `RESET` reach the values replay starts from (ADR 0075 Decision 13.3).
+- **The driver connects with its script settings as startup options** and deallocates prepared statements before each migration, so `DEFAULT` and `RESET` reach the values replay starts from. `session_replication_role` is checked, not sent: the driver refuses to run unless it is `origin` right after connecting (ADR 0075 Decision 13.3).
 
 ## Architectural invariants
 
@@ -73,7 +73,7 @@ Decided 2026-12-12 (Claude, under the user's delegation for the PostgreSQL roadm
 
 | ID     | Owner                | Depends on             | Deliverable                                                                      | Relative effort | Status     |
 | ------ | -------------------- | ---------------------- | -------------------------------------------------------------------------------- | --------------- | ---------- |
-| PGS-01 | Docs                 | —                      | ADR 0075 accepted, speed budget, earlier roadmaps hand-over                      | Low             | ⏳ Pending |
+| PGS-01 | Docs                 | —                      | ADR 0075 accepted, speed budget, earlier roadmaps hand-over                      | Low             | ✅ Done    |
 | PGS-02 | PostgreSQL / harness | PGS-01                 | Transactions, savepoints, two-phase commit, transaction-block rules              | Medium–high     | ⏳ Pending |
 | PGS-03 | PostgreSQL           | PGS-02                 | Session settings: `SET`, `RESET`, `SHOW`, `set_config`                           | Medium–high     | ⏳ Pending |
 | PGS-04 | PostgreSQL / harness | PGS-03                 | Prepared statements and cursors, `WHERE CURRENT OF`, `CREATE TABLE … AS EXECUTE` | Medium–high     | ⏳ Pending |
@@ -97,22 +97,25 @@ flowchart TD
     S9 --> S10[PGS-10 Rejection probes, 100%, release]
     classDef done fill:#d3f9d8,stroke:#2b8a3e,color:#1b4332
     classDef active fill:#fff3bf,stroke:#e67700,color:#5c3c00
+    class S1 done
 ```
 
 Green nodes are done, yellow nodes are in progress. The task that starts a milestone marks it in progress, and the task that ticks its last checklist item marks it done.
 
 ### PGS-01 — ADR 0075 accepted, speed budget, earlier roadmaps hand-over
 
-- [ ] Check ADR 0075 against the code: `transactionRules`, `setsSearchPath` and the `CREATE TABLE … AS EXECUTE` refusal in `database.ts`, `codecs/session-data.ts`, `doRefusal`, the cursor refusal of `model/data-resolution.ts`, `model/temporary-tables.ts`, `model/data-flow-costs.ts`, SQLite's `transactionReplay`, the driver's `script.ts`, `progress.ts`, `connection.ts` and `execution.ts`, the harness's `openTransaction` and native check. Correct the "Code this relies on" section where it is wrong.
-- [ ] Check what the five earlier PostgreSQL roadmaps left: every section other than this roadmap's reads 100% parsed and 100% modelled except the two exceptions of Goal and scope; the forms of Goal and scope handed to this roadmap parse and are blocked or `NotModelledYet` as stated; list every remaining `NotModelledYet` use in `libs/postgresql/src` and its owner here. Correct Goal and scope where it differs; a leftover that belongs to an earlier roadmap returns rescope.
-- [ ] Check natively on PostgreSQL 18.7, next to the facts ADR 0075 marks †: `SCROLL` and `INSENSITIVE` with `FOR UPDATE`; `RESET ALL` and the role; `DISCARD ALL` and the session advisory lock; `default_tablespace` and `default_table_access_method` on tables, indexes, partitioned tables and materialized views; the `VACUUM` and `ANALYZE` option combinations PostgreSQL refuses; `COPY` into a view with an `INSTEAD OF INSERT` trigger; `LOCK` on a foreign table; node-postgres startup options. Record the results in ADR 0075; if one contradicts a decision, return rescope.
-- [ ] Record ADR 0075's settled questions 1 and 2 (answer (a)) in its decisions.
-- [ ] Complete the list of refusals ADR 0075 mirrors from PostgreSQL, each with its code and PostgreSQL's SQLSTATE. A refusal no code of Decision 15 fits returns rescope.
-- [ ] Confirm ADR number 0075 is free on `origin/main` and every `roadmap/*` branch; renumber here if not.
-- [ ] If a finding contradicts a decision, return rescope.
-- [ ] Mark ADR 0075 **Accepted** with the date, linking this roadmap.
-- [ ] Record `pnpm bench:dialects` for PostgreSQL and set the speed budget in `libs/postgresql/DEVELOPMENT.md`, as the roles and privileges roadmap did (synthetic `parse`, `languageService.analyze` and `toDatabaseSchema` medians, sum of the fixtures' `parse` medians; both commits measured in one session at PGS-10, at most 25% higher).
-- [ ] Record the `pnpm coverage:syntax` run time (three runs) in `apps/syntax-coverage/DEVELOPMENT.md`; this roadmap replays about 450 more probes.
+- [x] Check ADR 0075 against the code: `transactionRules`, `setsSearchPath` and the `CREATE TABLE … AS EXECUTE` refusal in `database.ts`, `codecs/session-data.ts`, `doRefusal`, the cursor refusal of `model/data-resolution.ts`, `model/temporary-tables.ts`, `model/data-flow-costs.ts`, SQLite's `transactionReplay`, the driver's `script.ts`, `progress.ts`, `connection.ts` and `execution.ts`, the harness's `openTransaction` and native check. Correct the "Code this relies on" section where it is wrong.
+- [x] Check what the five earlier PostgreSQL roadmaps left: every section other than this roadmap's reads 100% parsed and 100% modelled except the two exceptions of Goal and scope; the forms of Goal and scope handed to this roadmap parse and are blocked or `NotModelledYet` as stated; list every remaining `NotModelledYet` use in `libs/postgresql/src` and its owner here. Correct Goal and scope where it differs; a leftover that belongs to an earlier roadmap returns rescope.
+- [x] Check natively on PostgreSQL 18.7, next to the facts ADR 0075 marks †: `SCROLL` and `INSENSITIVE` with `FOR UPDATE`; `RESET ALL` and the role; `DISCARD ALL` and the session advisory lock; `default_tablespace` and `default_table_access_method` on tables, indexes, partitioned tables and materialized views; the `VACUUM` and `ANALYZE` option combinations PostgreSQL refuses; `COPY` into a view with an `INSTEAD OF INSERT` trigger; `LOCK` on a foreign table; node-postgres startup options. Record the results in ADR 0075; if one contradicts a decision, return rescope.
+- [x] Record ADR 0075's settled questions 1 and 2 (answer (a)) in its decisions.
+- [x] Complete the list of refusals ADR 0075 mirrors from PostgreSQL, each with its code and PostgreSQL's SQLSTATE. A refusal no code of Decision 15 fits returns rescope.
+- [x] Confirm ADR number 0075 is free on `origin/main` and every `roadmap/*` branch; renumber here if not.
+- [x] If a finding contradicts a decision, return rescope.
+- [x] Mark ADR 0075 **Accepted** with the date, linking this roadmap.
+- [x] Record `pnpm bench:dialects` for PostgreSQL and set the speed budget in `libs/postgresql/DEVELOPMENT.md`, as the roles and privileges roadmap did (synthetic `parse`, `languageService.analyze` and `toDatabaseSchema` medians, sum of the fixtures' `parse` medians; both commits measured in one session at PGS-10, at most 25% higher).
+- [x] Record the `pnpm coverage:syntax` run time (three runs) in `apps/syntax-coverage/DEVELOPMENT.md`; this roadmap replays about 450 more probes.
+
+**Status (2026-12-24): done, ADR 0075 Accepted.** Decision A: `NotModelledYet` stays for the limits of ADR 0075 Decision 16; no form of Decision 1 uses it. Decision B: `session_replication_role` is checked after connecting, not sent as a startup option (ADR 0075 Decision 13.3).
 
 **Acceptance:** ADR 0075 is Accepted, cites existing paths, records the native checks and the answers to its settled questions; the hand-over list is confirmed; the baseline and budgets are recorded.
 **Depends on:** —
@@ -137,7 +140,7 @@ Green nodes are done, yellow nodes are in progress. The task that starts a miles
 - [ ] Every form of `Session: SET, RESET, SHOW` not parsed yet: `SET [SESSION | LOCAL] name TO | = value | DEFAULT`, `TIME ZONE` in every spelling, `SCHEMA`, `NAMES`, `SEED`, `RESET name | ALL | TIME ZONE`, every `SHOW` (ADR 0075 Decision 5.1).
 - [ ] The parameter catalog generated from PostgreSQL 18.7's `pg_settings` (types, enum values, bounds, units, context), checked by a native test; `UndeclaredParameter`, `IncompatibleChange` (22023, 55P02); placeholders accepted (Decision 5.2).
 - [ ] Lifetimes: `SET` to the end of the document, `SET LOCAL` to the end of the transaction, undone by rollbacks; `DEFAULT`, `RESET` and `RESET ALL` give the start values (Decision 5.3).
-- [ ] Modelled settings of Decision 5.4: `search_path` in name resolution and creation (`UndeclaredSchema` when no schema exists), `standard_conforming_strings = off` refused by design, `session_replication_role` in trigger, rule and foreign-key firing for fit checks and side writes (ADR 0056 Decision 8.4 amended), `row_security`, `default_tablespace` and `default_table_access_method` as table and index properties, the default transaction modes, `default_text_search_config` names.
+- [ ] Modelled settings of Decision 5.4: `search_path` in name resolution and creation (`UndeclaredNamespace` when no schema exists), `standard_conforming_strings = off` refused by design, `session_replication_role` in trigger, rule and foreign-key firing for fit checks and side writes (ADR 0056 Decision 8.4 amended), `row_security`, `default_tablespace` and `default_table_access_method` as table and index properties, the default transaction modes, `default_text_search_config` names.
 - [ ] Settings that change how values print or read (Decision 5.5): the native list of literal and cast forms the dialect proves, made domain-less where the setting differs from its start value.
 - [ ] `set_config` with constant arguments as `SET [LOCAL]`; computed arguments refused by design (Decision 5.7). `setsSearchPath`'s `NotModelledYet` goes.
 
@@ -194,7 +197,7 @@ Green nodes are done, yellow nodes are in progress. The task that starts a miles
 
 - [ ] As ADR 0075 settled question 2 settles, the driver classifies each statement of a script (proposed: from the dialect's AST) and applies the outcomes of Decision 13.2 to the body: the allowed forms join, the refused forms fail before any statement runs, naming the statement and what to write instead.
 - [ ] `DROP SUBSCRIPTION` in the body (replaces ADR 0073 Decision 12.5's refusal); the slot-creating and refreshing subscription forms, databases, tablespaces and `ALTER SYSTEM` stay refused, with ADR 0075's reasons in their messages.
-- [ ] Session start: startup options for the script settings, `DEALLOCATE ALL` before each migration transaction (Decision 13.3); a native test shows `RESET search_path` and `SET LOCAL … TO DEFAULT` give the driver's values whatever the role and database defaults.
+- [ ] Session start: startup options for the script settings, `DEALLOCATE ALL` before each migration transaction (Decision 13.3). `session_replication_role` is not sent: the driver checks it is `origin` right after connecting, before any statement. Native tests: a role that is not a superuser connects and applies a migration; a role whose default is `session_replication_role = replica` is refused before any statement runs. A native test shows `RESET search_path` and `SET LOCAL … TO DEFAULT` give the driver's values whatever the role and database defaults.
 - [ ] Native tests per refusal, and one migration per allowed family (savepoints with `ROLLBACK TO`, `SET LOCAL search_path`, `PREPARE` and `EXECUTE`, a cursor with `WHERE CURRENT OF`, `LOCK`, `EXPLAIN ANALYZE` of a write, `NOTIFY`, `ANALYZE`, `CLUSTER`, `DROP SUBSCRIPTION`), each applied and compared with replay.
 
 **Acceptance:** the driver refuses every form Decision 13.2 marks refused and runs every form it marks body; `libs/postgresql-driver/README.md` lists both with their reasons.
@@ -216,10 +219,10 @@ Green nodes are done, yellow nodes are in progress. The task that starts a miles
 ### PGS-10 — Rejection probes, 100%, end state, documentation and release
 
 - [ ] PostgreSQL rejection probes for these sections where a rule is easy to get too loose: `SAVEPOINT` and `ROLLBACK TO` without a name, `PREPARE TRANSACTION` with an identifier instead of a string, `NOTIFY` with a non-string payload, a time zone `INTERVAL` with a field other than `HOUR` or `HOUR TO MINUTE`, mixed legacy and parenthesized options (`VACUUM FULL (VERBOSE)`, `EXPLAIN ANALYZE (VERBOSE)`), `COPY … TO STDIN` and `FROM STDOUT`, `COPY (query) FROM`, `FETCH` with two directions, `DECLARE` with `SCROLL NO SCROLL`, `EXPLAIN VACUUM`, `CALL` without parentheses, `LOCK … IN` an unknown mode, forms the grammar diagrams suggest that PostgreSQL refuses. Checked with `--native`, in `statements.ts`.
-- [ ] The end state of ADR 0075 Decision 16, verified on the regenerated report and listed in ADR 0075 with the final figures: every section reads 100% parsed and 100% modelled, no defect, no probe not modelled yet; the only probes blocked by setup are the 7 of `IMPORT FOREIGN SCHEMA` and `DETACH PARTITION … FINALIZE`; no rejection probe is accepted; `NotModelledYet` has no use left in `libs/postgresql/src`.
+- [ ] The end state of ADR 0075 Decision 16, verified on the regenerated report and listed in ADR 0075 with the final figures: every section reads 100% parsed and 100% modelled, no defect, no probe not modelled yet; the only probes blocked by setup are the 7 of `IMPORT FOREIGN SCHEMA` and `DETACH PARTITION … FINALIZE`; no rejection probe is accepted; every `NotModelledYet` use left in `libs/postgresql/src` is a limit listed in ADR 0075 Decision 16.
 - [ ] `pnpm bench:dialects` is within the PGS-01 budget; `pnpm coverage:syntax` within its 3 s budget.
 - [ ] Migrations accept every form the dialect parses that ADR 0075 Decision 13.2 allows, in the body or as a step; every other form is refused before running, naming it.
-- [ ] `libs/postgresql/README.md` covers transactions, settings, prepared statements, cursors, `COPY`, maintenance, `EXPLAIN`, `LOCK`, `DO` and `CALL`, and the known limits of ADR 0075 (`"$user"`, settings that make values inexact, cursor positions, two-phase commit across files); `libs/postgresql-driver/README.md` covers what a migration may run, steps and session start; `libs/postgresql/DEVELOPMENT.md` and `libs/core/DEVELOPMENT.md` match; the root README states that PostgreSQL 18 is fully supported (100% parsed, 99.8% modelled, the two exceptions named), and its support table is current.
+- [ ] `libs/postgresql/README.md` covers transactions, settings, prepared statements, cursors, `COPY`, maintenance, `EXPLAIN`, `LOCK`, `DO` and `CALL`, and the known limits of ADR 0075 (those of its Decision 16 included, `"$user"`, settings that make values inexact, cursor positions, two-phase commit across files); `libs/postgresql-driver/README.md` covers what a migration may run, steps and session start; `libs/postgresql/DEVELOPMENT.md` and `libs/core/DEVELOPMENT.md` match; the root README states that PostgreSQL 18 is fully supported (100% parsed, 99.8% modelled, the two exceptions named), and its support table is current.
 - [ ] Changesets for each changed package; `.changeset/postgresql-operational-with-postgresql.md` is `major`, with a `Breaking:` line per concern (AST, renamed and new codes, `EXECUTE` and `COPY` classes, settings in replay, driver allowlist and refusals, startup options and `DEALLOCATE ALL`, the step allowlist and progress table contents).
 
 **Acceptance:** `pnpm verify` passes; the PostgreSQL report reads 100% parsed and about 99.8% modelled, every section at 100% except the two exceptions; ADR 0075 lists the final figures.

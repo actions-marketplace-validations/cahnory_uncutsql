@@ -4250,6 +4250,35 @@ Uptime 1 min load before each run, in the order 7fbc8a8d, d7a4da34, alternating:
 
 Verdict: within budget. All three ratios are at most 1.25 (the largest is 1.02).
 
+## Parser speed budget (PostgreSQL operational roadmap, ADR 0075)
+
+Baseline of the [PostgreSQL operational roadmap](../../docs/roadmaps/postgresql-operational.md), from
+`pnpm bench:dialects` (default parameters), at PGS-01 (2026-12-24):
+
+- command: `pnpm bench:dialects --runs 30 --warmup 5 --tables 200 --synthetic-runs 3 --synthetic-warmup 0 --postgresql-tables 25`
+- commit: c9140a81 (PGS-01 baseline; documentation only after it)
+- node: v24.22.3
+- os: darwin 25.6.0 arm64
+- cpu: Apple M1 Pro (10 logical cores)
+- load: 1 min 1.9 before the run, 2.7 after (`uptime`); the 15 min load was 22 to 24 from earlier work
+
+| Measure (ms, median)                                      | Baseline |
+| --------------------------------------------------------- | -------- |
+| PostgreSQL synthetic (25 tables), parse                   | 54.758   |
+| PostgreSQL synthetic (25 tables), languageService.analyze | 83.954   |
+| PostgreSQL synthetic (25 tables), toDatabaseSchema        | 18.920   |
+| Sum of `parse` over the 36 fixtures                       | 54.515   |
+
+The fixtures are the 36 files of `tests/fixtures/schema/valid`. Only a comparison of two commits in one
+session is meaningful.
+
+Budget: at PGS-10, run `pnpm bench:dialects` with default parameters on the PGS-01 commit and on the
+final commit, on the same machine, in the same session, on an idle machine. The PostgreSQL synthetic
+(25 tables) `parse`, `languageService.analyze` and `toDatabaseSchema` medians may each be at most 25%
+higher on the final commit (ratio at most 1.25). The sum of the fixtures' `parse` medians is for
+reference only, not pass/fail. Above budget, PGS-10 does not close until the parser is brought back
+within it.
+
 ## Built-in catalog (ADR 0057 Decision 2.3, PGE-05-1)
 
 `model/builtin-catalog-data.ts` is generated from PostgreSQL 18.7's `pg_catalog`; `model/builtin-catalog.ts` decodes it on first use (`builtinFunctions()`, `builtinOperators()`, `builtinCasts()`, `builtinTypes()`, `builtinFunctionNames()`, `builtinAggregateNames()`), so loading the dialect and `toDatabaseSchema` pay nothing for the 266 KB of rows. It holds, with `pg_type.typname` type names:
