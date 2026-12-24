@@ -87,6 +87,8 @@ import { alterTypeRule, createTypeRule } from "./codecs/create-type.ts";
 import type { AlterType, CreateType } from "./codecs/create-type.ts";
 import { createViewRule } from "./codecs/create-view.ts";
 import type { CreateView } from "./codecs/create-view.ts";
+import { closeCursorRule, declareCursorRule, fetchRule } from "./codecs/cursor.ts";
+import type { CloseStatement, DeclareCursor, Fetch } from "./codecs/cursor.ts";
 import { deleteRule, returningRule, truncateRule, updateRule } from "./codecs/data-statements.ts";
 import type { Delete, Truncate, Update } from "./codecs/data-statements.ts";
 import { alterDatabaseRule, createDatabaseRule, dropDatabaseRule } from "./codecs/database.ts";
@@ -216,6 +218,8 @@ import { dropOwnedRule, reassignOwnedRule } from "./codecs/owned.ts";
 import type { DropOwned, ReassignOwned } from "./codecs/owned.ts";
 import { alterPolicyRule, createPolicyRule, dropPolicyRule } from "./codecs/policy.ts";
 import type { AlterPolicy, CreatePolicy, DropPolicy } from "./codecs/policy.ts";
+import { deallocateRule, executeRule } from "./codecs/prepared.ts";
+import type { DeallocateStatement, Execute } from "./codecs/prepared.ts";
 import {
   alterPublicationRule,
   createPublicationRule,
@@ -371,6 +375,7 @@ export interface PostgresqlGrammar {
   /** `BEGIN`. */
   readonly begin: Codec<Begin>;
   /** One column constraint, with its optional `CONSTRAINT name`. */
+  readonly closeCursor: Codec<CloseStatement>;
   readonly columnConstraint: Codec<ColumnConstraint>;
   /** The column constraint forms, by `_tag`. A frozen record. */
   readonly columnConstraints: PostgresqlColumnConstraintMembers;
@@ -445,6 +450,8 @@ export interface PostgresqlGrammar {
   /** `CREATE VIEW [schema.]name [(column [, …])] AS query`. */
   readonly createView: Codec<CreateView>;
   /** `DECLARE EXTERNAL PUBLICATION name`. */
+  readonly deallocate: Codec<DeallocateStatement>;
+  readonly declareCursor: Codec<DeclareCursor>;
   readonly declareExternalDatabase: Codec<DeclareExternalDatabase>;
   /** `DECLARE EXTERNAL EXTENSION name [WITH] SCHEMA schema [VERSION version]`. */
   readonly declareExternalExtension: Codec<DeclareExternalExtension>;
@@ -526,7 +533,9 @@ export interface PostgresqlGrammar {
   /** `DROP [MATERIALIZED] VIEW [schema.]name`. */
   readonly dropView: Codec<DropView>;
   /** The full expression of ADR 0003 Decision 4, subqueries included. */
+  readonly execute: Codec<Execute>;
   readonly expression: Codec<Expression>;
+  readonly fetch: Codec<Fetch>;
   readonly grantPrivileges: Codec<GrantPrivileges>;
   readonly grantRole: Codec<GrantRole>;
   readonly importForeignSchema: Codec<ImportForeignSchema>;
@@ -763,6 +772,11 @@ export const assemblePostgresqlGrammar = (rules: PostgresqlGrammarRules): Postgr
   const truncate = truncateRule(names);
   const refreshMaterializedView = refreshMaterializedViewRule(names);
   const lockTable = lockTableRule(names);
+  const execute = executeRule({ expression, names });
+  const deallocate = deallocateRule(names);
+  const declareCursor = declareCursorRule({ names, query });
+  const fetch = fetchRule(names);
+  const closeCursor = closeCursorRule(names);
   const sequencePositionCopy = sequencePositionCopyRule({ expression, names });
   const queryStatement = placed(queryStatementRule(query));
   const prepare = prepareRule({
@@ -1000,6 +1014,7 @@ export const assemblePostgresqlGrammar = (rules: PostgresqlGrammarRules): Postgr
       alterUserMapping,
       alterView,
       begin,
+      closeCursor,
       commentOn,
       commit,
       createAccessMethod,
@@ -1036,6 +1051,8 @@ export const assemblePostgresqlGrammar = (rules: PostgresqlGrammarRules): Postgr
       createType,
       createUserMapping,
       createView,
+      deallocate,
+      declareCursor,
       declareExternalDatabase,
       declareExternalExtension,
       declareExternalForeignDataWrapper,
@@ -1079,6 +1096,8 @@ export const assemblePostgresqlGrammar = (rules: PostgresqlGrammarRules): Postgr
       dropType,
       dropUserMapping,
       dropView,
+      execute,
+      fetch,
       grantPrivileges,
       grantRole,
       importForeignSchema,
@@ -1139,6 +1158,7 @@ export const assemblePostgresqlGrammar = (rules: PostgresqlGrammarRules): Postgr
     alterUserMapping,
     alterView,
     begin,
+    closeCursor,
     columnConstraint,
     columnConstraints,
     columnDefinition,
@@ -1178,6 +1198,8 @@ export const assemblePostgresqlGrammar = (rules: PostgresqlGrammarRules): Postgr
     createType,
     createUserMapping,
     createView,
+    deallocate,
+    declareCursor,
     declareExternalDatabase,
     declareExternalExtension,
     declareExternalForeignDataWrapper,
@@ -1222,7 +1244,9 @@ export const assemblePostgresqlGrammar = (rules: PostgresqlGrammarRules): Postgr
     dropType,
     dropUserMapping,
     dropView,
+    execute,
     expression,
+    fetch,
     grantPrivileges,
     grantRole,
     importForeignSchema,

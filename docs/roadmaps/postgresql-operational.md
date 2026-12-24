@@ -166,7 +166,7 @@ Green nodes are done, yellow nodes are in progress. The task that starts a miles
 - [ ] `UPDATE` and `DELETE … WHERE CURRENT OF`: one flow on the target, rows `filtered` by an `OpaqueCondition`; the 24000 refusals (Decision 7.4). The cursor `NotModelledYet` of `model/data-resolution.ts` goes.
 - [ ] The cursor and prepared-statement forms join the transaction-block rules (25P01 for `DECLARE` without `WITH HOLD`).
 
-**Status:** in progress 2026-12-24; planner decisions E1 to E12 recorded, see [Prepared statements and cursors in `libs/postgresql/DEVELOPMENT.md`](../../libs/postgresql/DEVELOPMENT.md#prepared-statements-and-cursors-adr-0075-decisions-6-and-7-pgs-04).
+**Status:** in progress 2026-12-24; planner decisions E1 to E12 recorded and every form of the two report sections parses (replay: `NotModelledYet`), see [Prepared statements and cursors in `libs/postgresql/DEVELOPMENT.md`](../../libs/postgresql/DEVELOPMENT.md#prepared-statements-and-cursors-adr-0075-decisions-6-and-7-pgs-04).
 
 **Acceptance:** the coverage report shows `Prepared statements` and `Cursors` covered and modelled, `CREATE TABLE AS` and the `WHERE CURRENT OF` forms of `UPDATE` and `DELETE` modelled. A native test compares the table `CREATE TABLE … AS EXECUTE` creates with replay's; differential tests compare the row `WHERE CURRENT OF` writes.
 **Depends on:** PGS-03

@@ -2235,6 +2235,23 @@ const strayParameter = (statement: Statement): number | undefined => {
   return taggedNodes(held, "ParameterReference")[0]?.["index"] as number | undefined;
 };
 
+/** Why replay does not model a statement of prepared statements or cursors yet. */
+const unmodelledSessionStatement = ({ _tag }: Statement): string | undefined => {
+  switch (_tag) {
+    case "Execute":
+    case "Deallocate":
+    case "DeallocateAll":
+      return "EXECUTE and DEALLOCATE are not supported yet";
+    case "DeclareCursor":
+    case "Fetch":
+    case "CloseCursor":
+    case "CloseAllCursors":
+      return "cursors are not supported yet";
+    default:
+      return undefined;
+  }
+};
+
 /** The object a statement's diagnostics are reported on. */
 const statementIdentity = (statement: Statement): TableIdentity => {
   switch (statement._tag) {
@@ -2392,7 +2409,11 @@ const statementIdentity = (statement: Statement): TableIdentity => {
     case "AlterExtensionUpdate":
     case "CreateExtension":
     case "DeclareExternalExtension":
-    // A prepared statement is no relation; the statement it holds names its own objects.
+    case "CloseCursor":
+    case "Deallocate":
+    case "DeclareCursor":
+    case "Execute":
+    // A prepared statement or a cursor is no relation; the statement it holds names its own objects.
     case "Prepare":
       return { name: statement.name };
     case "CreateSchema":
@@ -2456,6 +2477,10 @@ const statementIdentity = (statement: Statement): TableIdentity => {
     case "ReassignOwned":
     case "DropOwned":
       return { name: statement.roles[0]! };
+    case "Fetch":
+      return { name: statement.cursor };
+    case "CloseAllCursors":
+    case "DeallocateAll":
     case "SetRole":
     case "SetSessionAuthorization":
     case "ResetRole":
@@ -15049,6 +15074,13 @@ const replayWalk = (
         const after = onStatement?.(position, statement, replayState);
         transact(statement, position);
         after?.();
+        locate(before, position);
+        continue;
+      }
+      // Until PGS-04-3 and PGS-04-4: reported once, changing nothing.
+      const unmodelled = unmodelledSessionStatement(statement);
+      if (unmodelled !== undefined) {
+        report(statementIdentity(statement), NotModelledYet, unmodelled);
         locate(before, position);
         continue;
       }

@@ -89,6 +89,7 @@ const takesSnapshot = (statement: Statement): boolean => {
     case "Begin":
     case "Commit":
     case "CommitPrepared":
+    case "Fetch":
     case "LockTable":
     case "PrepareTransaction":
     case "Release":
@@ -183,9 +184,16 @@ export interface TransactionPosition {
  */
 const nonStructural: ReadonlySet<Statement["_tag"]> = new Set([
   "Begin",
+  "CloseAllCursors",
+  "CloseCursor",
   "Commit",
   "CommitPrepared",
+  "Deallocate",
+  "DeallocateAll",
+  "DeclareCursor",
   "Delete",
+  "Execute",
+  "Fetch",
   "Insert",
   "LockTable",
   "Merge",

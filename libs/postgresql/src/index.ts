@@ -311,6 +311,21 @@ export type {
   TransactionMode,
 } from "./codecs/transaction.ts";
 export type {
+  CloseAllCursors,
+  CloseCursor,
+  CloseStatement,
+  DeclareCursor,
+  Fetch,
+  FetchDirection,
+} from "./codecs/cursor.ts";
+export type {
+  Deallocate,
+  DeallocateAll,
+  DeallocateStatement,
+  Execute,
+  PreparedCall,
+} from "./codecs/prepared.ts";
+export type {
   Insert,
   LockTable,
   Preparable,

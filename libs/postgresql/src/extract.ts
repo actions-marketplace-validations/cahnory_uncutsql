@@ -1316,6 +1316,13 @@ const assignment = (
       case "LockTable":
       case "Merge":
       case "Prepare":
+      case "Execute":
+      case "Deallocate":
+      case "DeallocateAll":
+      case "DeclareCursor":
+      case "Fetch":
+      case "CloseCursor":
+      case "CloseAllCursors":
       case "QueryStatement":
       case "SequencePositionCopy":
       case "Update":

@@ -37,6 +37,7 @@ import type { CreateTrigger } from "./create-trigger.ts";
 import type { AlterType, CreateType } from "./create-type.ts";
 import { createViewModifiers } from "./create-view.ts";
 import type { CreateView } from "./create-view.ts";
+import type { CloseStatement, DeclareCursor, Fetch } from "./cursor.ts";
 import { doRefusal } from "./data-statements.ts";
 import type { Delete, Truncate, Update } from "./data-statements.ts";
 import type { AlterDatabaseStatement, CreateDatabase, DropDatabase } from "./database.ts";
@@ -90,6 +91,7 @@ import type {
 import type { AlterOperator, CreateOperator, DropOperator } from "./operator.ts";
 import type { DropOwned, ReassignOwned } from "./owned.ts";
 import type { AlterPolicy, CreatePolicy, DropPolicy } from "./policy.ts";
+import type { DeallocateStatement, Execute } from "./prepared.ts";
 import type { AlterPublication, CreatePublication, DropPublication } from "./publication.ts";
 import type { WithClause } from "./query/types.ts";
 import type { RefreshMaterializedView } from "./refresh-materialized-view.ts";
@@ -157,6 +159,11 @@ export type Statement =
   | SetSettingStatement
   | ResetSettingStatement
   | ShowSettingStatement
+  | Execute
+  | DeallocateStatement
+  | DeclareCursor
+  | Fetch
+  | CloseStatement
   | GrantRole
   | GrantPrivileges
   | RevokePrivileges
@@ -368,6 +375,8 @@ export interface PostgresqlStatementMembers {
   /** Under `CONVERSION`, the key of the statements read after `CREATE [DEFAULT] CONVERSION`. */
   readonly CONVERSION: StatementMember<CreateConversion>;
   readonly DATABASE: StatementMember<CreateDatabase>;
+  /** `DECLARE … CURSOR`: every `DECLARE` but `DECLARE EXTERNAL`; `CURSOR` is no external kind. */
+  readonly DECLARE_CURSOR: StatementMember<DeclareCursor>;
   /** Under `DECLARE_DATABASE`, the key of the statements read after `DECLARE EXTERNAL DATABASE`. */
   readonly DECLARE_DATABASE: StatementMember<DeclareExternalDatabase>;
   /** Under `DECLARE_EXTENSION`, the key of the statements read after `DECLARE EXTERNAL EXTENSION`. */
@@ -479,16 +488,21 @@ export interface PostgresqlStatementMembers {
   /** `ROLLBACK`, `ABORT`, `ROLLBACK TO` and `ROLLBACK PREPARED`. */
   readonly STATEMENT_ABORT: StatementMember<RollbackStatement>;
   readonly STATEMENT_BEGIN: StatementMember<Begin>;
+  readonly STATEMENT_CLOSE: StatementMember<CloseStatement>;
   /** `COMMIT`, `END` and `COMMIT PREPARED`. */
   readonly STATEMENT_COMMIT: StatementMember<CommitStatement>;
+  readonly STATEMENT_DEALLOCATE: StatementMember<DeallocateStatement>;
   readonly STATEMENT_DELETE: StatementMember<Delete>;
   readonly STATEMENT_END: StatementMember<CommitStatement>;
+  readonly STATEMENT_EXECUTE: StatementMember<Execute>;
+  readonly STATEMENT_FETCH: StatementMember<Fetch>;
   /** `GRANT`: role membership, or privileges `ON` a database, tablespace or parameter. */
   readonly STATEMENT_GRANT: StatementMember<GrantPrivileges | GrantRole>;
   readonly STATEMENT_IMPORT: StatementMember<ImportForeignSchema>;
   readonly STATEMENT_INSERT: StatementMember<Insert>;
   readonly STATEMENT_LOCK: StatementMember<LockTable>;
   readonly STATEMENT_MERGE: StatementMember<Merge>;
+  readonly STATEMENT_MOVE: StatementMember<Fetch>;
   /** `PREPARE` and `PREPARE TRANSACTION`. */
   readonly STATEMENT_PREPARE: StatementMember<Prepare | PrepareTransaction>;
   readonly STATEMENT_REASSIGN: StatementMember<ReassignOwned>;
@@ -775,6 +789,7 @@ export const postgresqlStatementMembers = (codecs: {
   readonly alterUserMapping: Codec<AlterUserMapping>;
   readonly alterView: Codec<AlterView>;
   readonly begin: Codec<Begin>;
+  readonly closeCursor: Codec<CloseStatement>;
   readonly commentOn: Codec<CommentOn>;
   readonly commit: Codec<CommitStatement>;
   readonly createAccessMethod: Codec<CreateAccessMethod>;
@@ -811,6 +826,8 @@ export const postgresqlStatementMembers = (codecs: {
   readonly createType: Codec<CreateType>;
   readonly createUserMapping: Codec<CreateUserMapping>;
   readonly createView: Codec<CreateView>;
+  readonly deallocate: Codec<DeallocateStatement>;
+  readonly declareCursor: Codec<DeclareCursor>;
   readonly declareExternalDatabase: Codec<DeclareExternalDatabase>;
   readonly declareExternalExtension: Codec<DeclareExternalExtension>;
   readonly declareExternalForeignDataWrapper: Codec<DeclareExternalForeignDataWrapper>;
@@ -854,6 +871,8 @@ export const postgresqlStatementMembers = (codecs: {
   readonly dropType: Codec<DropType>;
   readonly dropUserMapping: Codec<DropUserMapping>;
   readonly dropView: Codec<DropView>;
+  readonly execute: Codec<Execute>;
+  readonly fetch: Codec<Fetch>;
   readonly grantPrivileges: Codec<GrantPrivileges>;
   readonly grantRole: Codec<GrantRole>;
   readonly importForeignSchema: Codec<ImportForeignSchema>;
@@ -881,6 +900,11 @@ export const postgresqlStatementMembers = (codecs: {
   readonly withClause: Codec<WithClause>;
 }): PostgresqlStatementMembers => {
   const roles = roleMembers(codecs);
+  const fetch: StatementMember<Fetch> = {
+    codec: codecs.fetch,
+    modifiers: [],
+    tags: { Fetch: true },
+  };
   // Each is the member of both words that start its statements.
   const begin: StatementMember<Begin> = {
     codec: codecs.begin,
@@ -1177,6 +1201,7 @@ export const postgresqlStatementMembers = (codecs: {
       modifiers: [],
       tags: { CreateDatabase: true },
     },
+    DECLARE_CURSOR: { codec: codecs.declareCursor, modifiers: [], tags: { DeclareCursor: true } },
     DECLARE_DATABASE: {
       codec: codecs.declareExternalDatabase,
       modifiers: [],
@@ -1354,9 +1379,21 @@ export const postgresqlStatementMembers = (codecs: {
     SERVER: { codec: codecs.createServer, modifiers: [], tags: { CreateServer: true } },
     STATEMENT_ABORT: rollback,
     STATEMENT_BEGIN: begin,
+    STATEMENT_CLOSE: {
+      codec: codecs.closeCursor,
+      modifiers: [],
+      tags: { CloseAllCursors: true, CloseCursor: true },
+    },
     STATEMENT_COMMIT: commit,
+    STATEMENT_DEALLOCATE: {
+      codec: codecs.deallocate,
+      modifiers: [],
+      tags: { Deallocate: true, DeallocateAll: true },
+    },
     STATEMENT_DELETE: { codec: codecs.deleteStatement, modifiers: [], tags: { Delete: true } },
     STATEMENT_END: commit,
+    STATEMENT_EXECUTE: { codec: codecs.execute, modifiers: [], tags: { Execute: true } },
+    STATEMENT_FETCH: fetch,
     STATEMENT_GRANT: {
       codec: eitherRule(
         codecs.grantPrivileges,
@@ -1374,6 +1411,7 @@ export const postgresqlStatementMembers = (codecs: {
     STATEMENT_INSERT: { codec: codecs.insert, modifiers: [], tags: { Insert: true } },
     STATEMENT_LOCK: { codec: codecs.lockTable, modifiers: [], tags: { LockTable: true } },
     STATEMENT_MERGE: { codec: codecs.merge, modifiers: [], tags: { Merge: true } },
+    STATEMENT_MOVE: fetch,
     STATEMENT_PREPARE: {
       codec: eitherRule(
         codecs.prepareTransaction,
@@ -1541,7 +1579,8 @@ interface AnyStatementMember {
 export const statementRule = (members: PostgresqlStatementMembers): Codec<Statement> => {
   const record = members as unknown as Readonly<Record<string, AnyStatementMember>>;
   // `COMMENT_ON` dispatches on `COMMENT`, `ALTER_<WORD>` keys on `ALTER <word>`,
-  // `DECLARE_<WORD>` keys on `DECLARE EXTERNAL <word>`, `DROP_<WORD>` keys on `DROP <word>` and
+  // `DECLARE_<WORD>` keys on `DECLARE EXTERNAL <word>` except `DECLARE_CURSOR` (every other
+  // `DECLARE`), `DROP_<WORD>` keys on `DROP <word>` and
   // plain keys on `CREATE <word>`.
   const commentKey = "COMMENT_ON";
   const alterPrefix = "ALTER_";
@@ -1560,7 +1599,12 @@ export const statementRule = (members: PostgresqlStatementMembers): Codec<Statem
       .filter((key) => key.startsWith(prefix))
       .map((key) => key.slice(prefix.length));
   const alterKeys = wordsAfter(alterPrefix);
-  const declareKeys = wordsAfter(declarePrefix);
+  const cursorKey = "DECLARE_CURSOR";
+  const declareKeys = wordsAfter(declarePrefix).filter(
+    (key) => `${declarePrefix}${key}` !== cursorKey,
+  );
+  // What may follow the name of a cursor; none is an external kind.
+  const cursorWords = ["asensitive", "binary", "cursor", "insensitive", "no", "scroll"];
   const writers = new Map<string, AnyStatementMember["codec"]>();
   const modifiers = new Set<string>();
   for (const key of Object.keys(record)) {
@@ -1588,18 +1632,20 @@ export const statementRule = (members: PostgresqlStatementMembers): Codec<Statem
   const expected = list(keys);
   const expectedAlter = list(alterKeys);
   const expectedDeclare = list(declareKeys);
-  /** `DECLARE EXTERNAL <kind>`; another kind is rejected by name. */
+  /**
+   * `DECLARE EXTERNAL <kind>`, another kind being rejected by name; any other `DECLARE` is a
+   * cursor, one named `external` included.
+   */
   const declaration = (start: Cursor, afterDeclare: Cursor) =>
     Effect.gen(function* () {
       const at = (yield* trivia.decode(afterDeclare)).next;
       const external = word(at);
-      if (external?.word !== "external") {
-        return yield* Effect.fail(
-          parseError(at, "EXTERNAL (other DECLARE statements are not supported)", true),
-        );
+      const kindAt =
+        external?.word === "external" ? (yield* trivia.decode(external.next)).next : undefined;
+      const kind = kindAt === undefined ? undefined : word(kindAt);
+      if (kindAt === undefined || (kind !== undefined && cursorWords.includes(kind.word))) {
+        return (yield* record[cursorKey]!.codec.decode(start)) as Read<Statement>;
       }
-      const kindAt = (yield* trivia.decode(external.next)).next;
-      const kind = word(kindAt);
       if (kind === undefined) {
         return yield* Effect.fail(parseError(kindAt, expectedDeclare, true));
       }

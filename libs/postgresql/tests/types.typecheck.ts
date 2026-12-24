@@ -60,6 +60,7 @@ import type {
   AlterUserMapping,
   AlterView,
   Begin,
+  CloseStatement,
   ColumnConstraint,
   ColumnDefinition,
   ColumnOptions,
@@ -106,6 +107,8 @@ import type {
   CreateTrigger,
   CreateUserMapping,
   CreateView,
+  DeallocateStatement,
+  DeclareCursor,
   DeclareExternalDatabase,
   DeclareExternalExtension,
   DeclareExternalForeignDataWrapper,
@@ -151,8 +154,10 @@ import type {
   DropType,
   DropUserMapping,
   DropView,
+  Execute,
   Expression,
   ExpressionColumn,
+  Fetch,
   FromItem,
   FromList,
   GrantPrivileges,
@@ -256,6 +261,11 @@ assertType<
     | SetSettingStatement
     | ResetSettingStatement
     | ShowSettingStatement
+    | Execute
+    | DeallocateStatement
+    | DeclareCursor
+    | Fetch
+    | CloseStatement
     | CreateRole
     | DropRole
     | AlterMaterializedViewStatement

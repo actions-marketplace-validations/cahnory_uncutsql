@@ -6,9 +6,9 @@ Each form of the PostgreSQL 18 grammar has example statements (probes) that the 
 
 ## Summary
 
-Coverage: **93.1%**. Of 1856 forms, 1727 are covered, 1 partial and 128 missing; 3657 of 3989 probes parse.
+Coverage: **94.3%**. Of 1856 forms, 1751 are covered, 1 partial and 104 missing; 3721 of 3989 probes parse.
 
-Modelled: **92.7%**. Of 3989 probes, 3629 are modelled, 17 refused by design, 2 not modelled yet, 9 blocked by setup and 0 defects; 332 do not parse.
+Modelled: **92.7%**. Of 3989 probes, 3629 are modelled, 17 refused by design, 22 not modelled yet, 53 blocked by setup and 0 defects; 268 do not parse.
 
 Rejection probes: the dialect refuses 1219 of 1219.
 
@@ -91,8 +91,8 @@ Model defects: none.
 | [Transactions](#transactions) | 100.0% | 24 | 24 | 0 | 0 | 71 / 71 | 100.0% | 71 / 71 | 2 | 0 | 0 | 0 |
 | [Session: SET, RESET, SHOW](#session-set-reset-show) | 100.0% | 23 | 23 | 0 | 0 | 61 / 61 | 100.0% | 61 / 61 | 0 | 0 | 0 | 0 |
 | [Session: DISCARD, LOAD, notifications](#session-discard-load-notifications) | 0.0% | 5 | 0 | 0 | 5 | 0 / 13 | 0.0% | 0 / 13 | 0 | 0 | 0 | 0 |
-| [Prepared statements](#prepared-statements) | 50.0% | 4 | 2 | 0 | 2 | 10 / 16 | 50.0% | 10 / 16 | 0 | 0 | 0 | 0 |
-| [Cursors](#cursors) | 0.0% | 22 | 0 | 0 | 22 | 0 / 58 | 0.0% | 0 / 58 | 0 | 0 | 0 | 0 |
+| [Prepared statements](#prepared-statements) | 100.0% | 4 | 4 | 0 | 0 | 16 / 16 | 50.0% | 10 / 16 | 0 | 6 | 0 | 0 |
+| [Cursors](#cursors) | 100.0% | 22 | 22 | 0 | 0 | 58 / 58 | 0.0% | 0 / 58 | 0 | 14 | 44 | 0 |
 | [DO and CALL](#do-and-call) | 0.0% | 4 | 0 | 0 | 4 | 0 / 9 | 0.0% | 0 / 9 | 0 | 0 | 0 | 0 |
 | [Maintenance: VACUUM and ANALYZE](#maintenance-vacuum-and-analyze) | 0.0% | 26 | 0 | 0 | 26 | 0 / 74 | 0.0% | 0 / 74 | 0 | 0 | 0 | 0 |
 | [Maintenance: CLUSTER, REINDEX, CHECKPOINT](#maintenance-cluster-reindex-checkpoint) | 0.0% | 16 | 0 | 0 | 16 | 0 / 33 | 0.0% | 0 / 33 | 0 | 0 | 0 | 0 |
@@ -114,7 +114,7 @@ Model defects: none.
 | [XML functions and predicates](#xml-functions-and-predicates) | 100.0% | 19 | 19 | 0 | 0 | 42 / 42 | 100.0% | 42 / 42 | 0 | 0 | 0 | 0 |
 | [SQL/JSON](#sqljson) | 100.0% | 37 | 37 | 0 | 0 | 139 / 139 | 100.0% | 139 / 139 | 0 | 0 | 0 | 0 |
 | [Data types](#data-types) | 100.0% | 122 | 122 | 0 | 0 | 160 / 160 | 100.0% | 160 / 160 | 0 | 0 | 0 | 0 |
-| **All** | 93.1% | 1856 | 1727 | 1 | 128 | 3657 / 3989 | 92.7% | 3646 / 3989 | 17 | 2 | 9 | 0 |
+| **All** | 94.3% | 1856 | 1751 | 1 | 104 | 3721 / 3989 | 92.7% | 3646 / 3989 | 17 | 22 | 53 | 0 |
 
 ## CREATE TABLE
 
@@ -1667,7 +1667,7 @@ Model defects: none.
 
 <details><summary>Probes blocked by setup</summary>
 
-- UPDATE … WHERE CURRENT OF cursor_name: `UPDATE st_t SET b = 'z' WHERE CURRENT OF st_cur;` — Expected EXTERNAL (other DECLARE statements are not supported) at 1:172, found "st_cur CURSOR FO"
+- UPDATE … WHERE CURRENT OF cursor_name: `UPDATE st_t SET b = 'z' WHERE CURRENT OF st_cur;` — setup statement 6: cursors are not supported yet
 
 </details>
 
@@ -1689,7 +1689,7 @@ Model defects: none.
 
 <details><summary>Probes blocked by setup</summary>
 
-- DELETE … WHERE CURRENT OF cursor_name: `DELETE FROM st_t WHERE CURRENT OF st_cur;` — Expected EXTERNAL (other DECLARE statements are not supported) at 1:172, found "st_cur CURSOR FO"
+- DELETE … WHERE CURRENT OF cursor_name: `DELETE FROM st_t WHERE CURRENT OF st_cur;` — setup statement 6: cursors are not supported yet
 
 </details>
 
@@ -1944,17 +1944,17 @@ Model defects: none.
 | ---- | ------ | ------ | ----- | -------- |
 | [PREPARE name AS statement](https://www.postgresql.org/docs/18/sql-prepare.html) | covered | 8 / 8 | modelled | 8 / 8 |
 | [PREPARE name ( data_type [, ...] ) AS statement](https://www.postgresql.org/docs/18/sql-prepare.html) | covered | 2 / 2 | modelled | 2 / 2 |
-| [EXECUTE name [ ( parameter [, ...] ) ]](https://www.postgresql.org/docs/18/sql-execute.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [DEALLOCATE [ PREPARE ] { name \| ALL }](https://www.postgresql.org/docs/18/sql-deallocate.html) | missing | 0 / 4 | not modelled | 0 / 4 |
+| [EXECUTE name [ ( parameter [, ...] ) ]](https://www.postgresql.org/docs/18/sql-execute.html) | covered | 2 / 2 | not modelled | 0 / 2 |
+| [DEALLOCATE [ PREPARE ] { name \| ALL }](https://www.postgresql.org/docs/18/sql-deallocate.html) | covered | 4 / 4 | not modelled | 0 / 4 |
 
-<details><summary>Probes not parsed yet</summary>
+<details><summary>Probes not modelled yet</summary>
 
-- EXECUTE name [ ( parameter [, ...] ) ]: `EXECUTE st_q0;`
-- EXECUTE name [ ( parameter [, ...] ) ]: `EXECUTE st_q2 (1, 'x');`
-- DEALLOCATE [ PREPARE ] { name \| ALL }: `DEALLOCATE st_q0;`
-- DEALLOCATE [ PREPARE ] { name \| ALL }: `DEALLOCATE PREPARE st_q0;`
-- DEALLOCATE [ PREPARE ] { name \| ALL }: `DEALLOCATE ALL;`
-- DEALLOCATE [ PREPARE ] { name \| ALL }: `DEALLOCATE PREPARE ALL;`
+- EXECUTE name [ ( parameter [, ...] ) ]: `EXECUTE st_q0;` — NotModelledYet: EXECUTE and DEALLOCATE are not supported yet
+- EXECUTE name [ ( parameter [, ...] ) ]: `EXECUTE st_q2 (1, 'x');` — NotModelledYet: EXECUTE and DEALLOCATE are not supported yet
+- DEALLOCATE [ PREPARE ] { name \| ALL }: `DEALLOCATE st_q0;` — NotModelledYet: EXECUTE and DEALLOCATE are not supported yet
+- DEALLOCATE [ PREPARE ] { name \| ALL }: `DEALLOCATE PREPARE st_q0;` — NotModelledYet: EXECUTE and DEALLOCATE are not supported yet
+- DEALLOCATE [ PREPARE ] { name \| ALL }: `DEALLOCATE ALL;` — NotModelledYet: EXECUTE and DEALLOCATE are not supported yet
+- DEALLOCATE [ PREPARE ] { name \| ALL }: `DEALLOCATE PREPARE ALL;` — NotModelledYet: EXECUTE and DEALLOCATE are not supported yet
 
 </details>
 
@@ -1962,89 +1962,94 @@ Model defects: none.
 
 | Form | Status | Parsed | Model | Modelled |
 | ---- | ------ | ------ | ----- | -------- |
-| [DECLARE name CURSOR FOR query](https://www.postgresql.org/docs/18/sql-declare.html) | missing | 0 / 4 | not modelled | 0 / 4 |
-| [DECLARE name BINARY CURSOR](https://www.postgresql.org/docs/18/sql-declare.html) | missing | 0 / 1 | not modelled | 0 / 1 |
-| [DECLARE name { ASENSITIVE \| INSENSITIVE } CURSOR](https://www.postgresql.org/docs/18/sql-declare.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [DECLARE name [ NO ] SCROLL CURSOR](https://www.postgresql.org/docs/18/sql-declare.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [DECLARE name CURSOR { WITH \| WITHOUT } HOLD](https://www.postgresql.org/docs/18/sql-declare.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [DECLARE with every option](https://www.postgresql.org/docs/18/sql-declare.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [DECLARE … WITH HOLD outside a transaction block](https://www.postgresql.org/docs/18/sql-declare.html) | missing | 0 / 1 | not modelled | 0 / 1 |
-| [FETCH cursor_name](https://www.postgresql.org/docs/18/sql-fetch.html) | missing | 0 / 3 | not modelled | 0 / 3 |
-| [FETCH { NEXT \| PRIOR \| FIRST \| LAST } [ FROM \| IN ] cursor_name](https://www.postgresql.org/docs/18/sql-fetch.html) | missing | 0 / 5 | not modelled | 0 / 5 |
-| [FETCH { ABSOLUTE \| RELATIVE } count](https://www.postgresql.org/docs/18/sql-fetch.html) | missing | 0 / 5 | not modelled | 0 / 5 |
-| [FETCH count](https://www.postgresql.org/docs/18/sql-fetch.html) | missing | 0 / 3 | not modelled | 0 / 3 |
-| [FETCH ALL](https://www.postgresql.org/docs/18/sql-fetch.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [FETCH FORWARD [ count \| ALL ]](https://www.postgresql.org/docs/18/sql-fetch.html) | missing | 0 / 3 | not modelled | 0 / 3 |
-| [FETCH BACKWARD [ count \| ALL ]](https://www.postgresql.org/docs/18/sql-fetch.html) | missing | 0 / 3 | not modelled | 0 / 3 |
-| [MOVE cursor_name](https://www.postgresql.org/docs/18/sql-move.html) | missing | 0 / 3 | not modelled | 0 / 3 |
-| [MOVE { NEXT \| PRIOR \| FIRST \| LAST } [ FROM \| IN ] cursor_name](https://www.postgresql.org/docs/18/sql-move.html) | missing | 0 / 4 | not modelled | 0 / 4 |
-| [MOVE { ABSOLUTE \| RELATIVE } count](https://www.postgresql.org/docs/18/sql-move.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [MOVE count](https://www.postgresql.org/docs/18/sql-move.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [MOVE ALL](https://www.postgresql.org/docs/18/sql-move.html) | missing | 0 / 1 | not modelled | 0 / 1 |
-| [MOVE FORWARD [ count \| ALL ]](https://www.postgresql.org/docs/18/sql-move.html) | missing | 0 / 3 | not modelled | 0 / 3 |
-| [MOVE BACKWARD [ count \| ALL ]](https://www.postgresql.org/docs/18/sql-move.html) | missing | 0 / 3 | not modelled | 0 / 3 |
-| [CLOSE { name \| ALL }](https://www.postgresql.org/docs/18/sql-close.html) | missing | 0 / 2 | not modelled | 0 / 2 |
+| [DECLARE name CURSOR FOR query](https://www.postgresql.org/docs/18/sql-declare.html) | covered | 4 / 4 | not modelled | 0 / 4 |
+| [DECLARE name BINARY CURSOR](https://www.postgresql.org/docs/18/sql-declare.html) | covered | 1 / 1 | not modelled | 0 / 1 |
+| [DECLARE name { ASENSITIVE \| INSENSITIVE } CURSOR](https://www.postgresql.org/docs/18/sql-declare.html) | covered | 2 / 2 | not modelled | 0 / 2 |
+| [DECLARE name [ NO ] SCROLL CURSOR](https://www.postgresql.org/docs/18/sql-declare.html) | covered | 2 / 2 | not modelled | 0 / 2 |
+| [DECLARE name CURSOR { WITH \| WITHOUT } HOLD](https://www.postgresql.org/docs/18/sql-declare.html) | covered | 2 / 2 | not modelled | 0 / 2 |
+| [DECLARE with every option](https://www.postgresql.org/docs/18/sql-declare.html) | covered | 2 / 2 | not modelled | 0 / 2 |
+| [DECLARE … WITH HOLD outside a transaction block](https://www.postgresql.org/docs/18/sql-declare.html) | covered | 1 / 1 | not modelled | 0 / 1 |
+| [FETCH cursor_name](https://www.postgresql.org/docs/18/sql-fetch.html) | covered | 3 / 3 | not modelled | 0 / 3 |
+| [FETCH { NEXT \| PRIOR \| FIRST \| LAST } [ FROM \| IN ] cursor_name](https://www.postgresql.org/docs/18/sql-fetch.html) | covered | 5 / 5 | not modelled | 0 / 5 |
+| [FETCH { ABSOLUTE \| RELATIVE } count](https://www.postgresql.org/docs/18/sql-fetch.html) | covered | 5 / 5 | not modelled | 0 / 5 |
+| [FETCH count](https://www.postgresql.org/docs/18/sql-fetch.html) | covered | 3 / 3 | not modelled | 0 / 3 |
+| [FETCH ALL](https://www.postgresql.org/docs/18/sql-fetch.html) | covered | 2 / 2 | not modelled | 0 / 2 |
+| [FETCH FORWARD [ count \| ALL ]](https://www.postgresql.org/docs/18/sql-fetch.html) | covered | 3 / 3 | not modelled | 0 / 3 |
+| [FETCH BACKWARD [ count \| ALL ]](https://www.postgresql.org/docs/18/sql-fetch.html) | covered | 3 / 3 | not modelled | 0 / 3 |
+| [MOVE cursor_name](https://www.postgresql.org/docs/18/sql-move.html) | covered | 3 / 3 | not modelled | 0 / 3 |
+| [MOVE { NEXT \| PRIOR \| FIRST \| LAST } [ FROM \| IN ] cursor_name](https://www.postgresql.org/docs/18/sql-move.html) | covered | 4 / 4 | not modelled | 0 / 4 |
+| [MOVE { ABSOLUTE \| RELATIVE } count](https://www.postgresql.org/docs/18/sql-move.html) | covered | 2 / 2 | not modelled | 0 / 2 |
+| [MOVE count](https://www.postgresql.org/docs/18/sql-move.html) | covered | 2 / 2 | not modelled | 0 / 2 |
+| [MOVE ALL](https://www.postgresql.org/docs/18/sql-move.html) | covered | 1 / 1 | not modelled | 0 / 1 |
+| [MOVE FORWARD [ count \| ALL ]](https://www.postgresql.org/docs/18/sql-move.html) | covered | 3 / 3 | not modelled | 0 / 3 |
+| [MOVE BACKWARD [ count \| ALL ]](https://www.postgresql.org/docs/18/sql-move.html) | covered | 3 / 3 | not modelled | 0 / 3 |
+| [CLOSE { name \| ALL }](https://www.postgresql.org/docs/18/sql-close.html) | covered | 2 / 2 | not modelled | 0 / 2 |
 
-<details><summary>Probes not parsed yet</summary>
+<details><summary>Probes not modelled yet</summary>
 
-- DECLARE name CURSOR FOR query: `DECLARE st_c CURSOR FOR SELECT a FROM st_t;`
-- DECLARE name CURSOR FOR query: `DECLARE st_c CURSOR FOR VALUES (1), (2);`
-- DECLARE name CURSOR FOR query: `DECLARE st_c CURSOR FOR TABLE st_t;`
-- DECLARE name CURSOR FOR query: `DECLARE st_c CURSOR FOR SELECT a FROM st_t FOR UPDATE;`
-- DECLARE name BINARY CURSOR: `DECLARE st_c BINARY CURSOR FOR SELECT a FROM st_t;`
-- DECLARE name { ASENSITIVE \| INSENSITIVE } CURSOR: `DECLARE st_c ASENSITIVE CURSOR FOR SELECT a FROM st_t;`
-- DECLARE name { ASENSITIVE \| INSENSITIVE } CURSOR: `DECLARE st_c INSENSITIVE CURSOR FOR SELECT a FROM st_t;`
-- DECLARE name [ NO ] SCROLL CURSOR: `DECLARE st_c SCROLL CURSOR FOR SELECT a FROM st_t;`
-- DECLARE name [ NO ] SCROLL CURSOR: `DECLARE st_c NO SCROLL CURSOR FOR SELECT a FROM st_t;`
-- DECLARE name CURSOR { WITH \| WITHOUT } HOLD: `DECLARE st_c CURSOR WITH HOLD FOR SELECT a FROM st_t;`
-- DECLARE name CURSOR { WITH \| WITHOUT } HOLD: `DECLARE st_c CURSOR WITHOUT HOLD FOR SELECT a FROM st_t;`
-- DECLARE with every option: `DECLARE st_c BINARY INSENSITIVE SCROLL CURSOR WITH HOLD FOR SELECT a FROM st_t;`
-- DECLARE with every option: `DECLARE st_c BINARY ASENSITIVE NO SCROLL CURSOR WITHOUT HOLD FOR SELECT a FROM st_t;`
-- DECLARE … WITH HOLD outside a transaction block: `DECLARE st_h CURSOR WITH HOLD FOR SELECT a FROM st_t;`
-- FETCH cursor_name: `FETCH st_cur;`
-- FETCH cursor_name: `FETCH FROM st_cur;`
-- FETCH cursor_name: `FETCH IN st_cur;`
-- FETCH { NEXT \| PRIOR \| FIRST \| LAST } [ FROM \| IN ] cursor_name: `FETCH NEXT FROM st_cur;`
-- FETCH { NEXT \| PRIOR \| FIRST \| LAST } [ FROM \| IN ] cursor_name: `FETCH NEXT st_cur;`
-- FETCH { NEXT \| PRIOR \| FIRST \| LAST } [ FROM \| IN ] cursor_name: `FETCH PRIOR FROM st_cur;`
-- FETCH { NEXT \| PRIOR \| FIRST \| LAST } [ FROM \| IN ] cursor_name: `FETCH FIRST FROM st_cur;`
-- FETCH { NEXT \| PRIOR \| FIRST \| LAST } [ FROM \| IN ] cursor_name: `FETCH LAST IN st_cur;`
-- FETCH { ABSOLUTE \| RELATIVE } count: `FETCH ABSOLUTE 2 FROM st_cur;`
-- FETCH { ABSOLUTE \| RELATIVE } count: `FETCH ABSOLUTE -1 FROM st_cur;`
-- FETCH { ABSOLUTE \| RELATIVE } count: `FETCH RELATIVE 1 FROM st_cur;`
-- FETCH { ABSOLUTE \| RELATIVE } count: `FETCH RELATIVE -1 IN st_cur;`
-- FETCH { ABSOLUTE \| RELATIVE } count: `FETCH RELATIVE 0 st_cur;`
-- FETCH count: `FETCH 2 FROM st_cur;`
-- FETCH count: `FETCH -1 FROM st_cur;`
-- FETCH count: `FETCH 2 st_cur;`
-- FETCH ALL: `FETCH ALL FROM st_cur;`
-- FETCH ALL: `FETCH ALL st_cur;`
-- FETCH FORWARD [ count \| ALL ]: `FETCH FORWARD FROM st_cur;`
-- FETCH FORWARD [ count \| ALL ]: `FETCH FORWARD 2 FROM st_cur;`
-- FETCH FORWARD [ count \| ALL ]: `FETCH FORWARD ALL IN st_cur;`
-- FETCH BACKWARD [ count \| ALL ]: `FETCH BACKWARD FROM st_cur;`
-- FETCH BACKWARD [ count \| ALL ]: `FETCH BACKWARD 2 FROM st_cur;`
-- FETCH BACKWARD [ count \| ALL ]: `FETCH BACKWARD ALL IN st_cur;`
-- MOVE cursor_name: `MOVE st_cur;`
-- MOVE cursor_name: `MOVE FROM st_cur;`
-- MOVE cursor_name: `MOVE IN st_cur;`
-- MOVE { NEXT \| PRIOR \| FIRST \| LAST } [ FROM \| IN ] cursor_name: `MOVE NEXT FROM st_cur;`
-- MOVE { NEXT \| PRIOR \| FIRST \| LAST } [ FROM \| IN ] cursor_name: `MOVE PRIOR FROM st_cur;`
-- MOVE { NEXT \| PRIOR \| FIRST \| LAST } [ FROM \| IN ] cursor_name: `MOVE FIRST IN st_cur;`
-- MOVE { NEXT \| PRIOR \| FIRST \| LAST } [ FROM \| IN ] cursor_name: `MOVE LAST st_cur;`
-- MOVE { ABSOLUTE \| RELATIVE } count: `MOVE ABSOLUTE 2 FROM st_cur;`
-- MOVE { ABSOLUTE \| RELATIVE } count: `MOVE RELATIVE -1 FROM st_cur;`
-- MOVE count: `MOVE 2 FROM st_cur;`
-- MOVE count: `MOVE -1 IN st_cur;`
-- MOVE ALL: `MOVE ALL FROM st_cur;`
-- MOVE FORWARD [ count \| ALL ]: `MOVE FORWARD FROM st_cur;`
-- MOVE FORWARD [ count \| ALL ]: `MOVE FORWARD 2 FROM st_cur;`
-- MOVE FORWARD [ count \| ALL ]: `MOVE FORWARD ALL FROM st_cur;`
-- MOVE BACKWARD [ count \| ALL ]: `MOVE BACKWARD FROM st_cur;`
-- MOVE BACKWARD [ count \| ALL ]: `MOVE BACKWARD 2 FROM st_cur;`
-- MOVE BACKWARD [ count \| ALL ]: `MOVE BACKWARD ALL FROM st_cur;`
-- CLOSE { name \| ALL }: `CLOSE st_cur;`
-- CLOSE { name \| ALL }: `CLOSE ALL;`
+- DECLARE name CURSOR FOR query: `DECLARE st_c CURSOR FOR SELECT a FROM st_t;` — NotModelledYet: cursors are not supported yet
+- DECLARE name CURSOR FOR query: `DECLARE st_c CURSOR FOR VALUES (1), (2);` — NotModelledYet: cursors are not supported yet
+- DECLARE name CURSOR FOR query: `DECLARE st_c CURSOR FOR TABLE st_t;` — NotModelledYet: cursors are not supported yet
+- DECLARE name CURSOR FOR query: `DECLARE st_c CURSOR FOR SELECT a FROM st_t FOR UPDATE;` — NotModelledYet: cursors are not supported yet
+- DECLARE name BINARY CURSOR: `DECLARE st_c BINARY CURSOR FOR SELECT a FROM st_t;` — NotModelledYet: cursors are not supported yet
+- DECLARE name { ASENSITIVE \| INSENSITIVE } CURSOR: `DECLARE st_c ASENSITIVE CURSOR FOR SELECT a FROM st_t;` — NotModelledYet: cursors are not supported yet
+- DECLARE name { ASENSITIVE \| INSENSITIVE } CURSOR: `DECLARE st_c INSENSITIVE CURSOR FOR SELECT a FROM st_t;` — NotModelledYet: cursors are not supported yet
+- DECLARE name [ NO ] SCROLL CURSOR: `DECLARE st_c SCROLL CURSOR FOR SELECT a FROM st_t;` — NotModelledYet: cursors are not supported yet
+- DECLARE name [ NO ] SCROLL CURSOR: `DECLARE st_c NO SCROLL CURSOR FOR SELECT a FROM st_t;` — NotModelledYet: cursors are not supported yet
+- DECLARE name CURSOR { WITH \| WITHOUT } HOLD: `DECLARE st_c CURSOR WITH HOLD FOR SELECT a FROM st_t;` — NotModelledYet: cursors are not supported yet
+- DECLARE name CURSOR { WITH \| WITHOUT } HOLD: `DECLARE st_c CURSOR WITHOUT HOLD FOR SELECT a FROM st_t;` — NotModelledYet: cursors are not supported yet
+- DECLARE with every option: `DECLARE st_c BINARY INSENSITIVE SCROLL CURSOR WITH HOLD FOR SELECT a FROM st_t;` — NotModelledYet: cursors are not supported yet
+- DECLARE with every option: `DECLARE st_c BINARY ASENSITIVE NO SCROLL CURSOR WITHOUT HOLD FOR SELECT a FROM st_t;` — NotModelledYet: cursors are not supported yet
+- DECLARE … WITH HOLD outside a transaction block: `DECLARE st_h CURSOR WITH HOLD FOR SELECT a FROM st_t;` — NotModelledYet: cursors are not supported yet
+
+</details>
+
+<details><summary>Probes blocked by setup</summary>
+
+- FETCH cursor_name: `FETCH st_cur;` — setup statement 6: cursors are not supported yet
+- FETCH cursor_name: `FETCH FROM st_cur;` — setup statement 6: cursors are not supported yet
+- FETCH cursor_name: `FETCH IN st_cur;` — setup statement 6: cursors are not supported yet
+- FETCH { NEXT \| PRIOR \| FIRST \| LAST } [ FROM \| IN ] cursor_name: `FETCH NEXT FROM st_cur;` — setup statement 6: cursors are not supported yet
+- FETCH { NEXT \| PRIOR \| FIRST \| LAST } [ FROM \| IN ] cursor_name: `FETCH NEXT st_cur;` — setup statement 6: cursors are not supported yet
+- FETCH { NEXT \| PRIOR \| FIRST \| LAST } [ FROM \| IN ] cursor_name: `FETCH PRIOR FROM st_cur;` — setup statement 6: cursors are not supported yet
+- FETCH { NEXT \| PRIOR \| FIRST \| LAST } [ FROM \| IN ] cursor_name: `FETCH FIRST FROM st_cur;` — setup statement 6: cursors are not supported yet
+- FETCH { NEXT \| PRIOR \| FIRST \| LAST } [ FROM \| IN ] cursor_name: `FETCH LAST IN st_cur;` — setup statement 6: cursors are not supported yet
+- FETCH { ABSOLUTE \| RELATIVE } count: `FETCH ABSOLUTE 2 FROM st_cur;` — setup statement 6: cursors are not supported yet
+- FETCH { ABSOLUTE \| RELATIVE } count: `FETCH ABSOLUTE -1 FROM st_cur;` — setup statement 6: cursors are not supported yet
+- FETCH { ABSOLUTE \| RELATIVE } count: `FETCH RELATIVE 1 FROM st_cur;` — setup statement 6: cursors are not supported yet
+- FETCH { ABSOLUTE \| RELATIVE } count: `FETCH RELATIVE -1 IN st_cur;` — setup statement 6: cursors are not supported yet
+- FETCH { ABSOLUTE \| RELATIVE } count: `FETCH RELATIVE 0 st_cur;` — setup statement 6: cursors are not supported yet
+- FETCH count: `FETCH 2 FROM st_cur;` — setup statement 6: cursors are not supported yet
+- FETCH count: `FETCH -1 FROM st_cur;` — setup statement 6: cursors are not supported yet
+- FETCH count: `FETCH 2 st_cur;` — setup statement 6: cursors are not supported yet
+- FETCH ALL: `FETCH ALL FROM st_cur;` — setup statement 6: cursors are not supported yet
+- FETCH ALL: `FETCH ALL st_cur;` — setup statement 6: cursors are not supported yet
+- FETCH FORWARD [ count \| ALL ]: `FETCH FORWARD FROM st_cur;` — setup statement 6: cursors are not supported yet
+- FETCH FORWARD [ count \| ALL ]: `FETCH FORWARD 2 FROM st_cur;` — setup statement 6: cursors are not supported yet
+- FETCH FORWARD [ count \| ALL ]: `FETCH FORWARD ALL IN st_cur;` — setup statement 6: cursors are not supported yet
+- FETCH BACKWARD [ count \| ALL ]: `FETCH BACKWARD FROM st_cur;` — setup statement 6: cursors are not supported yet
+- FETCH BACKWARD [ count \| ALL ]: `FETCH BACKWARD 2 FROM st_cur;` — setup statement 6: cursors are not supported yet
+- FETCH BACKWARD [ count \| ALL ]: `FETCH BACKWARD ALL IN st_cur;` — setup statement 6: cursors are not supported yet
+- MOVE cursor_name: `MOVE st_cur;` — setup statement 6: cursors are not supported yet
+- MOVE cursor_name: `MOVE FROM st_cur;` — setup statement 6: cursors are not supported yet
+- MOVE cursor_name: `MOVE IN st_cur;` — setup statement 6: cursors are not supported yet
+- MOVE { NEXT \| PRIOR \| FIRST \| LAST } [ FROM \| IN ] cursor_name: `MOVE NEXT FROM st_cur;` — setup statement 6: cursors are not supported yet
+- MOVE { NEXT \| PRIOR \| FIRST \| LAST } [ FROM \| IN ] cursor_name: `MOVE PRIOR FROM st_cur;` — setup statement 6: cursors are not supported yet
+- MOVE { NEXT \| PRIOR \| FIRST \| LAST } [ FROM \| IN ] cursor_name: `MOVE FIRST IN st_cur;` — setup statement 6: cursors are not supported yet
+- MOVE { NEXT \| PRIOR \| FIRST \| LAST } [ FROM \| IN ] cursor_name: `MOVE LAST st_cur;` — setup statement 6: cursors are not supported yet
+- MOVE { ABSOLUTE \| RELATIVE } count: `MOVE ABSOLUTE 2 FROM st_cur;` — setup statement 6: cursors are not supported yet
+- MOVE { ABSOLUTE \| RELATIVE } count: `MOVE RELATIVE -1 FROM st_cur;` — setup statement 6: cursors are not supported yet
+- MOVE count: `MOVE 2 FROM st_cur;` — setup statement 6: cursors are not supported yet
+- MOVE count: `MOVE -1 IN st_cur;` — setup statement 6: cursors are not supported yet
+- MOVE ALL: `MOVE ALL FROM st_cur;` — setup statement 6: cursors are not supported yet
+- MOVE FORWARD [ count \| ALL ]: `MOVE FORWARD FROM st_cur;` — setup statement 6: cursors are not supported yet
+- MOVE FORWARD [ count \| ALL ]: `MOVE FORWARD 2 FROM st_cur;` — setup statement 6: cursors are not supported yet
+- MOVE FORWARD [ count \| ALL ]: `MOVE FORWARD ALL FROM st_cur;` — setup statement 6: cursors are not supported yet
+- MOVE BACKWARD [ count \| ALL ]: `MOVE BACKWARD FROM st_cur;` — setup statement 6: cursors are not supported yet
+- MOVE BACKWARD [ count \| ALL ]: `MOVE BACKWARD 2 FROM st_cur;` — setup statement 6: cursors are not supported yet
+- MOVE BACKWARD [ count \| ALL ]: `MOVE BACKWARD ALL FROM st_cur;` — setup statement 6: cursors are not supported yet
+- CLOSE { name \| ALL }: `CLOSE st_cur;` — setup statement 6: cursors are not supported yet
+- CLOSE { name \| ALL }: `CLOSE ALL;` — setup statement 6: cursors are not supported yet
 
 </details>
 

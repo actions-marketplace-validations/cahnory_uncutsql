@@ -50,6 +50,20 @@ export const commandTag = (statement: Statement): string => {
     case "CreateTextSearchParser":
     case "CreateTextSearchTemplate":
       return upper(words(statement._tag));
+    case "Execute":
+      return "EXECUTE";
+    case "Deallocate":
+      return "DEALLOCATE";
+    case "DeallocateAll":
+      return "DEALLOCATE ALL";
+    case "DeclareCursor":
+      return "DECLARE CURSOR";
+    case "Fetch":
+      return statement.move === true ? "MOVE" : "FETCH";
+    case "CloseCursor":
+      return "CLOSE CURSOR";
+    case "CloseAllCursors":
+      return "CLOSE CURSOR ALL";
     case "ReassignOwned":
       return "REASSIGN OWNED";
     case "DropOwned":

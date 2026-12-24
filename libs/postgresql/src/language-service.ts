@@ -1180,10 +1180,12 @@ const walk = (
       return { found: names.types.live(base), namespace };
     };
     switch (value._tag) {
+      case "DeclareCursor":
+      case "Execute":
       case "Prepare":
       case "QueryStatement": {
-        // A query declares and outlines nothing, and neither does `PREPARE` (the prepared name is
-        // no schema object). Its FROM tables are references and completion sites; its other names
+        // A query declares and outlines nothing, and neither does `PREPARE`, `EXECUTE` or a cursor
+        // (their names are no schema objects). Its FROM tables are references and completion sites; its other names
         // stay unresolved, so rename refuses them.
         addRelations(node, value, statement, true);
         addCalls(node, statement);
@@ -1207,7 +1209,12 @@ const walk = (
         }
         return true;
       }
-      // Settings name no schema object.
+      // Settings, prepared statement names and cursor names are no schema objects.
+      case "CloseAllCursors":
+      case "CloseCursor":
+      case "Deallocate":
+      case "DeallocateAll":
+      case "Fetch":
       case "ResetAllSettings":
       case "ResetSetting":
       case "SetSetting":

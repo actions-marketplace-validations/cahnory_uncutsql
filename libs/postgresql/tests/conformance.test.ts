@@ -1709,6 +1709,30 @@ const prepare = {
     "PREPARE p (int,) AS SELECT 1",
   ],
 };
+const execute = {
+  accepted: ["EXECUTE p", "execute p (1, 'x')"],
+  rejected: ["EXECUTE", "EXECUTE p ()", "EXECUTE p (1,)"],
+};
+const deallocate = {
+  accepted: ["DEALLOCATE p", "deallocate prepare all", "DEALLOCATE prepare"],
+  rejected: ["DEALLOCATE", "DEALLOCATE PREPARE select"],
+};
+const declareCursor = {
+  accepted: [
+    "DECLARE c CURSOR FOR SELECT 1",
+    "declare c binary insensitive no scroll cursor with hold for table t",
+  ],
+  rejected: [
+    "DECLARE c CURSOR SELECT 1",
+    "DECLARE c SCROLL NO SCROLL CURSOR FOR SELECT 1",
+    "DECLARE c CURSOR FOR DELETE FROM t",
+  ],
+};
+const fetch = {
+  accepted: ["FETCH c", "fetch backward all in c", "MOVE ABSOLUTE -2 FROM c"],
+  rejected: ["FETCH", "FETCH 1.5 c", "MOVE ALL"],
+};
+const closeCursor = { accepted: ["CLOSE c", "close all"], rejected: ["CLOSE", "CLOSE select"] };
 const sequencePositionCopy = {
   accepted: [
     "SELECT setval('t_c_seq', last_value, is_called) FROM old",
@@ -1952,6 +1976,7 @@ const postgresqlCorpus: RuleCorpus = {
   alterUserMapping,
   alterView,
   begin,
+  closeCursor,
   columnConstraint: {
     accepted: [
       "NOT NULL",
@@ -2314,6 +2339,8 @@ const postgresqlCorpus: RuleCorpus = {
       "CREATE TABLE t ()",
     ],
   },
+  deallocate,
+  declareCursor,
   declareExternalDatabase,
   declareExternalExtension: {
     accepted: [
@@ -2389,6 +2416,7 @@ const postgresqlCorpus: RuleCorpus = {
   dropType,
   dropUserMapping,
   dropView,
+  execute,
   expression: {
     accepted: [
       "a AND b OR NOT c",
@@ -2398,6 +2426,7 @@ const postgresqlCorpus: RuleCorpus = {
     ],
     rejected: ["a AND", "(SELECT 1", "1 +", "a = ANY (SELECT 1"],
   },
+  fetch,
   grantPrivileges,
   grantRole,
   importForeignSchema,
@@ -2603,6 +2632,7 @@ const postgresqlCorpus: RuleCorpus = {
   "statements.COMMENT_ON.codec": commentOn,
   "statements.CONVERSION.codec": createConversion,
   "statements.DATABASE.codec": createDatabase,
+  "statements.DECLARE_CURSOR.codec": declareCursor,
   "statements.DECLARE_DATABASE.codec": declareExternalDatabase,
   "statements.DECLARE_EXTENSION.codec": {
     accepted: ["DECLARE EXTERNAL EXTENSION citext SCHEMA extensions"],
@@ -2717,9 +2747,13 @@ const postgresqlCorpus: RuleCorpus = {
   "statements.SERVER.codec": createServer,
   "statements.STATEMENT_ABORT.codec": rollback,
   "statements.STATEMENT_BEGIN.codec": begin,
+  "statements.STATEMENT_CLOSE.codec": closeCursor,
   "statements.STATEMENT_COMMIT.codec": commit,
+  "statements.STATEMENT_DEALLOCATE.codec": deallocate,
   "statements.STATEMENT_DELETE.codec": deleteStatement,
   "statements.STATEMENT_END.codec": commit,
+  "statements.STATEMENT_EXECUTE.codec": execute,
+  "statements.STATEMENT_FETCH.codec": fetch,
   "statements.STATEMENT_GRANT.codec": sharedKey(grantPrivileges, grantRole, [
     "GRANT a",
     "GRANT a TO",
@@ -2728,6 +2762,7 @@ const postgresqlCorpus: RuleCorpus = {
   "statements.STATEMENT_INSERT.codec": insert,
   "statements.STATEMENT_LOCK.codec": lockTable,
   "statements.STATEMENT_MERGE.codec": merge,
+  "statements.STATEMENT_MOVE.codec": fetch,
   "statements.STATEMENT_PREPARE.codec": prepare,
   "statements.STATEMENT_REASSIGN.codec": reassignOwned,
   "statements.STATEMENT_REFRESH.codec": refreshMaterializedView,

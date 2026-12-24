@@ -433,6 +433,8 @@ To apply those migrations, also install
   Array subscripts and slices (`a[1]`, `a[1:2]`, `m[1][2]`) and composite field selection
   (`(expr).field`) are read and typed; a subscript of a type that has none or a field the composite
   type lacks is refused with PostgreSQL's message. `PREPARE` is not run by the migration runner.
+  `EXECUTE`, `DEALLOCATE`, `DECLARE … CURSOR`, `FETCH`, `MOVE` and `CLOSE` are read, but refused
+  (`NotModelledYet`): they are not supported yet.
 
 - **Queries** (`SELECT`, with or without a select list or `FROM`; `VALUES`; `TABLE [ONLY] t`; set
   operations and parenthesized queries), in the forms of view queries below. They change nothing: the

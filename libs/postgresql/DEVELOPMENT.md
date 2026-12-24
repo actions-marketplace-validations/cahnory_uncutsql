@@ -6502,3 +6502,14 @@ E10. Flows. `DECLARE` gives the flows of its query. `FETCH`, `MOVE` and `CLOSE` 
 E11. `WHERE CURRENT OF`. One flow on the target; rows `filtered` by an `OpaqueCondition` over the reads of the cursor's query; `mayAbort: true`, since the position and the plan are known only at run time. Refused: a missing cursor (34000, `UndeclaredCursor`); a cursor not positioned, held from an earlier transaction, or whose query cannot be a simply updatable scan of the target (24000, `IncompatibleChange`); a view as the target (0A000, `IncompatibleChange`). With a locking clause the target must be locked exactly once; without one, replay refuses only the queries PostgreSQL refuses whatever the plan. The cursor is looked up when the statement runs: not in a `PREPARE`, a `BEGIN ATOMIC` body or a rule action.
 
 E12. Limits and interim state. PostgreSQL refuses `ALTER`, `DROP` and `TRUNCATE` of a table that an open cursor reads (55006); replay accepts them, a known limit: the migration rolls back. Until the task that models a form lands, replay answers `NotModelledYet` for it; none is left when PGS-04 closes. The driver's allowlist does not change before PGS-08.
+
+### Parse (PGS-04-2)
+
+`codecs/prepared.ts` reads `EXECUTE` and `DEALLOCATE` (and the call of `CREATE TABLE … AS EXECUTE`), `codecs/cursor.ts` the cursor statements; `tests/prepare.test.ts` and `tests/cursor-statements.test.ts` cover them.
+
+- AST: as E1, with `Execute { name, arguments? }`, `Deallocate { name }`, `DeallocateAll`, `DeclareCursor`, `Fetch`, `CloseCursor { name }` and `CloseAllCursors`.
+- Dropped: `PREPARE` after `DEALLOCATE`, `WITHOUT HOLD`, repeated options and their order, the spelling of a direction, `IN` (printed `FROM`), a `+` sign.
+- Refused at parse as PostgreSQL: `SCROLL` with `NO SCROLL` and `ASENSITIVE` with `INSENSITIVE` (42P11), a data-modifying `WITH` in a `DECLARE` (0A000, ahead of the other refusals of Decision 7.1), `SELECT … INTO` there, `EXECUTE name ()`, a count beyond 32 bits.
+- Every `DECLARE` but `DECLARE EXTERNAL <kind>` is a cursor, `DECLARE external CURSOR …` included.
+- Interim replay: the new tags are `NotModelledYet`, one message per family. The driver still refuses them.
+- Breaking: `DECLARE` no longer fails with "EXTERNAL (other DECLARE statements are not supported)"; `Statement` has the new tags.
