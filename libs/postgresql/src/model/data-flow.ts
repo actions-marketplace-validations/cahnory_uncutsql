@@ -138,7 +138,7 @@ import { nextvalDefault } from "./sequences.ts";
 import { externalTable, temporaryOf, temporarySchema } from "./temporary-tables.ts";
 import type { Temporaries } from "./temporary-tables.ts";
 import { transactionsOf } from "./transactions.ts";
-import { firesOnlyOutsideOrigin } from "./trigger-states.ts";
+import { firesIn } from "./trigger-states.ts";
 import { columnsUsingTypes } from "./type-changes.ts";
 import type { TypeStructure } from "./type-changes.ts";
 import { attributesOf } from "./types.ts";
@@ -1397,8 +1397,8 @@ const generatedLock = (statement: Statement): boolean => {
 };
 
 /**
- * The declared triggers that a write fires. A statement runs in the `origin` replication role
- * (ADR 0056 Decision 8.4): a disabled trigger and a `replica` one do not fire.
+ * The declared triggers that a write fires, by their state and the replication role at the statement
+ * (ADR 0056 Decision 8.4).
  */
 const firedTriggers = (
   { structure }: ReplayState,
@@ -1418,7 +1418,7 @@ const firedTriggers = (
       readonly level?: string;
     };
     return (
-      !firesOnlyOutsideOrigin(enabled) &&
+      firesIn(enabled, structure.replicationRole) &&
       // A statement on a parent fires the statement triggers of the parent only, and the row
       // triggers of each table it writes (ADR 0056 Decision 4.4).
       // A partitioned table holds no row: its row triggers fire on its partitions, as clones.

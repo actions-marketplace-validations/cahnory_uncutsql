@@ -214,8 +214,6 @@ test("SHOW, RESET ALL, start values and settings without effect are accepted", (
 
 test("a modelled setting with another value is not modelled yet", () => {
   for (const sql of [
-    "SET session_replication_role = replica",
-    "SET row_security = off",
     "SET default_tablespace = pg_default",
     "SET default_table_access_method = x",
     "SET default_text_search_config = 'pg_catalog.simple'",
@@ -286,7 +284,7 @@ test("set_config with constant arguments is SET or SET LOCAL", () => {
     assert.deepEqual(diagnostics(sql), [], sql);
   }
   for (const [sql, code] of [
-    ["SELECT set_config('row_security', 'off', false)", "NotModelledYet"],
+    ["SELECT set_config('DateStyle', 'German', false)", "NotModelledYet"],
     ["SELECT set_config('nonsense', 'x', false)", "UndeclaredParameter"],
     ["SELECT set_config('work_mem', 'x', false)", "IncompatibleChange"],
     ["SELECT set_config(NULL, 'x', false)", "IncompatibleChange"],

@@ -469,9 +469,12 @@ To apply those migrations, also install
   (`OpaqueStatement`). `SET` lasts to the end of the file, `SET LOCAL` to the end of its
   transaction, and a rollback undoes both. The default transaction modes are followed
   (`default_transaction_read_only` and the like), and `SET transaction_read_only` and the like act
-  as `SET TRANSACTION`. Any other setting that changes how later statements read or run
-  (`TimeZone`, `DateStyle`, `session_replication_role` and the like) can only be set to its start
-  value for now (`NotModelledYet`). A migration driver still refuses `SET`, `RESET` and `SHOW`.
+  as `SET TRANSACTION`. `session_replication_role` decides which triggers, rules and foreign-key
+  actions fire in data flows and fit checks: under `replica`, only those enabled `REPLICA` or
+  `ALWAYS` do, so no foreign key with default triggers is enforced and it runs no action.
+  `row_security = off` is accepted; a statement on a table with row security may fail under it. Any
+  other setting that changes how later statements read or run (`TimeZone`, `DateStyle` and the
+  like) can only be set to its start value for now (`NotModelledYet`). A migration driver still refuses `SET`, `RESET` and `SHOW`.
 - **`search_path`** is followed: under `SET search_path TO app, public`, names written without
   schema (relations, types, functions, operators and every other object that lives in a schema) are
   found, and objects created, where PostgreSQL finds and creates them. A name that no schema of the

@@ -9,6 +9,7 @@ import type { SettingChange } from "./setting-changes.ts";
 import { parameterValue, settingStartValues } from "./setting-values.ts";
 import { transactionsOf } from "./transactions.ts";
 import type { TransactionPosition } from "./transactions.ts";
+import type { ReplicationRole } from "./trigger-states.ts";
 
 /** One change a statement makes to a state, for the session or for the transaction only. */
 export interface LayerChange<State> {
@@ -72,6 +73,10 @@ export const layeredStates = <State>(
  * statically.
  */
 export type SettingValues = ReadonlyMap<string, string | null>;
+
+/** `session_replication_role` of `values`; `undefined` for its start value, `origin`. */
+export const replicationRoleOf = (values: SettingValues): ReplicationRole | undefined =>
+  (values.get("session_replication_role") ?? undefined) as ReplicationRole | undefined;
 
 export interface SessionSettings {
   /** The values the statement at `position` sees. */

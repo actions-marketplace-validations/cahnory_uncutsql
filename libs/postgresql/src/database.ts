@@ -886,6 +886,7 @@ import {
   sequenceSyntax,
 } from "./model/sequences.ts";
 import { serialColumns } from "./model/serial.ts";
+import { replicationRoleOf, sessionSettingsOf } from "./model/session-settings.ts";
 import { constraintProblem } from "./model/set-constraints.ts";
 import { settingEffects } from "./model/setting-changes.ts";
 import { sessionSettingRefusal } from "./model/setting-values.ts";
@@ -1015,6 +1016,7 @@ import {
   transformModel,
 } from "./model/transforms.ts";
 import { stateStatements } from "./model/trigger-state-statements.ts";
+import type { ReplicationRole } from "./model/trigger-states.ts";
 import {
   orderTriggers,
   triggerDependencies,
@@ -2903,6 +2905,9 @@ const replayWalk = (
     // Under another `search_path` than the start value, the scans read the created names in their
     // schema, and the walk qualifies each statement (planner decisions S7 and S8 of PGS-03).
     const paths = searchPathsOf(statements, transactions);
+    // The role that triggers and rules fire in (ADR 0075 Decision 5.4), set before each statement.
+    const settings = sessionSettingsOf(statements, transactions);
+    let replicationRole: ReplicationRole | undefined;
     const standing = standingStatements(
       paths === undefined
         ? statements
@@ -12606,7 +12611,7 @@ const replayWalk = (
           ...(through.writes === "every table" ? [] : through.writes.tables),
         ];
         for (const table of below) {
-          const [rule] = firingRules(rules, table, query._tag.toLowerCase());
+          const [rule] = firingRules(structure, table, query._tag.toLowerCase());
           if (tableKey(table) !== tableKey(own) && rule !== undefined) {
             return {
               code: NotModelledYet,
@@ -14460,6 +14465,9 @@ const replayWalk = (
       policies,
       publications,
       relations,
+      get replicationRole() {
+        return replicationRole;
+      },
       rules,
       sequences,
       statistics,
@@ -14916,6 +14924,7 @@ const replayWalk = (
         accessMethodScope(),
       );
       running = runningRole(statements, position);
+      replicationRole = replicationRoleOf(settings.at(position));
       // Tablespace names resolve as written; a renamed system tablespace applies as the system one.
       const statement = withSystemNames(asWritten, cluster.systemTablespaces);
       const concluded = transactionRules(statement, position);

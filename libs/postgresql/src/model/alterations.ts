@@ -190,7 +190,7 @@ import {
   withConstraintState,
   withTriggerState,
 } from "./trigger-states.ts";
-import type { TriggerMode } from "./trigger-states.ts";
+import type { ReplicationRole, TriggerMode } from "./trigger-states.ts";
 import { columnDefaultsKey, isMaterialized, queryRelations } from "./views.ts";
 
 /** The structure the statements read so far give, which a change rewrites in place. */
@@ -229,6 +229,8 @@ export interface Structure {
   /** The publications, by name (ADR 0073 Decision 11). */
   readonly publications?: Map<string, DatabasePublication>;
   readonly relations: Map<string, DatabaseTable>;
+  /** `session_replication_role` at the statement being read; absent for `origin`. */
+  readonly replicationRole?: ReplicationRole | undefined;
   /** The rules, by `ruleKey` (ADR 0061 Decision 11). */
   readonly rules?: Map<string, DatabaseRule>;
   readonly sequences: Map<string, DatabaseSequence>;

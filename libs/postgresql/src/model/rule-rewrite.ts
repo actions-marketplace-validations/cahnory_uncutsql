@@ -678,7 +678,7 @@ export const ruleRewrite = (state: Structure, statement: RuleWrite): RuleRewrite
   ): readonly Entry[] | Stopped => {
     const identity = relationIdentity(query.schema, query.name);
     const event = query._tag.toLowerCase() as Event;
-    const fired = firingRules(state.rules, identity, event);
+    const fired = firingRules(state, identity, event);
     const refuse = (reason: string): Stopped => ({ _tag: "Refused", identity, reason });
     const name = JSON.stringify(identity.name);
     const verb = event.toUpperCase();
@@ -842,7 +842,7 @@ const mergeRefusal = (
   merge: { name: string; schema?: string },
 ): RuleRewrite | undefined => {
   const identity = relationIdentity(merge.schema, merge.name);
-  return firingRulesOfAnyEvent(state.rules, identity).length === 0
+  return firingRulesOfAnyEvent(state, identity).length === 0
     ? undefined
     : {
         _tag: "Refused",

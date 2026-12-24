@@ -394,6 +394,61 @@ CREATE FUNCTION b.f(integer, integer) RETURNS text LANGUAGE sql AS 'SELECT ''b(i
     }),
   );
 
+  native("session_replication_role: the side writes of the flows are the engine's", () =>
+    server.withDatabase(async (client) => {
+      const setup = `CREATE TABLE p (a integer PRIMARY KEY);
+CREATE TABLE c (a integer REFERENCES p ON DELETE CASCADE);
+CREATE TABLE t (a integer); CREATE TABLE s (a integer); CREATE TABLE u (a integer);
+CREATE TABLE log (a integer);
+CREATE FUNCTION f() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN INSERT INTO log VALUES (1); RETURN NEW; END $$;
+CREATE TRIGGER g AFTER INSERT ON t FOR EACH ROW EXECUTE FUNCTION f();
+CREATE TRIGGER h AFTER INSERT ON s FOR EACH ROW EXECUTE FUNCTION f();
+ALTER TABLE s ENABLE REPLICA TRIGGER h;
+CREATE RULE r AS ON INSERT TO u DO ALSO INSERT INTO log VALUES (NEW.a);
+INSERT INTO p VALUES (1); INSERT INTO c VALUES (1);`;
+      await client.query(setup);
+      const rows = async (table: string) => (await client.query(`SELECT a FROM ${table}`)).rowCount;
+      for (const role of ["origin", "local", "replica"]) {
+        const set = `SET session_replication_role = ${role}`;
+        for (const [statement, side] of [
+          ["DELETE FROM p", "c"],
+          ["INSERT INTO t VALUES (1)", "log"],
+          ["INSERT INTO s VALUES (1)", "log"],
+          ["INSERT INTO u VALUES (1)", "log"],
+        ] as const) {
+          const before = await rows(side);
+          await client.query(`BEGIN; ${set}; ${statement}`);
+          const wrote = (await rows(side)) !== before;
+          await client.query("ROLLBACK");
+          const flows = (
+            await Effect.runPromise(
+              Effect.flatMap(dialect.parse(`${setup} ${set}; ${statement}`), (ast) =>
+                dialect.toDataFlow!(ast),
+              ),
+            )
+          ).filter((flow) => flow._tag === "DataFlow");
+          // The flows of the last statement: a rule adds one of its own.
+          const own = flows.filter((flow) => flow.statement === flows.at(-1)!.statement);
+          const modelled = own.some(
+            (flow) =>
+              flow.target?.name === side ||
+              flow.sideWrites === "every table" ||
+              flow.sideWrites.some((table) => table.name === side),
+          );
+          assert.equal(modelled, wrote, `${role}: ${statement}`);
+        }
+        // The foreign key is enforced by triggers, which do not fire under `replica`.
+        await client.query(`BEGIN; ${set}`);
+        const code = await client.query("INSERT INTO c VALUES (99)").then(
+          () => undefined,
+          (error: pg.DatabaseError) => error.code,
+        );
+        await client.query("ROLLBACK");
+        assert.equal(code, role === "replica" ? undefined : "23503", role);
+      }
+    }),
+  );
+
   native("SET, RESET and SHOW: the engine's grammar takes and refuses the same forms", () =>
     server.withDatabase(async (client) => {
       /** The SQLSTATE PostgreSQL gives `sql`, or `undefined` when it runs. */
