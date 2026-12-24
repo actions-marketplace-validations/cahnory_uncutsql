@@ -17,10 +17,10 @@ const onDatabase = (
       database.exec(item.setup);
     }
     const open = database.isTransaction;
-    if (open !== (item.openTransaction === true)) {
+    if (open !== (item.oneDocument === true)) {
       return open
-        ? "the setup leaves a transaction open but openTransaction is not set"
-        : "openTransaction is set but the setup leaves no transaction open";
+        ? "the setup leaves a transaction open but oneDocument is not set"
+        : "oneDocument is set but the setup leaves no transaction open";
     }
     return check(database);
   } catch (error) {

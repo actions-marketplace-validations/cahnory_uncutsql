@@ -117,8 +117,6 @@ for (const dialect of ["sqlite", "postgresql"] as const) {
 
 test("a form whose setup leaves a transaction open replays setup and probe as one document", () => {
   const open = { probes: ["COMMIT;"], setup: "BEGIN;" };
-  assert.deepEqual(modelsOf("sqlite", { ...open, openTransaction: true }), [
-    { outcome: "modelled" },
-  ]);
+  assert.deepEqual(modelsOf("sqlite", { ...open, oneDocument: true }), [{ outcome: "modelled" }]);
   assert.equal(modelsOf("sqlite", open)[0]!.code, "UnmatchedTransaction");
 });

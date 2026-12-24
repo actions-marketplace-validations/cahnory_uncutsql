@@ -10,10 +10,12 @@ export interface Item {
   readonly form: string;
   readonly note?: string;
   /**
-   * The setup leaves a transaction or a savepoint open on the engine. Setup and probe then replay
-   * as one migration document (ADR 0055 Decision 2.2). Checked on the engine where it can be.
+   * The setup leaves session state the probe uses on the engine: an open transaction or savepoint,
+   * a prepared statement or an open cursor (PostgreSQL); an open transaction (SQLite). Setup and
+   * probe then replay as one document (ADR 0075 Decision 6.6, ADR 0055 Decision 2.2). Checked on
+   * the engine where it can be.
    */
-  readonly openTransaction?: true;
+  readonly oneDocument?: true;
   /**
    * Example SQL, one per variant the engine grammar distinguishes (each optional keyword, each
    * alternative). Each probe is valid on the engine after `setup`. Only probes are parsed.
@@ -65,8 +67,8 @@ export const catalogProblems = (catalog: Catalog): string[] => {
       if (item.probes.length === 0) {
         problems.push(`no probe in ${where}`);
       }
-      if (item.openTransaction && item.setup === undefined) {
-        problems.push(`openTransaction without setup in ${where}`);
+      if (item.oneDocument && item.setup === undefined) {
+        problems.push(`oneDocument without setup in ${where}`);
       }
       const texts = [
         ...item.probes.map((sql) => ({ kind: "probe", sql })),

@@ -9,6 +9,7 @@ import { analyzeCatalog, statusOf } from "../src/analyze.ts";
 import type { ItemResult, ProbeModel } from "../src/analyze.ts";
 import type { Catalog, Item } from "../src/catalog.ts";
 import { catalogProblems } from "../src/catalog.ts";
+import { oneDocumentMismatch } from "../src/postgresql-native.ts";
 import { renderReport } from "../src/render.ts";
 import { sqliteFailures } from "../src/sqlite-native.ts";
 
@@ -295,23 +296,42 @@ test("the report counts the Modelled share and lists the probes that are not mod
   );
 });
 
-test("openTransaction needs a setup and must match the engine", () => {
+test("oneDocument needs a setup and must match the engine", () => {
   const catalogOf = (item: Omit<Item, "form" | "reference">): Catalog => ({
     ...sample,
     sections: [{ items: [{ form: "T", reference: "r", ...item }], title: "S" }],
   });
-  assert.deepEqual(catalogProblems(catalogOf({ openTransaction: true, probes: ["COMMIT;"] })), [
-    "openTransaction without setup in S / T",
+  assert.deepEqual(catalogProblems(catalogOf({ oneDocument: true, probes: ["COMMIT;"] })), [
+    "oneDocument without setup in S / T",
   ]);
   assert.deepEqual(
-    sqliteFailures(catalogOf({ openTransaction: true, probes: ["COMMIT;"], setup: "BEGIN;" })),
+    sqliteFailures(catalogOf({ oneDocument: true, probes: ["COMMIT;"], setup: "BEGIN;" })),
     [],
   );
   assert.deepEqual(sqliteFailures(catalogOf({ probes: ["COMMIT;"], setup: "BEGIN;" })), [
-    "S / T: the setup leaves a transaction open but openTransaction is not set in COMMIT;",
+    "S / T: the setup leaves a transaction open but oneDocument is not set in COMMIT;",
   ]);
   assert.deepEqual(
-    sqliteFailures(catalogOf({ openTransaction: true, probes: ["SELECT 1;"], setup: "SELECT 1;" })),
-    ["S / T: openTransaction is set but the setup leaves no transaction open in SELECT 1;"],
+    sqliteFailures(catalogOf({ oneDocument: true, probes: ["SELECT 1;"], setup: "SELECT 1;" })),
+    ["S / T: oneDocument is set but the setup leaves no transaction open in SELECT 1;"],
+  );
+});
+
+test("the PostgreSQL setup state must match oneDocument for each kind of state", () => {
+  assert.equal(oneDocumentMismatch("a transaction open", true), undefined);
+  assert.equal(oneDocumentMismatch("a prepared statement open", true), undefined);
+  assert.equal(oneDocumentMismatch("a cursor open", true), undefined);
+  assert.equal(oneDocumentMismatch(undefined, false), undefined);
+  assert.equal(
+    oneDocumentMismatch("a prepared statement open", false),
+    "the setup leaves a prepared statement open but oneDocument is not set",
+  );
+  assert.equal(
+    oneDocumentMismatch("a cursor open", false),
+    "the setup leaves a cursor open but oneDocument is not set",
+  );
+  assert.equal(
+    oneDocumentMismatch(undefined, true),
+    "oneDocument is set but the setup leaves no transaction, prepared statement or cursor open",
   );
 });

@@ -721,28 +721,28 @@ export const transactions: Section = {
     },
     {
       form: "COMMIT [TRANSACTION]",
-      openTransaction: true,
+      oneDocument: true,
       probes: ["COMMIT;", "COMMIT TRANSACTION;"],
       reference: doc("lang_transaction"),
       setup: "BEGIN;",
     },
     {
       form: "END [TRANSACTION]",
-      openTransaction: true,
+      oneDocument: true,
       probes: ["END;", "END TRANSACTION;"],
       reference: doc("lang_transaction"),
       setup: "BEGIN;",
     },
     {
       form: "ROLLBACK [TRANSACTION]",
-      openTransaction: true,
+      oneDocument: true,
       probes: ["ROLLBACK;", "ROLLBACK TRANSACTION;"],
       reference: doc("lang_transaction"),
       setup: "BEGIN;",
     },
     {
       form: "ROLLBACK [TRANSACTION] TO [SAVEPOINT]",
-      openTransaction: true,
+      oneDocument: true,
       probes: [
         "ROLLBACK TO sp;",
         "ROLLBACK TO SAVEPOINT sp;",
@@ -756,7 +756,7 @@ export const transactions: Section = {
     { form: "SAVEPOINT", probes: ["SAVEPOINT sp1;"], reference: doc("lang_savepoint") },
     {
       form: "RELEASE [SAVEPOINT]",
-      openTransaction: true,
+      oneDocument: true,
       probes: ["RELEASE sp;", "RELEASE SAVEPOINT sp;"],
       reference: doc("lang_savepoint"),
       setup: "SAVEPOINT sp;",

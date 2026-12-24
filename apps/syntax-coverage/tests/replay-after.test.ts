@@ -33,7 +33,7 @@ const equivalent = <Ast, Plan>(dialect: Dialect<Ast, Plan, Error, never>, catalo
   for (const section of catalog.sections) {
     for (const item of section.items) {
       const setup = item.setup ?? "";
-      const options = item.openTransaction ? { oneDocument: true } : undefined;
+      const options = item.oneDocument ? { oneDocument: true } : undefined;
       const key = `${options ? "1" : "2"}\u0000${setup}`;
       const after = bySetup.get(key) ?? replayProbesAfter(dialect, setup, options);
       bySetup.set(key, after);
