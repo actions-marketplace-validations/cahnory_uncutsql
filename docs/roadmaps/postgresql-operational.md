@@ -139,17 +139,17 @@ Green nodes are done, yellow nodes are in progress. The task that starts a miles
 ### PGS-03 — Session settings: `SET`, `RESET`, `SHOW`, `set_config`
 
 - [x] Every form of `Session: SET, RESET, SHOW` not parsed yet: `SET [SESSION | LOCAL] name TO | = value | DEFAULT`, `TIME ZONE` in every spelling, `SCHEMA`, `NAMES`, `SEED`, `RESET name | ALL | TIME ZONE`, every `SHOW` (ADR 0075 Decision 5.1).
-      Done: parsed (PGS-03-2), replayed (PGS-03-3 to PGS-03-9).
+      Parsed (PGS-03-2), replayed (PGS-03-3 to PGS-03-9).
 - [x] The parameter catalog generated from PostgreSQL 18.7's `pg_settings` (types, enum values, bounds, units, context), checked by a native test; `UndeclaredParameter`, `IncompatibleChange` (22023, 55P02); placeholders accepted (Decision 5.2).
-      Done (PGS-03-3): [Parameters](../../libs/postgresql/DEVELOPMENT.md#parameters-pgs-03-3).
+      PGS-03-3: [Parameters](../../libs/postgresql/DEVELOPMENT.md#parameters-pgs-03-3).
 - [x] Lifetimes: `SET` to the end of the document, `SET LOCAL` to the end of the transaction, undone by rollbacks; `DEFAULT`, `RESET` and `RESET ALL` give the start values (Decision 5.3).
-      Done (PGS-03-4), with `set_config` and the default transaction modes: [Lifetimes and set_config](../../libs/postgresql/DEVELOPMENT.md#lifetimes-and-set_config-pgs-03-4).
+      PGS-03-4: [Lifetimes and set_config](../../libs/postgresql/DEVELOPMENT.md#lifetimes-and-set_config-pgs-03-4).
 - [x] Modelled settings of Decision 5.4: `search_path` in name resolution and creation (`UndeclaredNamespace` when no schema exists), `standard_conforming_strings = off` refused by design, `session_replication_role` in trigger, rule and foreign-key firing for fit checks and side writes (ADR 0056 Decision 8.4 amended), `row_security`, `default_tablespace` and `default_table_access_method` as table and index properties, the default transaction modes, `default_text_search_config` names.
-      Done: the default transaction modes (PGS-03-4); `search_path` for relations, types and every creation (PGS-03-5), functions, operators and the other kinds, the editor and load order (PGS-03-6): [search_path](../../libs/postgresql/DEVELOPMENT.md#search_path-pgs-03-5); `session_replication_role` and `row_security` (PGS-03-7): [notes](../../libs/postgresql/DEVELOPMENT.md#session_replication_role-and-row_security-pgs-03-7); the tablespace, access method and text search defaults (PGS-03-8): [notes](../../libs/postgresql/DEVELOPMENT.md#creation-defaults-pgs-03-8).
+      Transaction modes (PGS-03-4); [search_path](../../libs/postgresql/DEVELOPMENT.md#search_path-pgs-03-5) (PGS-03-5, PGS-03-6); [replication role and row security](../../libs/postgresql/DEVELOPMENT.md#session_replication_role-and-row_security-pgs-03-7) (PGS-03-7); [creation defaults](../../libs/postgresql/DEVELOPMENT.md#creation-defaults-pgs-03-8) (PGS-03-8).
 - [x] Settings that change how values print or read (Decision 5.5): the native list of literal and cast forms the dialect proves, made domain-less where the setting differs from its start value.
-      Done (PGS-03-9): [Values](../../libs/postgresql/DEVELOPMENT.md#values-pgs-03-9).
+      PGS-03-9: [Values](../../libs/postgresql/DEVELOPMENT.md#values-pgs-03-9).
 - [x] `set_config` with constant arguments as `SET [LOCAL]`; computed arguments refused by design (Decision 5.7). `setsSearchPath`'s `NotModelledYet` goes.
-      Done (PGS-03-4, PGS-03-6).
+      PGS-03-4, PGS-03-6.
 
 **Status:** done 2026-12-24; see [Session settings in `libs/postgresql/DEVELOPMENT.md`](../../libs/postgresql/DEVELOPMENT.md#session-settings-adr-0075-decision-5-pgs-03). ADR 0075 Decision 5.4 amended for `transform_null_equals`.
 
