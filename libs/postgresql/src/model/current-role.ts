@@ -9,8 +9,12 @@ import type { CreateSchema, SchemaElement } from "../codecs/create-schema.ts";
 import type { Grantee } from "../codecs/grant.ts";
 import type { RoleOption } from "../codecs/role.ts";
 import type { Statement } from "../codecs/schema.ts";
-import { statementLocation, withRunningRoles } from "../documents.ts";
+import { withRunningRoles } from "../documents.ts";
 import type { RunningRole } from "../documents.ts";
+import { layeredStates } from "./session-settings.ts";
+import type { LayerChange } from "./session-settings.ts";
+import { settingEffects } from "./setting-changes.ts";
+import type { RoleSwitch } from "./setting-changes.ts";
 import { transactionsOf } from "./transactions.ts";
 
 const isRoleWord = (role: string): boolean => role === "USER" || isOwnerWord(role);
@@ -179,17 +183,9 @@ const withSchemaNames = (statement: CreateSchema, running: RunningRole): CreateS
       };
 };
 
-// The parameters `role` and `session_authorization` parse as these nodes too.
-const switches = new Set<Statement["_tag"]>([
-  "ResetRole",
-  "ResetSessionAuthorization",
-  "SetRole",
-  "SetSessionAuthorization",
-]);
-
 /** A statement whose role is not the migration role without any switch. */
 const changesRole = (statement: Statement): boolean =>
-  switches.has(statement._tag) ||
+  settingEffects(statement).roles.length > 0 ||
   (statement._tag === "CreateSchema" &&
     statement.elements !== undefined &&
     statement.authorization !== undefined &&
@@ -201,8 +197,8 @@ interface Settings {
   readonly session?: string;
 }
 
-/** What `statement` sets, from `settings`; `undefined` for a statement that switches nothing. */
-const switched = (statement: Statement, settings: Settings): Settings | undefined => {
+/** What a role switch sets, from `settings`. */
+const switched = (statement: RoleSwitch, settings: Settings): Settings => {
   switch (statement._tag) {
     case "SetRole":
       return {
@@ -216,10 +212,14 @@ const switched = (statement: Statement, settings: Settings): Settings | undefine
       return statement.role === undefined ? {} : { session: statement.role };
     case "ResetSessionAuthorization":
       return {};
-    default:
-      return undefined;
   }
 };
+
+const layerChanges = (statement: Statement): readonly LayerChange<Settings>[] =>
+  settingEffects(statement).roles.map((role) => ({
+    apply: (settings) => switched(role, settings),
+    local: "scope" in role && role.scope === "LOCAL",
+  }));
 
 /**
  * `statements` with their role words named after the switches of their document, the role each
@@ -229,54 +229,18 @@ export const applyRoleSwitches = (statements: readonly Statement[]): readonly St
   if (!statements.some(changesRole)) {
     return statements;
   }
-  const rewritten: Statement[] = [];
+  const seen = layeredStates<Settings>(statements, transactionsOf(statements), {}, layerChanges);
   const roles: (RunningRole | undefined)[] = [];
-  let document: number | undefined;
-  // What lasts after the transaction, and what the statement sees.
-  let session: Settings = {};
-  let local: Settings = {};
-  const transactions = transactionsOf(statements);
-  /** The two values after each start and savepoint that a rollback restores. */
-  const saved = new Map<number, { readonly local: Settings; readonly session: Settings }>();
-  for (const [index, statement] of statements.entries()) {
-    const found = statementLocation(statements, index).document ?? 0;
-    if (found !== document) {
-      document = found;
-      session = {};
-      local = {};
-    }
-    const current = local.role ?? local.session;
+  const rewritten = statements.map((statement, index) => {
+    const { role, session } = seen[index]!;
+    const current = role ?? session;
     const running: RunningRole | undefined =
       current === undefined
         ? undefined
-        : { current, ...(local.session === undefined ? {} : { session: local.session }) };
-    rewritten.push(withNames(statement, running ?? {}));
+        : { current, ...(session === undefined ? {} : { session }) };
     roles.push(running);
-    const transaction = transactions[index]!;
-    if (statement._tag === "Commit" || statement._tag === "PrepareTransaction") {
-      // `LOCAL` ends with the transaction, `AND CHAIN` included; the rest stays after a prepare.
-      local = session;
-    } else if (statement._tag === "Rollback") {
-      if (transaction.target !== undefined) {
-        ({ local, session } = saved.get(transaction.target)!);
-      }
-    } else {
-      const next = switched(statement, local);
-      if (next !== undefined) {
-        const scope = "scope" in statement ? statement.scope : undefined;
-        if (scope !== "LOCAL") {
-          // Each of the two values has its own `LOCAL` override.
-          session = switched(statement, session)!;
-          local = next;
-        } else if (transaction.open) {
-          local = next;
-        }
-      }
-    }
-    if (transaction.saved) {
-      saved.set(index, { local, session });
-    }
-  }
+    return withNames(statement, running ?? {});
+  });
   return withRunningRoles(statements, rewritten, roles);
 };
 

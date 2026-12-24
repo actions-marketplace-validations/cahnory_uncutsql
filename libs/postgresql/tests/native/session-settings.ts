@@ -7,13 +7,17 @@ import type { TestContext } from "node:test";
 import { Effect, Result } from "effect";
 import type pg from "pg";
 
+import { runningRole } from "../../src/documents.ts";
 import { dialect } from "../../src/index.ts";
 import { builtinSettingParameters } from "../../src/model/builtin-catalog.ts";
+import { applyRoleSwitches } from "../../src/model/current-role.ts";
+import { sessionSettingsOf } from "../../src/model/session-settings.ts";
 import {
   hiddenEnumValues,
   hiddenParameters,
   parameterValue,
-} from "../../src/model/session-settings.ts";
+  settingStartValues,
+} from "../../src/model/setting-values.ts";
 import { refusedSettingForms, settingForms } from "../session-setting-forms.ts";
 import type { NativeServer } from "./server.ts";
 
@@ -98,6 +102,115 @@ const uncheckedStrings: readonly string[] = [
   "temp_tablespaces",
   "timezone_abbreviations",
 ];
+
+/** Scripts whose settings replay tracks, one statement per item. */
+const lifetimes: readonly (readonly string[])[] = [
+  ["SET search_path = a", "SET row_security = off", "SET LOCAL search_path = b"],
+  [
+    "BEGIN",
+    "SET LOCAL search_path = a",
+    "SET row_security = off",
+    "SET LOCAL DateStyle = German",
+    "COMMIT",
+  ],
+  ["BEGIN", "SET search_path = a", "SET LOCAL search_path = b", "ROLLBACK"],
+  [
+    "BEGIN",
+    "SET search_path = a",
+    "SAVEPOINT s",
+    "SET LOCAL search_path = b",
+    "SAVEPOINT t",
+    "SET search_path = c",
+    "ROLLBACK TO t",
+    "SET search_path = d",
+    "RELEASE t",
+    "SET LOCAL row_security = off",
+    "ROLLBACK TO s",
+    "RELEASE s",
+    "COMMIT",
+  ],
+  [
+    "BEGIN",
+    "SET search_path = a",
+    "SET LOCAL search_path = b",
+    "COMMIT AND CHAIN",
+    "SET search_path = c",
+    "ROLLBACK AND CHAIN",
+    "SET LOCAL search_path = d",
+    "COMMIT",
+  ],
+  [
+    "SET search_path = a",
+    "RESET search_path",
+    "SET DateStyle = German",
+    "SET DateStyle = SQL",
+    "SET IntervalStyle = sql_standard",
+    "SET search_path FROM CURRENT",
+    "SET IntervalStyle TO DEFAULT",
+    "SET default_transaction_read_only = on",
+    "SET SESSION CHARACTERISTICS AS TRANSACTION ISOLATION LEVEL SERIALIZABLE",
+    "RESET ALL",
+  ],
+  [
+    "SELECT set_config('search_path', 'a, b', false)",
+    "SELECT set_config('search_path', 'c', true)",
+    "BEGIN",
+    "SELECT set_config('search_path', 'c', true)",
+    "SELECT set_config('row_security', 'off', NULL)",
+    "SELECT set_config('search_path', NULL, false), set_config('xmloption', 'document', 't')",
+    "ROLLBACK",
+    "SELECT set_config('search_path', NULL, false)",
+  ],
+];
+
+/** The same around `PREPARE TRANSACTION`, for a server that allows it. */
+const prepared: readonly string[] = [
+  "BEGIN",
+  "SET search_path = a",
+  "SET LOCAL row_security = off",
+  "PREPARE TRANSACTION 'uncutsql_settings'",
+  "ROLLBACK PREPARED 'uncutsql_settings'",
+];
+
+/**
+ * The positions of `script` at which the engine's settings are not the ones replay tracks. The
+ * connection must have the settings it started with.
+ */
+const trackedDifferences = async (
+  client: pg.Client,
+  script: readonly string[],
+): Promise<readonly string[]> => {
+  const current = async (name: string): Promise<string> => {
+    const { rows } = await client.query<{ value: string }>("SELECT current_setting($1) AS value", [
+      name,
+    ]);
+    const checked = parameterValue(name, builtinSettingParameters().get(name)!, rows[0]!.value);
+    return "value" in checked ? checked.value : rows[0]!.value;
+  };
+  const names = [...settingStartValues.keys()];
+  const initial = new Map<string, string>();
+  for (const name of names) {
+    initial.set(name, await current(name));
+  }
+  const statements = await Effect.runPromise(dialect.parse([...script, "SHOW ALL"].join(";\n")));
+  const tracked = sessionSettingsOf(statements);
+  const failures: string[] = [];
+  for (let position = 0; position < statements.length; position += 1) {
+    const values = tracked.at(position);
+    for (const name of names) {
+      const expected = values.has(name) ? values.get(name) : initial.get(name);
+      const found = await current(name);
+      if (found !== expected) {
+        failures.push(
+          `${script.slice(0, position).join("; ")}: ${name} is ${found}, replay says ${expected}`,
+        );
+      }
+    }
+    await client.query(position < script.length ? script[position]! : "ROLLBACK");
+  }
+  await client.query("RESET ALL");
+  return failures;
+};
 
 export const sessionSettingTests = (
   native: (name: string, body: (t: TestContext) => Promise<void>) => void,
@@ -325,6 +438,92 @@ export const sessionSettingTests = (
         const found = await disagreement(client, sql);
         if (found !== undefined) {
           failures.push(found);
+        }
+      }
+      assert.deepEqual(failures, []);
+    }),
+  );
+
+  native("settings: the tracked values are the engine's before every statement", () =>
+    server.withDatabase(async (client) => {
+      const failures: string[] = [];
+      for (const script of lifetimes) {
+        failures.push(...(await trackedDifferences(client, script)));
+      }
+      const { rows } = await client.query<{ max_prepared_transactions: string }>(
+        "SHOW max_prepared_transactions",
+      );
+      if (rows[0]!.max_prepared_transactions !== "0") {
+        failures.push(...(await trackedDifferences(client, prepared)));
+      }
+      assert.deepEqual(failures, []);
+    }),
+  );
+
+  native("settings: set_config switches the role as the engine does", () =>
+    server.withDatabase(async (client) => {
+      const script = [
+        "SELECT set_config('role', 'uncutsql_settings_role', false)",
+        "SELECT set_config('role', 'none', false)",
+        "BEGIN",
+        "SELECT set_config('session_authorization', 'uncutsql_settings_role', true)",
+        "COMMIT",
+        "SELECT set_config('role', 'uncutsql_settings_role', true)",
+        "SET ROLE uncutsql_settings_role",
+        "SELECT set_config('role', NULL, false)",
+        "SHOW ALL",
+      ];
+      const statements = applyRoleSwitches(
+        await Effect.runPromise(dialect.parse(script.join(";\n"))),
+      );
+      const user = async () =>
+        (await client.query<{ name: string }>("SELECT current_user AS name")).rows[0]!.name;
+      const migration = await user();
+      await client.query("CREATE ROLE uncutsql_settings_role");
+      try {
+        for (const [position, sql] of script.entries()) {
+          assert.equal(
+            await user(),
+            runningRole(statements, position)?.current ?? migration,
+            script.slice(0, position).join("; "),
+          );
+          await client.query(sql);
+        }
+      } finally {
+        await client.query("RESET SESSION AUTHORIZATION");
+        await client.query("DROP ROLE uncutsql_settings_role");
+      }
+    }),
+  );
+
+  native("settings: the transaction modes are refused and applied as the engine does", () =>
+    server.withDatabase(async (client) => {
+      const failures: string[] = [];
+      const create = "CREATE TABLE u (a int)";
+      for (const script of [
+        ["SET default_transaction_read_only = on", create],
+        ["SELECT set_config('default_transaction_read_only', 'on', false)", create],
+        ["SET default_transaction_read_only = on", "RESET ALL", create],
+        ["BEGIN", "SET default_transaction_read_only = on", "ROLLBACK", create],
+        ["BEGIN", "SET transaction_read_only = on", create],
+        ["SET transaction_read_only = on", create],
+        ["BEGIN READ ONLY", "SELECT 1", "SET transaction_read_only = off"],
+        ["BEGIN", "SELECT set_config('transaction_isolation', 'serializable', true)"],
+        ["BEGIN", "SAVEPOINT s", "SET LOCAL transaction_deferrable = on"],
+      ]) {
+        let message: string | undefined;
+        for (const sql of script) {
+          message ??= await client.query(sql).then(
+            () => undefined,
+            (error: pg.DatabaseError) => error.message,
+          );
+        }
+        await client.query("ROLLBACK");
+        await client.query("RESET ALL");
+        await client.query("DROP TABLE IF EXISTS u");
+        const found = (await replayed(script.join("; "))).map((item) => item.message);
+        if (found.join() !== (message ?? "")) {
+          failures.push(`${script.join("; ")}: ${message}, replay says ${found.join()}`);
         }
       }
       assert.deepEqual(failures, []);

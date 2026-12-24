@@ -1906,9 +1906,8 @@ to one) and compounds. A query is a data statement of kind `query` without targe
 overwrites nothing, except as below (a query that calls a declared function that may write writes
 every table; see Data flow lowering), changes no structure in any document, and without `ONLY` a table reads its inheritance descendants too (see Inheritance).
 Its refusals are reported on the missing relation. After `COMMIT` it is `StatementAfterCommit`.
-A data statement calling `set_config` (unqualified or `pg_catalog`) with the setting `search_path`,
-or with a non-literal setting name, is `NotModelledYet` (ADR 0053 Decision 4.3); other settings are
-accepted. A data statement may read an identity sequence. In an `INSERT`, a bare `VALUES` list is `values`;
+The `set_config` calls of a data statement are read as `SET` or `SET LOCAL`, or refused
+([Lifetimes and set_config](#lifetimes-and-set_config-pgs-03-4)). A data statement may read an identity sequence. In an `INSERT`, a bare `VALUES` list is `values`;
 with clauses or set operators it is a `query`. Tests: `tests/top-level-query.test.ts`.
 
 **Breaking changes:** `Statement` gains `QueryStatement`; `QueryBody` gains `TableBody` and
@@ -6369,9 +6368,9 @@ Breaking changes: these statements no longer fail to parse (`The SET <word> stat
 
 ### Parameters (PGS-03-3)
 
-`sessionSettingRefusal` (`model/session-settings.ts`) checks a parameter statement in PostgreSQL's order: the number of values (`settingText`), the name (`parameterName`), the context (`contextRefusals`, `SET` and `RESET`), the reset of `seed` and `transaction_*`, then the value. A dotted name has no row and takes any value. The parameters `pg_settings` hides (`is_superuser`, `role`, `seed`, `session_authorization`, `ssl_renegotiation_limit`) and the enum spellings `enumvals` omits are hand-written tables there. An integer constant written in another base or with `_` reaches the setting in decimal, as the lexer reads it.
+`sessionSettingRefusal` (`model/setting-values.ts`) checks a parameter statement in PostgreSQL's order: the number of values (`settingText`), the name (`parameterName`), the context (`contextRefusals`, `SET` and `RESET`), the reset of `seed` and `transaction_*`, then the value. A dotted name has no row and takes any value. The parameters `pg_settings` hides (`is_superuser`, `role`, `seed`, `session_authorization`, `ssl_renegotiation_limit`) and the enum spellings `enumvals` omits are hand-written tables there. An integer constant written in another base or with `_` reaches the setting in decimal, as the lexer reads it.
 
-A statement that passes changes no object and lowers to a structure flow without steps. A setting of ADR 0075 Decisions 5.4 and 5.5, and `transaction_read_only`, `transaction_isolation` and `transaction_deferrable` (S11), are compared after `parameterValue` with their start value: another value is `NotModelledYet` (S12), or `OpaqueStatement` for `standard_conforming_strings` and `transform_null_equals`. `FROM CURRENT` changes nothing and is accepted.
+A statement that passes changes no object and lowers to a structure flow without steps. A setting of ADR 0075 Decisions 5.4 and 5.5 that replay does not model yet is compared after `parameterValue` with their start value: another value is `NotModelledYet` (S12), or `OpaqueStatement` for `standard_conforming_strings` and `transform_null_equals`. `FROM CURRENT` changes nothing and is accepted.
 
 **Unchecked string values** (S5; `uncheckedStrings` in the native test): `TimeZone`, `application_name`, `default_table_access_method`, `default_tablespace`, `default_text_search_config`, `dynamic_library_path`, `extension_control_path`, `lc_messages`, `lc_monetary`, `lc_numeric`, `lc_time`, `local_preload_libraries`, `output_plugin_libraries`, `search_path`, `session_preload_libraries`, `temp_tablespaces`, `timezone_abbreviations`. Free text, or data of the server, or (`default_*`, `temp_tablespaces`) a model check that comes with the task that models the setting.
 
@@ -6380,3 +6379,17 @@ A statement that passes changes no object and lowers to a structure flow without
 Tests: `tests/session-settings.test.ts`, `tests/native/session-settings.ts`.
 
 Breaking changes: `SET`, `RESET` and `SHOW` of a parameter are no longer all `NotModelledYet`.
+
+### Lifetimes and set_config (PGS-03-4)
+
+- `model/setting-values.ts`: the names and values of parameters and their refusals, without state.
+- `model/setting-changes.ts`: `settingEffects` gives, once per statement, what it sets (`SET`, `RESET`, `SET SESSION CHARACTERISTICS`, a role switch, the constant `set_config` calls of a data statement) and the `set_config` refusals.
+- `model/session-settings.ts`: `layeredStates`, the session and `LOCAL` layering that the role (`current-role.ts`) shares, and `sessionSettingsOf`, the settings that differ from their start value before each statement (`null`: not known). Replay does not read them yet; the tasks that model a setting will.
+- `model/transactions.ts`: `defaultModes` reads `default_transaction_*`; `transaction_*` takes the refusals of `SET TRANSACTION` in an open transaction and has no effect outside one.
+- **A `set_config` that surely runs once** (S4) is an output item, cast or collated or not, of a `SELECT` statement or of the query of a `CREATE TABLE … AS` that runs it (no `IF NOT EXISTS`, no `WITH NO DATA`). The source of an `INSERT` is not one. Elsewhere, or with an argument that is not a literal, a setting of Decision 5.4, the role, the session authorization or a `transaction_*` parameter is `OpaqueStatement`; another one is accepted and its value is not known.
+- A materialized view's query is not read: PostgreSQL gives the settings back after it.
+- **Known limits.** A setting changed in a routine's body or in an expression of a definition (`ALTER TABLE … USING`, a default) is not read.
+
+Tests: `tests/session-settings.test.ts`, `tests/native/session-settings.ts` (the tracked values against `current_setting` before each statement).
+
+Breaking changes: a `set_config` of `search_path` with a computed argument, or one that may not run, is `OpaqueStatement`, not `NotModelledYet`; `set_config` of a parameter is checked as `SET`; `SET default_transaction_*` and `SET transaction_*` are no longer `NotModelledYet`.

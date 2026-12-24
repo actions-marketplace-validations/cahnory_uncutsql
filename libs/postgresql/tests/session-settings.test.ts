@@ -7,8 +7,10 @@ import { Effect, Result } from "effect";
 
 import { document } from "@uncutsql/codec";
 
+import { combineDocuments } from "../src/documents.ts";
 import { dialect, grammar, schema } from "../src/index.ts";
 import { commandTag } from "../src/model/command-tags.ts";
+import { sessionSettingsOf } from "../src/model/session-settings.ts";
 import { trivia } from "../src/tokens.ts";
 import { refusedSettingForms, settingForms } from "./session-setting-forms.ts";
 
@@ -218,9 +220,6 @@ test("a modelled setting with another value is not modelled yet", () => {
     "SET row_security = off",
     "SET default_tablespace = pg_default",
     "SET default_table_access_method = x",
-    "SET default_transaction_read_only = on",
-    "SET default_transaction_isolation = serializable",
-    "SET transaction_deferrable = on",
     "SET default_text_search_config = 'pg_catalog.simple'",
     "SET DateStyle = German",
     "SET IntervalStyle = sql_standard",
@@ -234,4 +233,149 @@ test("a modelled setting with another value is not modelled yet", () => {
   ]) {
     assert.equal(diagnostics(sql)[0]?.[0], "NotModelledYet", sql);
   }
+});
+
+/** The settings that differ from their start value after the statements of `sql`. */
+const values = (...documents: string[]) => {
+  const statements = combineDocuments(documents.map((sql) => parse(`${sql}; SHOW ALL`)));
+  return Object.fromEntries(sessionSettingsOf(statements).at(statements.length - 1));
+};
+const path = (...names: string[]) => ({ search_path: JSON.stringify(names) });
+
+test("SET lasts to the end of the document, SET LOCAL to the end of its transaction", () => {
+  for (const [sql, expected] of [
+    ["SET search_path = a", path("a")],
+    ["SET LOCAL search_path = a", {}],
+    ["BEGIN; SET LOCAL search_path = a", path("a")],
+    ["BEGIN; SET LOCAL search_path = a; COMMIT", {}],
+    ["BEGIN; SET search_path = a; SET LOCAL search_path = b; COMMIT AND CHAIN", path("a")],
+    ["BEGIN; SET LOCAL search_path = a; PREPARE TRANSACTION 'g'", {}],
+    ["BEGIN; SET search_path = a; PREPARE TRANSACTION 'g'", path("a")],
+    ["BEGIN; SET search_path = a; ROLLBACK", {}],
+    ["SET search_path = a; BEGIN; SET search_path = b; ROLLBACK AND CHAIN", path("a")],
+    ["BEGIN; SAVEPOINT s; SET search_path = a; ROLLBACK TO s", {}],
+    ["BEGIN; SAVEPOINT s; SET search_path = a; RELEASE s", path("a")],
+    ["SET search_path = a; RESET search_path", {}],
+    ["SET search_path = a; SET search_path TO DEFAULT", {}],
+    ["SET search_path = a; SET row_security = off; RESET ALL", {}],
+    ["SET search_path = a; SET search_path FROM CURRENT", path("a")],
+    ["SET DateStyle = German; SET DateStyle = SQL", { DateStyle: "SQL, DMY" }],
+    ["SELECT set_config('search_path', 'a, b', false)", path("a", "b")],
+    ["SELECT set_config('search_path', 'a', true)", {}],
+    ["BEGIN; SELECT set_config('search_path', 'a', true)", path("a")],
+    ["BEGIN; SELECT set_config('search_path', 'a', NULL); ROLLBACK", {}],
+    ["SET search_path = a; SELECT set_config('search_path', NULL, false)", {}],
+    [
+      "SELECT set_config(setting_name => 'search_path', new_value => 'a', is_local => false)",
+      path("a"),
+    ],
+    ["SELECT set_config('DateStyle', current_setting('a.b'), false)", { DateStyle: null }],
+  ] as const) {
+    assert.deepEqual(values(sql), expected, sql);
+  }
+  assert.deepEqual(values("SET search_path = a", "SHOW ALL"), {});
+});
+
+test("set_config with constant arguments is SET or SET LOCAL", () => {
+  for (const sql of [
+    "SELECT set_config('work_mem', '64MB', false)",
+    "SELECT pg_catalog.set_config('search_path', 'public', false) AS p",
+    "SELECT set_config('row_security', NULL, true)::text COLLATE \"C\"",
+    "SELECT set_config('application_name', current_setting('a.b'), false)",
+    "CREATE TABLE c AS SELECT set_config('search_path', 'public', false) AS p",
+  ]) {
+    assert.deepEqual(diagnostics(sql), [], sql);
+  }
+  for (const [sql, code] of [
+    ["SELECT set_config('search_path', 'x', false)", "NotModelledYet"],
+    ["SELECT set_config('nonsense', 'x', false)", "UndeclaredParameter"],
+    ["SELECT set_config('work_mem', 'x', false)", "IncompatibleChange"],
+    ["SELECT set_config(NULL, 'x', false)", "IncompatibleChange"],
+    ["SELECT set_config('standard_conforming_strings', 'off', false)", "OpaqueStatement"],
+  ] as const) {
+    assert.equal(diagnostics(sql)[0]?.[0], code, sql);
+  }
+});
+
+test("a set_config that replay cannot read or that may not run once is refused", () => {
+  const table = "CREATE TABLE t (a text);\n";
+  for (const sql of [
+    "SELECT set_config(current_setting('a.b'), 'x', false)",
+    "SELECT set_config('search_path', current_setting('a.b'), false)",
+    "SELECT set_config('search_path', 'public', current_setting('a.b')::boolean)",
+    "SELECT set_config('row_security', 'on', false) FROM t",
+    "SELECT set_config('row_security', 'on', false) WHERE false",
+    "SELECT set_config('row_security', 'on', false) LIMIT 0",
+    "SELECT CASE WHEN true THEN set_config('row_security', 'on', false) END",
+    "SELECT COALESCE(set_config('row_security', 'on', false), '')",
+    "SELECT (SELECT set_config('row_security', 'on', false))",
+    "SELECT set_config('role', current_setting('a.b'), false)",
+    "UPDATE t SET a = set_config('row_security', 'on', false)",
+    "DELETE FROM t WHERE set_config('row_security', 'on', false) = ''",
+    "MERGE INTO t USING t AS s ON true WHEN MATCHED THEN UPDATE SET a = set_config('row_security', 'on', false)",
+    "CREATE TABLE c AS SELECT set_config('row_security', 'on', false) AS p WITH NO DATA",
+    "CREATE TABLE c AS SELECT set_config('row_security', 'on', false) AS p FROM t",
+  ]) {
+    assert.equal(diagnostics(`${table}${sql}`)[0]?.[0], "OpaqueStatement", sql);
+  }
+  assert.deepEqual(diagnostics(`${table}SELECT set_config('work_mem', a, false) FROM t`), []);
+});
+
+test("the default transaction modes follow SET, RESET, set_config and rollbacks", () => {
+  const write = "CREATE TABLE u (a int)";
+  const refused = (sql: string) => diagnostics(`${sql}; ${write}`).map(([code]) => code as string);
+  for (const sql of [
+    "SET default_transaction_read_only = on",
+    "SELECT set_config('default_transaction_read_only', 'true', false)",
+    "SET default_transaction_read_only = on; BEGIN",
+    "BEGIN; SET transaction_read_only = on",
+    "BEGIN; SET LOCAL transaction_read_only = on",
+  ]) {
+    assert.deepEqual(refused(sql), ["ReadOnlyTransaction"], sql);
+  }
+  for (const sql of [
+    "SET default_transaction_read_only = on; RESET default_transaction_read_only",
+    "SET default_transaction_read_only = on; RESET ALL",
+    "SET default_transaction_read_only = on; SET default_transaction_read_only TO DEFAULT",
+    "BEGIN; SET default_transaction_read_only = on; ROLLBACK",
+    "BEGIN; SET LOCAL default_transaction_read_only = on; COMMIT AND CHAIN",
+    "SET transaction_read_only = on",
+    "SET default_transaction_isolation = serializable; SET default_transaction_deferrable = on",
+  ]) {
+    assert.deepEqual(refused(sql), [], sql);
+  }
+  for (const [sql, message] of [
+    [
+      "BEGIN READ ONLY; SHOW ALL; SELECT 1; SET transaction_read_only = off",
+      "transaction read-write mode must be set before any query",
+    ],
+    [
+      "BEGIN; SELECT set_config('transaction_isolation', 'serializable', true)",
+      "SET TRANSACTION ISOLATION LEVEL must be called before any query",
+    ],
+    [
+      "BEGIN; SAVEPOINT s; SET transaction_deferrable = on",
+      "SET TRANSACTION [NOT] DEFERRABLE cannot be called within a subtransaction",
+    ],
+  ] as const) {
+    assert.deepEqual(diagnostics(sql), [["InTransactionBlock", message]], sql);
+  }
+});
+
+test("set_config of role and session_authorization switches the role", () => {
+  const owners = (switching: string) => {
+    const statements = parse(`CREATE ROLE r; ${switching}; CREATE TABLE t (a int)`);
+    const result = Effect.runSync(dialect.toDatabaseSchema(statements, "after"));
+    return JSON.stringify(result);
+  };
+  for (const [call, statement] of [
+    ["SELECT set_config('role', 'r', false)", "SET ROLE r"],
+    ["SELECT set_config('session_authorization', 'r', false)", "SET SESSION AUTHORIZATION r"],
+    ["SELECT set_config('role', 'none', false)", "SET ROLE NONE"],
+    ["SET ROLE r; SELECT set_config('role', NULL, false)", "RESET ROLE"],
+  ]) {
+    assert.equal(owners(call!), owners(statement!), call);
+  }
+  assert.notEqual(owners("SET ROLE r"), owners("SET ROLE NONE"));
+  assert.equal(diagnostics("SELECT set_config('role', 'q', false)")[0]?.[0], "UndeclaredRole");
 });

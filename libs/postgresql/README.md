@@ -466,9 +466,18 @@ To apply those migrations, also install
   unknown name (`UndeclaredParameter`), a value of the wrong type or out of range, and a parameter
   that cannot be changed in a session (`IncompatibleChange`) are refused with PostgreSQL's message.
   `SET standard_conforming_strings` off and `SET transform_null_equals` on are refused
-  (`OpaqueStatement`). A setting that changes how later statements read or run (`search_path`,
-  `TimeZone`, `DateStyle`, `session_replication_role`, the transaction modes and the like) can only
-  be set to its start value for now (`NotModelledYet`). A migration driver still refuses all of them.
+  (`OpaqueStatement`). `SET` lasts to the end of the file, `SET LOCAL` to the end of its
+  transaction, and a rollback undoes both. The default transaction modes are followed
+  (`default_transaction_read_only` and the like), and `SET transaction_read_only` and the like act
+  as `SET TRANSACTION`. Any other setting that changes how later statements read or run
+  (`search_path`, `TimeZone`, `DateStyle`, `session_replication_role` and the like) can only be set
+  to its start value for now (`NotModelledYet`). A migration driver still refuses `SET`, `RESET`
+  and `SHOW`.
+- **`set_config`** with constant arguments is `SET` or `SET LOCAL`, the role included. It is refused
+  (`OpaqueStatement`, write `SET` instead) with a computed setting name, and, for a setting replay
+  reads (the role, `search_path`, the transaction modes and the like), with a computed argument or
+  where it may not run exactly once: it must be in the output list of a `SELECT` (or of
+  `CREATE TABLE … AS`) without `FROM`, `WHERE`, grouping, `LIMIT`, `OFFSET` or set operation.
 - **Not supported yet**: other statements on a temporary table, its foreign keys, other lock modes,
   and `DO` blocks, refused with "DO blocks are not supported yet: their body is PL/pgSQL, so write the
   statements directly".

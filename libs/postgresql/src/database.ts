@@ -877,8 +877,9 @@ import {
   sequenceSyntax,
 } from "./model/sequences.ts";
 import { serialColumns } from "./model/serial.ts";
-import { sessionSettingRefusal } from "./model/session-settings.ts";
 import { constraintProblem } from "./model/set-constraints.ts";
+import { settingEffects } from "./model/setting-changes.ts";
+import { sessionSettingRefusal } from "./model/setting-values.ts";
 import {
   byStatistics,
   derivedStatisticsName,
@@ -2199,34 +2200,6 @@ const strayParameter = (statement: Statement): number | undefined => {
         }
       : statement;
   return taggedNodes(held, "ParameterReference")[0]?.["index"] as number | undefined;
-};
-
-/**
- * The refusal message when a data statement calls `set_config` on `search_path`, or on a setting
- * name that cannot be known statically (ADR 0053 Decision 4.3).
- */
-const setsSearchPath = (statement: Statement): string | undefined => {
-  for (const call of taggedNodes(statement, "FunctionCall")) {
-    const schema = call["schema"] as string | undefined;
-    if (
-      (call["name"] as string).toLowerCase() !== "set_config" ||
-      (schema !== undefined && schema.toLowerCase() !== "pg_catalog")
-    ) {
-      continue;
-    }
-    const args = call["arguments"] as readonly { _tag: string; value?: string }[] | "*";
-    const first = args === "*" ? undefined : args[0];
-    if (first === undefined) {
-      continue;
-    }
-    if (first._tag !== "StringLiteral") {
-      return "set_config(…) with a setting name that cannot be known statically may set search_path, which changes name resolution and is not modelled yet";
-    }
-    if (first.value?.toLowerCase() === "search_path") {
-      return "set_config('search_path', …) changes name resolution and is not modelled yet";
-    }
-  }
-  return undefined;
 };
 
 /** The object a statement's diagnostics are reported on. */
@@ -14906,6 +14879,10 @@ const replayWalk = (
       if (prepares && !usedTemporaries && transactions[position]!.open) {
         usedTemporaries = usesTemporaries(statement, temporaries, temporarySequences);
       }
+      const { refusedModes } = transactions[position]!;
+      if (refusedModes !== undefined) {
+        report(statementIdentity(statement), "InTransactionBlock", refusedModes);
+      }
       // A transaction statement changes no object itself: what follows the others does not apply.
       if (
         statement._tag === "Begin" ||
@@ -14919,10 +14896,6 @@ const replayWalk = (
         statement._tag === "SetSessionCharacteristics" ||
         statement._tag === "SetTransaction"
       ) {
-        const { refusedModes } = transactions[position]!;
-        if (refusedModes !== undefined) {
-          report(statementIdentity(statement), "InTransactionBlock", refusedModes);
-        }
         const after = onStatement?.(position, statement, replayState);
         transact(statement, position);
         after?.();
@@ -14967,17 +14940,20 @@ const replayWalk = (
         locate(before, position);
         continue;
       }
-      const searchPath =
-        statement._tag === "QueryStatement" ||
-        statement._tag === "Insert" ||
-        statement._tag === "Update" ||
-        statement._tag === "Delete"
-          ? setsSearchPath(statement)
-          : undefined;
-      if (searchPath !== undefined) {
-        report(statementIdentity(statement), NotModelledYet, searchPath);
+      // The `set_config` calls of a data statement (ADR 0075 Decision 5.7).
+      const { refusals, roles } = settingEffects(written);
+      if (refusals.length > 0) {
+        report(statementIdentity(statement), refusals[0]!.code, refusals[0]!.message);
         locate(before, position);
         continue;
+      }
+      // A role switch of `set_config`: the role must exist, as for `SET ROLE`.
+      if (statement._tag !== "SetRole" && statement._tag !== "SetSessionAuthorization") {
+        for (const role of roles) {
+          if (role._tag === "SetRole" || role._tag === "SetSessionAuthorization") {
+            switchRole(role);
+          }
+        }
       }
       const onTemporary = temporaryTarget(temporaries, statement);
       if (onTemporary !== undefined) {

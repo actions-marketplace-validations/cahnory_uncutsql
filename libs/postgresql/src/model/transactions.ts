@@ -7,6 +7,8 @@ import type { Statement } from "../codecs/schema.ts";
 import type { TransactionMode } from "../codecs/transaction.ts";
 import { statementLocation } from "../documents.ts";
 import { selectIntoTable } from "./query-result-types.ts";
+import { settingEffects } from "./setting-changes.ts";
+import { parseBoolean } from "./setting-values.ts";
 
 /** The modes of a transaction, or the session's defaults for the next ones. */
 interface Modes {
@@ -28,13 +30,55 @@ const withMode = (modes: Modes, mode: TransactionMode): Modes =>
       ? { ...modes, deferrable: mode === "DEFERRABLE" }
       : { ...modes, isolation: mode };
 
+/** The mode that giving a parameter of `prefix` a value sets; `value` is valid or absent. */
+const modeOf = (name: string, value: string | undefined): TransactionMode => {
+  if (name.endsWith("_isolation")) {
+    return `ISOLATION LEVEL ${(value ?? "read committed").toUpperCase()}` as TransactionMode;
+  }
+  const on = value !== undefined && parseBoolean(value) === true;
+  if (name.endsWith("_read_only")) {
+    return on ? "READ ONLY" : "READ WRITE";
+  }
+  return on ? "DEFERRABLE" : "NOT DEFERRABLE";
+};
+
+const parameters = ["isolation", "read_only", "deferrable"];
+
 /**
- * The session defaults that `statement` sets: they hold for later transactions of the document.
- * `SET LOCAL` ends with the current transaction, which they do not change. The one entry point for
- * what sets them.
+ * The modes that the setting changes of `statement` give the parameters of `prefix`:
+ * `default_transaction_`, the session defaults of later transactions of the document, or
+ * `transaction_`, those of the open one. `SET LOCAL` of a default ends with the current
+ * transaction, whose modes the defaults do not change. `RESET ALL` leaves `transaction_*`.
+ */
+const changedModes = (
+  statement: Statement,
+  prefix: "default_transaction_" | "transaction_",
+): readonly TransactionMode[] => {
+  const defaults = prefix === "default_transaction_";
+  return settingEffects(statement).changes.flatMap(({ local, name, value }) => {
+    if (defaults && local) {
+      return [];
+    }
+    if (name === null) {
+      return defaults ? parameters.map((suffix) => modeOf(prefix + suffix, undefined)) : [];
+    }
+    // A value that is not known is refused.
+    return name.startsWith(prefix) && value !== null ? [modeOf(name, value)] : [];
+  });
+};
+
+/**
+ * The session defaults that `statement` sets: `SET SESSION CHARACTERISTICS`, `SET`, `RESET` or
+ * `set_config` of `default_transaction_*`. The one entry point for what sets them.
  */
 const defaultModes = (statement: Statement): readonly TransactionMode[] =>
-  statement._tag === "SetSessionCharacteristics" && statement.local !== true ? statement.modes : [];
+  changedModes(statement, "default_transaction_");
+
+/** The modes `statement` sets on the open transaction: `SET TRANSACTION` or `transaction_*`. */
+const openModes = (statement: Statement): readonly TransactionMode[] =>
+  statement._tag === "SetTransaction"
+    ? (statement.modes ?? [])
+    : changedModes(statement, "transaction_");
 
 /**
  * Whether PostgreSQL takes the transaction's snapshot for `statement`, which makes it a query for
@@ -118,7 +162,7 @@ export interface TransactionPosition {
     readonly code: "IncompatibleChange" | "OpaqueStatement";
     readonly message: string;
   };
-  /** Why PostgreSQL refuses the modes of a `SET TRANSACTION` (25001). */
+  /** Why PostgreSQL refuses the modes of a `SET TRANSACTION` or `transaction_*` (25001). */
   readonly refusedModes?: string;
   /** Whether a later statement of the document restores the state found after this one. */
   readonly saved: boolean;
@@ -417,18 +461,15 @@ export const transactionsOf = (
         }
         break;
       }
-      case "SetTransaction": {
-        // Outside a transaction it has no effect; the snapshot records nothing.
-        for (const mode of open ? (statement.modes ?? []) : []) {
-          const next = setMode(modes, mode, { nested: frames.length > 1, queried });
-          if (typeof next === "string") {
-            at.refusedModes = next;
-            break;
-          }
-          modes = next;
-        }
+    }
+    // Outside a transaction they have no effect; the snapshot records nothing.
+    for (const mode of open ? openModes(statement) : []) {
+      const next = setMode(modes, mode, { nested: frames.length > 1, queried });
+      if (typeof next === "string") {
+        at.refusedModes = next;
         break;
       }
+      modes = next;
     }
   }
   return found;
