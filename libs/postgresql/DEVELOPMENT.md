@@ -6552,3 +6552,25 @@ Refused, in this order for each table: a missing cursor (`UndeclaredCursor`); th
 Known limits: a partition PostgreSQL prunes from the cursor's plan (`WHERE` on the key) is taken as scanned; a position past the last row is a run-time refusal. Both roll the migration back.
 
 Breaking changes: `WHERE CURRENT OF` no longer gives `NotModelledYet`; the refusals above are new.
+
+## COPY (ADR 0075 Decision 8, PGS-05)
+
+### Planner decisions (PGS-05)
+
+C1. AST. `CopyFrom { schema?, name, columns?, from, options?, where? }` and `CopyTo { schema?, name?, columns?, query?, to, options? }`; exactly one of `name` and `query` in a `CopyTo`, and `query` is a `Preparable` (a query, `INSERT`, `UPDATE`, `DELETE` or `MERGE`, as PostgreSQL's `PreparableStmt`). `from` and `to` are `{ kind: "file", path }`, `{ kind: "program", command }` or `{ kind: "client" }`. PostgreSQL's grammar reads `STDIN` and `STDOUT` in both directions and corrects the word, so the parser does too and prints `FROM STDIN` and `TO STDOUT` (checked natively by the parse task; the engine decides).
+
+C2. Options. One typed record with a key per option of PostgreSQL 18, never a list of tokens. The legacy options, `COPY BINARY` and `[USING] DELIMITERS` give the same record, because PostgreSQL's grammar makes the same options of them. Canonical print: `WITH (…)`, options in one fixed order, booleans as `true` or `false`; every option written is kept, also at its default. An option given twice, in any mix of spellings, an unknown option, and an unknown `FORMAT`, `ON_ERROR` or `LOG_VERBOSITY` value have no AST and are refused at parse with PostgreSQL's message. So is `WHERE` with `TO`.
+
+C3. Every other refusal is replay's: names and option combinations, `IncompatibleChange` for the combinations, in PostgreSQL's order and with its messages (`ProcessCopyOptions`, `DoCopy`, `BeginCopyTo`, `BeginCopyFrom`).
+
+C4. `COPY table TO` is read as `SELECT columns FROM ONLY table`: PostgreSQL copies the rows of the named table, not those of its descendants. Without a list the columns are those that are not generated. `COPY (query) TO` is read as the query or data statement it runs, at its position, with that statement's names, rules, cursors, enum labels, settings and flows. A `set_config` in the output list of the query runs as in a `SELECT`.
+
+C5. `COPY … FROM` is one insert on the target, not an `INSERT` statement: PostgreSQL does not apply rewrite rules to it, and a value supplied for an identity column is always used. The listed columns, or all that are not generated, get `Opaque` values; the others their default. Rows are `Opaque`, with or without `WHERE` and `ON_ERROR`; what `WHERE` reads is read. Triggers, partition routing, and a view with an `INSTEAD OF INSERT` trigger are those of an insert; an automatically updatable view is refused like any other view.
+
+C6. `FREEZE true` is accepted only when the table was created or truncated, or got new storage, in the current subtransaction, as the transaction positions of `model/transactions.ts` tell: a released savepoint gives its work to its parent, a rollback removes it. Outside a transaction block it is always refused. Where the statements do not tell whether PostgreSQL gave the table new storage, replay accepts it.
+
+C7. Transactions. In a read-only transaction `COPY … FROM` a table that is not temporary is refused, `COPY … TO` is accepted unless its query is refused there. Both count as a query for `SET TRANSACTION`, change no structure for two-phase commit, and are `StatementAfterCommit` after the envelope.
+
+C8. Known limits. Row security: PostgreSQL refuses `COPY … FROM` a table whose policies apply to the role (0A000); the migration role has no name in replay, so replay accepts it and the migration rolls back. An open cursor makes PostgreSQL refuse `FREEZE` (25000): accepted by replay. No file is read, so `HEADER MATCH`, bad input and the number of columns are run-time refusals.
+
+C9. Interim state. Until the task that models a form lands, replay answers `NotModelledYet` for it; none is left when PGS-05 closes. The driver keeps refusing every `COPY` (ADR 0075 Decision 13.2).
