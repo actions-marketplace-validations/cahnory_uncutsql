@@ -142,6 +142,8 @@ const readOnlyKinds: Readonly<
   CommentOn: "utility",
   Commit: "accepted",
   CommitPrepared: "accepted",
+  CopyFrom: "rows",
+  CopyTo: "rows",
   CreateAccessMethod: "utility",
   CreateAggregate: "utility",
   CreateBaseType: "utility",
@@ -361,6 +363,7 @@ const touched = (statement: Statement) => {
     const found = (node as Node)["with"] as readonly { readonly name: string }[] | undefined;
     const inner = Array.isArray(found) ? new Set([...ctes, ...found.map((cte) => cte.name)]) : ctes;
     switch (node["_tag"]) {
+      case "CopyFrom":
       case "Delete":
       case "Insert":
       case "Merge":
@@ -406,6 +409,10 @@ export const readOnlyRefusal = (
     return isTemporary(written.target)
       ? undefined
       : { checkedFirst: true, message: refused("setval()") };
+  }
+  // `COPY (query) TO` is refused where its query is, and as it.
+  if (statement._tag === "CopyTo" && statement.query !== undefined) {
+    return readOnlyRefusal(statement.query, statement.query, isTemporary);
   }
   switch (readOnlyKinds[statement._tag]) {
     case "utility":

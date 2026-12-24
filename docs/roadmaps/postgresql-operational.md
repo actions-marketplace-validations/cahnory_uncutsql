@@ -173,7 +173,7 @@ Green nodes are done, yellow nodes are in progress. The task that starts a miles
 
 ### PGS-05 — `COPY`
 
-- [ ] Every form of `COPY`: `FROM` and `TO` with files, `PROGRAM`, `STDIN` and `STDOUT`, column lists, `(query)`, `WHERE`, every option, the legacy options and the pre-7.3 syntax (ADR 0075 Decision 8.1).
+- [ ] Every form of `COPY`: `FROM` and `TO` with files, `PROGRAM`, `STDIN` and `STDOUT`, column lists, `(query)`, `WHERE`, every option, the legacy options and the pre-7.3 syntax (ADR 0075 Decision 8.1). Parsed (PGS-05-2).
 - [ ] `COPY … FROM` as an `insert` flow: `Opaque` values for the listed columns, defaults for the others, rows `opaque`, `mayAbort: true`, triggers, foreign keys, partitions and `INSTEAD OF INSERT` views as for `INSERT` (Decision 8.2).
 - [ ] `COPY … TO` as a query; `COPY (data-modifying query) TO` as that statement's flow (Decision 8.3).
 - [ ] The refusals of Decision 8.4, `FREEZE` against the transaction state.

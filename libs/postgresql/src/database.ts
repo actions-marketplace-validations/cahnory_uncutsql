@@ -2478,6 +2478,11 @@ const statementIdentity = (statement: Statement): TableIdentity => {
       return { name: statement.roles[0]! };
     case "Fetch":
       return { name: statement.cursor };
+    case "CopyTo":
+      // `COPY (query) TO` is on no relation.
+      return statement.name === undefined
+        ? { name: "" }
+        : relationIdentity(statement.schema, statement.name);
     case "CloseAllCursors":
     case "DeallocateAll":
     case "SetRole":
@@ -15236,6 +15241,13 @@ const replayWalk = (
         } else {
           report(statementIdentity(statement), refused.code, refused.message);
         }
+        locate(before, position);
+        continue;
+      }
+      // Until PGS-05 models it: reported after the transaction's refusal, changing nothing.
+      if (statement._tag === "CopyFrom" || statement._tag === "CopyTo") {
+        concluded?.();
+        report(statementIdentity(statement), NotModelledYet, "COPY is not supported yet");
         locate(before, position);
         continue;
       }

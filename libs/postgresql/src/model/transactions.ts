@@ -188,6 +188,8 @@ const nonStructural: ReadonlySet<Statement["_tag"]> = new Set([
   "CloseCursor",
   "Commit",
   "CommitPrepared",
+  "CopyFrom",
+  "CopyTo",
   "Deallocate",
   "DeallocateAll",
   "DeclareCursor",

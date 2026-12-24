@@ -30,6 +30,8 @@ import {
   dropConversionRule,
 } from "./codecs/conversion.ts";
 import type { AlterConversion, CreateConversion, DropConversion } from "./codecs/conversion.ts";
+import { copyRule } from "./codecs/copy.ts";
+import type { CopyStatement } from "./codecs/copy.ts";
 import { createAggregateRule } from "./codecs/create-aggregate.ts";
 import type { CreateAggregate } from "./codecs/create-aggregate.ts";
 import {
@@ -385,6 +387,8 @@ export interface PostgresqlGrammar {
   readonly commentOn: Codec<CommentOn>;
   /** `COMMIT`. */
   readonly commit: Codec<CommitStatement>;
+  /** `COPY … FROM` and `COPY … TO`. */
+  readonly copy: Codec<CopyStatement>;
   readonly createAccessMethod: Codec<CreateAccessMethod>;
   /**
    * `CREATE [OR REPLACE] FUNCTION [schema.]name (arguments) [RETURNS …] option …`: the syntax
@@ -779,18 +783,16 @@ export const assemblePostgresqlGrammar = (rules: PostgresqlGrammarRules): Postgr
   const closeCursor = closeCursorRule(names);
   const sequencePositionCopy = sequencePositionCopyRule({ expression, names });
   const queryStatement = placed(queryStatementRule(query));
-  const prepare = prepareRule({
-    names,
-    statement: preparableRule({
-      delete: deleteStatement,
-      insert,
-      merge,
-      queryStatement,
-      update: updateStatement,
-      withClause,
-    }),
-    typeName: type,
+  const preparable = preparableRule({
+    delete: deleteStatement,
+    insert,
+    merge,
+    queryStatement,
+    update: updateStatement,
+    withClause,
   });
+  const prepare = prepareRule({ names, statement: preparable, typeName: type });
+  const copy = copyRule({ expression, names, statement: preparable });
   // A `BEGIN ATOMIC` body reads the dialect's full statement rule, tied here once.
   const bodyStatement: Codec<Statement> = lazy(() => statement);
   const createAggregate = createAggregateRule({ names, typeName: type });
@@ -1017,6 +1019,7 @@ export const assemblePostgresqlGrammar = (rules: PostgresqlGrammarRules): Postgr
       closeCursor,
       commentOn,
       commit,
+      copy,
       createAccessMethod,
       createAggregate,
       createCast,
@@ -1164,6 +1167,7 @@ export const assemblePostgresqlGrammar = (rules: PostgresqlGrammarRules): Postgr
     columnDefinition,
     commentOn,
     commit,
+    copy,
     createAccessMethod,
     createAggregate,
     createCast,

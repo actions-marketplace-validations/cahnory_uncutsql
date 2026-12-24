@@ -6,9 +6,9 @@ Each form of the PostgreSQL 18 grammar has example statements (probes) that the 
 
 ## Summary
 
-Coverage: **94.3%**. Of 1856 forms, 1751 are covered, 1 partial and 104 missing; 3721 of 3989 probes parse.
+Coverage: **96.1%**. Of 1856 forms, 1784 are covered, 1 partial and 71 missing; 3794 of 3989 probes parse.
 
-Modelled: **94.1%**. Of 3989 probes, 3697 are modelled, 17 refused by design, 0 not modelled yet, 7 blocked by setup and 0 defects; 268 do not parse.
+Modelled: **94.1%**. Of 3989 probes, 3697 are modelled, 17 refused by design, 70 not modelled yet, 10 blocked by setup and 0 defects; 195 do not parse.
 
 Rejection probes: the dialect refuses 1219 of 1219.
 
@@ -87,7 +87,7 @@ Model defects: none.
 | [DELETE](#delete) | 100.0% | 11 | 11 | 0 | 0 | 19 / 19 | 100.0% | 19 / 19 | 0 | 0 | 0 | 0 |
 | [MERGE](#merge) | 100.0% | 22 | 22 | 0 | 0 | 43 / 43 | 100.0% | 43 / 43 | 0 | 0 | 0 | 0 |
 | [TRUNCATE](#truncate) | 100.0% | 5 | 5 | 0 | 0 | 12 / 12 | 100.0% | 12 / 12 | 0 | 0 | 0 | 0 |
-| [COPY](#copy) | 0.0% | 33 | 0 | 0 | 33 | 0 / 73 | 0.0% | 0 / 73 | 0 | 0 | 0 | 0 |
+| [COPY](#copy) | 100.0% | 33 | 33 | 0 | 0 | 73 / 73 | 0.0% | 0 / 73 | 0 | 70 | 3 | 0 |
 | [Transactions](#transactions) | 100.0% | 24 | 24 | 0 | 0 | 71 / 71 | 100.0% | 71 / 71 | 2 | 0 | 0 | 0 |
 | [Session: SET, RESET, SHOW](#session-set-reset-show) | 100.0% | 23 | 23 | 0 | 0 | 61 / 61 | 100.0% | 61 / 61 | 0 | 0 | 0 | 0 |
 | [Session: DISCARD, LOAD, notifications](#session-discard-load-notifications) | 0.0% | 5 | 0 | 0 | 5 | 0 / 13 | 0.0% | 0 / 13 | 0 | 0 | 0 | 0 |
@@ -114,7 +114,7 @@ Model defects: none.
 | [XML functions and predicates](#xml-functions-and-predicates) | 100.0% | 19 | 19 | 0 | 0 | 42 / 42 | 100.0% | 42 / 42 | 0 | 0 | 0 | 0 |
 | [SQL/JSON](#sqljson) | 100.0% | 37 | 37 | 0 | 0 | 139 / 139 | 100.0% | 139 / 139 | 0 | 0 | 0 | 0 |
 | [Data types](#data-types) | 100.0% | 122 | 122 | 0 | 0 | 160 / 160 | 100.0% | 160 / 160 | 0 | 0 | 0 | 0 |
-| **All** | 94.3% | 1856 | 1751 | 1 | 104 | 3721 / 3989 | 94.1% | 3714 / 3989 | 17 | 0 | 7 | 0 |
+| **All** | 96.1% | 1856 | 1784 | 1 | 71 | 3794 / 3989 | 94.1% | 3714 / 3989 | 17 | 70 | 10 | 0 |
 
 ## CREATE TABLE
 
@@ -1715,115 +1715,120 @@ Model defects: none.
 
 | Form | Status | Parsed | Model | Modelled |
 | ---- | ------ | ------ | ----- | -------- |
-| [COPY table_name TO STDOUT](https://www.postgresql.org/docs/18/sql-copy.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [COPY table_name ( column_name [, ...] ) TO …](https://www.postgresql.org/docs/18/sql-copy.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [COPY ( query ) TO …](https://www.postgresql.org/docs/18/sql-copy.html) | missing | 0 / 7 | not modelled | 0 / 7 |
-| [COPY … TO 'filename'](https://www.postgresql.org/docs/18/sql-copy.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [COPY … TO PROGRAM 'command'](https://www.postgresql.org/docs/18/sql-copy.html) | missing | 0 / 1 | not modelled | 0 / 1 |
-| [COPY table_name FROM STDIN](https://www.postgresql.org/docs/18/sql-copy.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [COPY table_name FROM 'filename'](https://www.postgresql.org/docs/18/sql-copy.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [COPY table_name FROM PROGRAM 'command'](https://www.postgresql.org/docs/18/sql-copy.html) | missing | 0 / 1 | not modelled | 0 / 1 |
-| [COPY … FROM … WHERE condition](https://www.postgresql.org/docs/18/sql-copy.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [COPY … [ WITH ] ( option [, ...] )](https://www.postgresql.org/docs/18/sql-copy.html) | missing | 0 / 3 | not modelled | 0 / 3 |
-| [COPY option FORMAT format_name](https://www.postgresql.org/docs/18/sql-copy.html) | missing | 0 / 3 | not modelled | 0 / 3 |
-| [COPY option FREEZE [ boolean ]](https://www.postgresql.org/docs/18/sql-copy.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [COPY option DELIMITER 'delimiter_character'](https://www.postgresql.org/docs/18/sql-copy.html) | missing | 0 / 1 | not modelled | 0 / 1 |
-| [COPY option NULL 'null_string'](https://www.postgresql.org/docs/18/sql-copy.html) | missing | 0 / 1 | not modelled | 0 / 1 |
-| [COPY option DEFAULT 'default_string'](https://www.postgresql.org/docs/18/sql-copy.html) | missing | 0 / 1 | not modelled | 0 / 1 |
-| [COPY option HEADER [ boolean \| MATCH ]](https://www.postgresql.org/docs/18/sql-copy.html) | missing | 0 / 3 | not modelled | 0 / 3 |
-| [COPY option QUOTE 'quote_character'](https://www.postgresql.org/docs/18/sql-copy.html) | missing | 0 / 1 | not modelled | 0 / 1 |
-| [COPY option ESCAPE 'escape_character'](https://www.postgresql.org/docs/18/sql-copy.html) | missing | 0 / 1 | not modelled | 0 / 1 |
-| [COPY option FORCE_QUOTE { ( column_name [, ...] ) \| * }](https://www.postgresql.org/docs/18/sql-copy.html) | missing | 0 / 3 | not modelled | 0 / 3 |
-| [COPY option FORCE_NOT_NULL { ( column_name [, ...] ) \| * }](https://www.postgresql.org/docs/18/sql-copy.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [COPY option FORCE_NULL { ( column_name [, ...] ) \| * }](https://www.postgresql.org/docs/18/sql-copy.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [COPY option ON_ERROR error_action](https://www.postgresql.org/docs/18/sql-copy.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [COPY option REJECT_LIMIT maxerror](https://www.postgresql.org/docs/18/sql-copy.html) | missing | 0 / 1 | not modelled | 0 / 1 |
-| [COPY option ENCODING 'encoding_name'](https://www.postgresql.org/docs/18/sql-copy.html) | missing | 0 / 1 | not modelled | 0 / 1 |
-| [COPY option LOG_VERBOSITY verbosity](https://www.postgresql.org/docs/18/sql-copy.html) | missing | 0 / 3 | not modelled | 0 / 3 |
-| [COPY legacy options: [ WITH ] BINARY](https://www.postgresql.org/docs/18/sql-copy.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [COPY legacy options: DELIMITER [ AS ] / NULL [ AS ]](https://www.postgresql.org/docs/18/sql-copy.html) | missing | 0 / 4 | not modelled | 0 / 4 |
-| [COPY legacy options: CSV [ HEADER ] [ QUOTE [ AS ] ] [ ESCAPE [ AS ] ]](https://www.postgresql.org/docs/18/sql-copy.html) | missing | 0 / 4 | not modelled | 0 / 4 |
-| [COPY legacy options: FORCE QUOTE { column_name [, ...] \| * }](https://www.postgresql.org/docs/18/sql-copy.html) | missing | 0 / 3 | not modelled | 0 / 3 |
-| [COPY legacy options: FORCE NOT NULL column_name [, ...]](https://www.postgresql.org/docs/18/sql-copy.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [COPY BINARY table_name (pre-7.3 syntax)](https://www.postgresql.org/docs/18/sql-copy.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [COPY … [ USING ] DELIMITERS 'delimiter_character' (pre-7.3 syntax)](https://www.postgresql.org/docs/18/sql-copy.html) | missing | 0 / 3 | not modelled | 0 / 3 |
-| [COPY … WITH NULL AS 'null_string' (pre-7.3 syntax)](https://www.postgresql.org/docs/18/sql-copy.html) | missing | 0 / 2 | not modelled | 0 / 2 |
+| [COPY table_name TO STDOUT](https://www.postgresql.org/docs/18/sql-copy.html) | covered | 2 / 2 | not modelled | 0 / 2 |
+| [COPY table_name ( column_name [, ...] ) TO …](https://www.postgresql.org/docs/18/sql-copy.html) | covered | 2 / 2 | not modelled | 0 / 2 |
+| [COPY ( query ) TO …](https://www.postgresql.org/docs/18/sql-copy.html) | covered | 7 / 7 | not modelled | 0 / 7 |
+| [COPY … TO 'filename'](https://www.postgresql.org/docs/18/sql-copy.html) | covered | 2 / 2 | not modelled | 0 / 2 |
+| [COPY … TO PROGRAM 'command'](https://www.postgresql.org/docs/18/sql-copy.html) | covered | 1 / 1 | not modelled | 0 / 1 |
+| [COPY table_name FROM STDIN](https://www.postgresql.org/docs/18/sql-copy.html) | covered | 2 / 2 | not modelled | 0 / 2 |
+| [COPY table_name FROM 'filename'](https://www.postgresql.org/docs/18/sql-copy.html) | covered | 2 / 2 | not modelled | 0 / 2 |
+| [COPY table_name FROM PROGRAM 'command'](https://www.postgresql.org/docs/18/sql-copy.html) | covered | 1 / 1 | not modelled | 0 / 1 |
+| [COPY … FROM … WHERE condition](https://www.postgresql.org/docs/18/sql-copy.html) | covered | 2 / 2 | not modelled | 0 / 2 |
+| [COPY … [ WITH ] ( option [, ...] )](https://www.postgresql.org/docs/18/sql-copy.html) | covered | 3 / 3 | not modelled | 0 / 3 |
+| [COPY option FORMAT format_name](https://www.postgresql.org/docs/18/sql-copy.html) | covered | 3 / 3 | not modelled | 0 / 3 |
+| [COPY option FREEZE [ boolean ]](https://www.postgresql.org/docs/18/sql-copy.html) | covered | 2 / 2 | not modelled | 0 / 2 |
+| [COPY option DELIMITER 'delimiter_character'](https://www.postgresql.org/docs/18/sql-copy.html) | covered | 1 / 1 | not modelled | 0 / 1 |
+| [COPY option NULL 'null_string'](https://www.postgresql.org/docs/18/sql-copy.html) | covered | 1 / 1 | not modelled | 0 / 1 |
+| [COPY option DEFAULT 'default_string'](https://www.postgresql.org/docs/18/sql-copy.html) | covered | 1 / 1 | not modelled | 0 / 1 |
+| [COPY option HEADER [ boolean \| MATCH ]](https://www.postgresql.org/docs/18/sql-copy.html) | covered | 3 / 3 | not modelled | 0 / 3 |
+| [COPY option QUOTE 'quote_character'](https://www.postgresql.org/docs/18/sql-copy.html) | covered | 1 / 1 | not modelled | 0 / 1 |
+| [COPY option ESCAPE 'escape_character'](https://www.postgresql.org/docs/18/sql-copy.html) | covered | 1 / 1 | not modelled | 0 / 1 |
+| [COPY option FORCE_QUOTE { ( column_name [, ...] ) \| * }](https://www.postgresql.org/docs/18/sql-copy.html) | covered | 3 / 3 | not modelled | 0 / 3 |
+| [COPY option FORCE_NOT_NULL { ( column_name [, ...] ) \| * }](https://www.postgresql.org/docs/18/sql-copy.html) | covered | 2 / 2 | not modelled | 0 / 2 |
+| [COPY option FORCE_NULL { ( column_name [, ...] ) \| * }](https://www.postgresql.org/docs/18/sql-copy.html) | covered | 2 / 2 | not modelled | 0 / 2 |
+| [COPY option ON_ERROR error_action](https://www.postgresql.org/docs/18/sql-copy.html) | covered | 2 / 2 | not modelled | 0 / 2 |
+| [COPY option REJECT_LIMIT maxerror](https://www.postgresql.org/docs/18/sql-copy.html) | covered | 1 / 1 | not modelled | 0 / 1 |
+| [COPY option ENCODING 'encoding_name'](https://www.postgresql.org/docs/18/sql-copy.html) | covered | 1 / 1 | not modelled | 0 / 1 |
+| [COPY option LOG_VERBOSITY verbosity](https://www.postgresql.org/docs/18/sql-copy.html) | covered | 3 / 3 | not modelled | 0 / 3 |
+| [COPY legacy options: [ WITH ] BINARY](https://www.postgresql.org/docs/18/sql-copy.html) | covered | 2 / 2 | not modelled | 0 / 2 |
+| [COPY legacy options: DELIMITER [ AS ] / NULL [ AS ]](https://www.postgresql.org/docs/18/sql-copy.html) | covered | 4 / 4 | not modelled | 0 / 4 |
+| [COPY legacy options: CSV [ HEADER ] [ QUOTE [ AS ] ] [ ESCAPE [ AS ] ]](https://www.postgresql.org/docs/18/sql-copy.html) | covered | 4 / 4 | not modelled | 0 / 4 |
+| [COPY legacy options: FORCE QUOTE { column_name [, ...] \| * }](https://www.postgresql.org/docs/18/sql-copy.html) | covered | 3 / 3 | not modelled | 0 / 3 |
+| [COPY legacy options: FORCE NOT NULL column_name [, ...]](https://www.postgresql.org/docs/18/sql-copy.html) | covered | 2 / 2 | not modelled | 0 / 2 |
+| [COPY BINARY table_name (pre-7.3 syntax)](https://www.postgresql.org/docs/18/sql-copy.html) | covered | 2 / 2 | not modelled | 0 / 2 |
+| [COPY … [ USING ] DELIMITERS 'delimiter_character' (pre-7.3 syntax)](https://www.postgresql.org/docs/18/sql-copy.html) | covered | 3 / 3 | not modelled | 0 / 3 |
+| [COPY … WITH NULL AS 'null_string' (pre-7.3 syntax)](https://www.postgresql.org/docs/18/sql-copy.html) | covered | 2 / 2 | not modelled | 0 / 2 |
 
-<details><summary>Probes not parsed yet</summary>
+<details><summary>Probes not modelled yet</summary>
 
-- COPY table_name TO STDOUT: `COPY st_t TO STDOUT;`
-- COPY table_name TO STDOUT: `COPY public.st_t TO STDOUT;`
-- COPY table_name ( column_name [, ...] ) TO …: `COPY st_t (a) TO STDOUT;`
-- COPY table_name ( column_name [, ...] ) TO …: `COPY st_t (b, a) TO STDOUT;`
-- COPY ( query ) TO …: `COPY (SELECT a FROM st_t) TO STDOUT;`
-- COPY ( query ) TO …: `COPY (VALUES (1)) TO STDOUT;`
-- COPY ( query ) TO …: `COPY (WITH w AS (SELECT a FROM st_t) SELECT a FROM w) TO STDOUT;`
-- COPY ( query ) TO …: `COPY (INSERT INTO st_t VALUES (3) RETURNING a) TO STDOUT;`
-- COPY ( query ) TO …: `COPY (UPDATE st_t SET b = 'z' RETURNING a) TO STDOUT;`
-- COPY ( query ) TO …: `COPY (DELETE FROM st_t RETURNING a) TO STDOUT;`
-- COPY ( query ) TO …: `COPY (MERGE INTO st_t USING st_u ON st_t.a = st_u.a WHEN MATCHED THEN DELETE RETURNING st_t.a) TO STDOUT;`
-- COPY … TO 'filename': `COPY st_t TO '/dev/null';`
-- COPY … TO 'filename': `COPY (SELECT a FROM st_t) TO '/dev/null';`
-- COPY … TO PROGRAM 'command': `COPY st_t TO PROGRAM 'cat > /dev/null';`
-- COPY table_name FROM STDIN: `COPY st_t FROM STDIN;`
-- COPY table_name FROM STDIN: `COPY st_t (a, b) FROM STDIN;`
-- COPY table_name FROM 'filename': `COPY st_t FROM '/dev/null';`
-- COPY table_name FROM 'filename': `COPY st_t (a) FROM '/dev/null';`
-- COPY table_name FROM PROGRAM 'command': `COPY st_t FROM PROGRAM 'cat /dev/null';`
-- COPY … FROM … WHERE condition: `COPY st_t FROM '/dev/null' WHERE a > 0;`
-- COPY … FROM … WHERE condition: `COPY st_t FROM '/dev/null' (FORMAT csv) WHERE a > 0;`
-- COPY … [ WITH ] ( option [, ...] ): `COPY st_t TO STDOUT WITH (FORMAT csv);`
-- COPY … [ WITH ] ( option [, ...] ): `COPY st_t TO STDOUT (FORMAT csv);`
-- COPY … [ WITH ] ( option [, ...] ): `COPY st_t TO STDOUT (FORMAT csv, HEADER, DELIMITER ';');`
-- COPY option FORMAT format_name: `COPY st_t TO STDOUT (FORMAT text);`
-- COPY option FORMAT format_name: `COPY st_t TO STDOUT (FORMAT binary);`
-- COPY option FORMAT format_name: `COPY st_t TO STDOUT (FORMAT 'csv');`
-- COPY option FREEZE [ boolean ]: `COPY st_t FROM '/dev/null' (FREEZE);`
-- COPY option FREEZE [ boolean ]: `COPY st_t FROM '/dev/null' (FREEZE true);`
-- COPY option DELIMITER 'delimiter_character': `COPY st_t TO STDOUT (DELIMITER '\|');`
-- COPY option NULL 'null_string': `COPY st_t TO STDOUT (NULL 'NIL');`
-- COPY option DEFAULT 'default_string': `COPY st_t FROM '/dev/null' (DEFAULT '\D');`
-- COPY option HEADER [ boolean \| MATCH ]: `COPY st_t TO STDOUT (FORMAT csv, HEADER);`
-- COPY option HEADER [ boolean \| MATCH ]: `COPY st_t TO STDOUT (FORMAT csv, HEADER false);`
-- COPY option HEADER [ boolean \| MATCH ]: `COPY st_t FROM '/tmp/uncutsql_st_header.csv' (FORMAT csv, HEADER MATCH);`
-- COPY option QUOTE 'quote_character': `COPY st_t TO STDOUT (FORMAT csv, QUOTE '''');`
-- COPY option ESCAPE 'escape_character': `COPY st_t TO STDOUT (FORMAT csv, ESCAPE '\');`
-- COPY option FORCE_QUOTE { ( column_name [, ...] ) \| * }: `COPY st_t TO STDOUT (FORMAT csv, FORCE_QUOTE (b));`
-- COPY option FORCE_QUOTE { ( column_name [, ...] ) \| * }: `COPY st_t TO STDOUT (FORMAT csv, FORCE_QUOTE (a, b));`
-- COPY option FORCE_QUOTE { ( column_name [, ...] ) \| * }: `COPY st_t TO STDOUT (FORMAT csv, FORCE_QUOTE *);`
-- COPY option FORCE_NOT_NULL { ( column_name [, ...] ) \| * }: `COPY st_t FROM '/dev/null' (FORMAT csv, FORCE_NOT_NULL (b));`
-- COPY option FORCE_NOT_NULL { ( column_name [, ...] ) \| * }: `COPY st_t FROM '/dev/null' (FORMAT csv, FORCE_NOT_NULL *);`
-- COPY option FORCE_NULL { ( column_name [, ...] ) \| * }: `COPY st_t FROM '/dev/null' (FORMAT csv, FORCE_NULL (a, b));`
-- COPY option FORCE_NULL { ( column_name [, ...] ) \| * }: `COPY st_t FROM '/dev/null' (FORMAT csv, FORCE_NULL *);`
-- COPY option ON_ERROR error_action: `COPY st_t FROM '/dev/null' (ON_ERROR stop);`
-- COPY option ON_ERROR error_action: `COPY st_t FROM '/dev/null' (ON_ERROR ignore);`
-- COPY option REJECT_LIMIT maxerror: `COPY st_t FROM '/dev/null' (ON_ERROR ignore, REJECT_LIMIT 10);`
-- COPY option ENCODING 'encoding_name': `COPY st_t TO STDOUT (ENCODING 'UTF8');`
-- COPY option LOG_VERBOSITY verbosity: `COPY st_t FROM '/dev/null' (ON_ERROR ignore, LOG_VERBOSITY verbose);`
-- COPY option LOG_VERBOSITY verbosity: `COPY st_t FROM '/dev/null' (LOG_VERBOSITY default);`
-- COPY option LOG_VERBOSITY verbosity: `COPY st_t FROM '/dev/null' (ON_ERROR ignore, LOG_VERBOSITY silent);`
-- COPY legacy options: [ WITH ] BINARY: `COPY st_t TO STDOUT WITH BINARY;`
-- COPY legacy options: [ WITH ] BINARY: `COPY st_t TO STDOUT BINARY;`
-- COPY legacy options: DELIMITER [ AS ] / NULL [ AS ]: `COPY st_t TO STDOUT WITH DELIMITER AS '\|';`
-- COPY legacy options: DELIMITER [ AS ] / NULL [ AS ]: `COPY st_t TO STDOUT DELIMITER '\|';`
-- COPY legacy options: DELIMITER [ AS ] / NULL [ AS ]: `COPY st_t TO STDOUT WITH NULL AS 'NIL';`
-- COPY legacy options: DELIMITER [ AS ] / NULL [ AS ]: `COPY st_t TO STDOUT NULL 'NIL' DELIMITER '\|';`
-- COPY legacy options: CSV [ HEADER ] [ QUOTE [ AS ] ] [ ESCAPE [ AS ] ]: `COPY st_t TO STDOUT WITH CSV;`
-- COPY legacy options: CSV [ HEADER ] [ QUOTE [ AS ] ] [ ESCAPE [ AS ] ]: `COPY st_t TO STDOUT CSV HEADER;`
-- COPY legacy options: CSV [ HEADER ] [ QUOTE [ AS ] ] [ ESCAPE [ AS ] ]: `COPY st_t TO STDOUT WITH CSV QUOTE AS '''' ESCAPE AS '\';`
-- COPY legacy options: CSV [ HEADER ] [ QUOTE [ AS ] ] [ ESCAPE [ AS ] ]: `COPY st_t TO STDOUT CSV QUOTE '"' ESCAPE '"';`
-- COPY legacy options: FORCE QUOTE { column_name [, ...] \| * }: `COPY st_t TO STDOUT CSV FORCE QUOTE b;`
-- COPY legacy options: FORCE QUOTE { column_name [, ...] \| * }: `COPY st_t TO STDOUT CSV FORCE QUOTE a, b;`
-- COPY legacy options: FORCE QUOTE { column_name [, ...] \| * }: `COPY st_t TO STDOUT WITH CSV FORCE QUOTE *;`
-- COPY legacy options: FORCE NOT NULL column_name [, ...]: `COPY st_t FROM '/dev/null' CSV FORCE NOT NULL b;`
-- COPY legacy options: FORCE NOT NULL column_name [, ...]: `COPY st_t FROM '/dev/null' WITH CSV FORCE NOT NULL a, b;`
-- COPY BINARY table_name (pre-7.3 syntax): `COPY BINARY st_t TO STDOUT;`
-- COPY BINARY table_name (pre-7.3 syntax): `COPY BINARY st_t TO '/dev/null';`
-- COPY … [ USING ] DELIMITERS 'delimiter_character' (pre-7.3 syntax): `COPY st_t TO STDOUT USING DELIMITERS '\|';`
-- COPY … [ USING ] DELIMITERS 'delimiter_character' (pre-7.3 syntax): `COPY st_t TO STDOUT DELIMITERS '\|';`
-- COPY … [ USING ] DELIMITERS 'delimiter_character' (pre-7.3 syntax): `COPY st_t FROM '/dev/null' USING DELIMITERS '\|';`
-- COPY … WITH NULL AS 'null_string' (pre-7.3 syntax): `COPY st_t TO STDOUT DELIMITERS '\|' WITH NULL AS 'NIL';`
-- COPY … WITH NULL AS 'null_string' (pre-7.3 syntax): `COPY st_t FROM '/dev/null' WITH NULL AS 'NIL';`
+- COPY table_name TO STDOUT: `COPY st_t TO STDOUT;` — NotModelledYet: COPY is not supported yet
+- COPY table_name TO STDOUT: `COPY public.st_t TO STDOUT;` — NotModelledYet: COPY is not supported yet
+- COPY table_name ( column_name [, ...] ) TO …: `COPY st_t (a) TO STDOUT;` — NotModelledYet: COPY is not supported yet
+- COPY table_name ( column_name [, ...] ) TO …: `COPY st_t (b, a) TO STDOUT;` — NotModelledYet: COPY is not supported yet
+- COPY ( query ) TO …: `COPY (SELECT a FROM st_t) TO STDOUT;` — NotModelledYet: COPY is not supported yet
+- COPY ( query ) TO …: `COPY (VALUES (1)) TO STDOUT;` — NotModelledYet: COPY is not supported yet
+- COPY ( query ) TO …: `COPY (WITH w AS (SELECT a FROM st_t) SELECT a FROM w) TO STDOUT;` — NotModelledYet: COPY is not supported yet
+- COPY ( query ) TO …: `COPY (INSERT INTO st_t VALUES (3) RETURNING a) TO STDOUT;` — NotModelledYet: COPY is not supported yet
+- COPY ( query ) TO …: `COPY (UPDATE st_t SET b = 'z' RETURNING a) TO STDOUT;` — NotModelledYet: COPY is not supported yet
+- COPY ( query ) TO …: `COPY (DELETE FROM st_t RETURNING a) TO STDOUT;` — NotModelledYet: COPY is not supported yet
+- COPY ( query ) TO …: `COPY (MERGE INTO st_t USING st_u ON st_t.a = st_u.a WHEN MATCHED THEN DELETE RETURNING st_t.a) TO STDOUT;` — NotModelledYet: COPY is not supported yet
+- COPY … TO 'filename': `COPY st_t TO '/dev/null';` — NotModelledYet: COPY is not supported yet
+- COPY … TO 'filename': `COPY (SELECT a FROM st_t) TO '/dev/null';` — NotModelledYet: COPY is not supported yet
+- COPY … TO PROGRAM 'command': `COPY st_t TO PROGRAM 'cat > /dev/null';` — NotModelledYet: COPY is not supported yet
+- COPY table_name FROM STDIN: `COPY st_t FROM STDIN;` — NotModelledYet: COPY is not supported yet
+- COPY table_name FROM STDIN: `COPY st_t (a, b) FROM STDIN;` — NotModelledYet: COPY is not supported yet
+- COPY table_name FROM 'filename': `COPY st_t FROM '/dev/null';` — NotModelledYet: COPY is not supported yet
+- COPY table_name FROM 'filename': `COPY st_t (a) FROM '/dev/null';` — NotModelledYet: COPY is not supported yet
+- COPY table_name FROM PROGRAM 'command': `COPY st_t FROM PROGRAM 'cat /dev/null';` — NotModelledYet: COPY is not supported yet
+- COPY … FROM … WHERE condition: `COPY st_t FROM '/dev/null' WHERE a > 0;` — NotModelledYet: COPY is not supported yet
+- COPY … FROM … WHERE condition: `COPY st_t FROM '/dev/null' (FORMAT csv) WHERE a > 0;` — NotModelledYet: COPY is not supported yet
+- COPY … [ WITH ] ( option [, ...] ): `COPY st_t TO STDOUT WITH (FORMAT csv);` — NotModelledYet: COPY is not supported yet
+- COPY … [ WITH ] ( option [, ...] ): `COPY st_t TO STDOUT (FORMAT csv);` — NotModelledYet: COPY is not supported yet
+- COPY … [ WITH ] ( option [, ...] ): `COPY st_t TO STDOUT (FORMAT csv, HEADER, DELIMITER ';');` — NotModelledYet: COPY is not supported yet
+- COPY option FORMAT format_name: `COPY st_t TO STDOUT (FORMAT text);` — NotModelledYet: COPY is not supported yet
+- COPY option FORMAT format_name: `COPY st_t TO STDOUT (FORMAT binary);` — NotModelledYet: COPY is not supported yet
+- COPY option FORMAT format_name: `COPY st_t TO STDOUT (FORMAT 'csv');` — NotModelledYet: COPY is not supported yet
+- COPY option FREEZE [ boolean ]: `COPY st_t FROM '/dev/null' (FREEZE);` — NotModelledYet: COPY is not supported yet
+- COPY option FREEZE [ boolean ]: `COPY st_t FROM '/dev/null' (FREEZE true);` — NotModelledYet: COPY is not supported yet
+- COPY option DELIMITER 'delimiter_character': `COPY st_t TO STDOUT (DELIMITER '\|');` — NotModelledYet: COPY is not supported yet
+- COPY option NULL 'null_string': `COPY st_t TO STDOUT (NULL 'NIL');` — NotModelledYet: COPY is not supported yet
+- COPY option DEFAULT 'default_string': `COPY st_t FROM '/dev/null' (DEFAULT '\D');` — NotModelledYet: COPY is not supported yet
+- COPY option QUOTE 'quote_character': `COPY st_t TO STDOUT (FORMAT csv, QUOTE '''');` — NotModelledYet: COPY is not supported yet
+- COPY option ESCAPE 'escape_character': `COPY st_t TO STDOUT (FORMAT csv, ESCAPE '\');` — NotModelledYet: COPY is not supported yet
+- COPY option FORCE_QUOTE { ( column_name [, ...] ) \| * }: `COPY st_t TO STDOUT (FORMAT csv, FORCE_QUOTE (b));` — NotModelledYet: COPY is not supported yet
+- COPY option FORCE_QUOTE { ( column_name [, ...] ) \| * }: `COPY st_t TO STDOUT (FORMAT csv, FORCE_QUOTE (a, b));` — NotModelledYet: COPY is not supported yet
+- COPY option FORCE_QUOTE { ( column_name [, ...] ) \| * }: `COPY st_t TO STDOUT (FORMAT csv, FORCE_QUOTE *);` — NotModelledYet: COPY is not supported yet
+- COPY option FORCE_NOT_NULL { ( column_name [, ...] ) \| * }: `COPY st_t FROM '/dev/null' (FORMAT csv, FORCE_NOT_NULL (b));` — NotModelledYet: COPY is not supported yet
+- COPY option FORCE_NOT_NULL { ( column_name [, ...] ) \| * }: `COPY st_t FROM '/dev/null' (FORMAT csv, FORCE_NOT_NULL *);` — NotModelledYet: COPY is not supported yet
+- COPY option FORCE_NULL { ( column_name [, ...] ) \| * }: `COPY st_t FROM '/dev/null' (FORMAT csv, FORCE_NULL (a, b));` — NotModelledYet: COPY is not supported yet
+- COPY option FORCE_NULL { ( column_name [, ...] ) \| * }: `COPY st_t FROM '/dev/null' (FORMAT csv, FORCE_NULL *);` — NotModelledYet: COPY is not supported yet
+- COPY option ON_ERROR error_action: `COPY st_t FROM '/dev/null' (ON_ERROR stop);` — NotModelledYet: COPY is not supported yet
+- COPY option ON_ERROR error_action: `COPY st_t FROM '/dev/null' (ON_ERROR ignore);` — NotModelledYet: COPY is not supported yet
+- COPY option REJECT_LIMIT maxerror: `COPY st_t FROM '/dev/null' (ON_ERROR ignore, REJECT_LIMIT 10);` — NotModelledYet: COPY is not supported yet
+- COPY option ENCODING 'encoding_name': `COPY st_t TO STDOUT (ENCODING 'UTF8');` — NotModelledYet: COPY is not supported yet
+- COPY option LOG_VERBOSITY verbosity: `COPY st_t FROM '/dev/null' (ON_ERROR ignore, LOG_VERBOSITY verbose);` — NotModelledYet: COPY is not supported yet
+- COPY option LOG_VERBOSITY verbosity: `COPY st_t FROM '/dev/null' (LOG_VERBOSITY default);` — NotModelledYet: COPY is not supported yet
+- COPY option LOG_VERBOSITY verbosity: `COPY st_t FROM '/dev/null' (ON_ERROR ignore, LOG_VERBOSITY silent);` — NotModelledYet: COPY is not supported yet
+- COPY legacy options: [ WITH ] BINARY: `COPY st_t TO STDOUT WITH BINARY;` — NotModelledYet: COPY is not supported yet
+- COPY legacy options: [ WITH ] BINARY: `COPY st_t TO STDOUT BINARY;` — NotModelledYet: COPY is not supported yet
+- COPY legacy options: DELIMITER [ AS ] / NULL [ AS ]: `COPY st_t TO STDOUT WITH DELIMITER AS '\|';` — NotModelledYet: COPY is not supported yet
+- COPY legacy options: DELIMITER [ AS ] / NULL [ AS ]: `COPY st_t TO STDOUT DELIMITER '\|';` — NotModelledYet: COPY is not supported yet
+- COPY legacy options: DELIMITER [ AS ] / NULL [ AS ]: `COPY st_t TO STDOUT WITH NULL AS 'NIL';` — NotModelledYet: COPY is not supported yet
+- COPY legacy options: DELIMITER [ AS ] / NULL [ AS ]: `COPY st_t TO STDOUT NULL 'NIL' DELIMITER '\|';` — NotModelledYet: COPY is not supported yet
+- COPY legacy options: CSV [ HEADER ] [ QUOTE [ AS ] ] [ ESCAPE [ AS ] ]: `COPY st_t TO STDOUT WITH CSV;` — NotModelledYet: COPY is not supported yet
+- COPY legacy options: CSV [ HEADER ] [ QUOTE [ AS ] ] [ ESCAPE [ AS ] ]: `COPY st_t TO STDOUT CSV HEADER;` — NotModelledYet: COPY is not supported yet
+- COPY legacy options: CSV [ HEADER ] [ QUOTE [ AS ] ] [ ESCAPE [ AS ] ]: `COPY st_t TO STDOUT WITH CSV QUOTE AS '''' ESCAPE AS '\';` — NotModelledYet: COPY is not supported yet
+- COPY legacy options: CSV [ HEADER ] [ QUOTE [ AS ] ] [ ESCAPE [ AS ] ]: `COPY st_t TO STDOUT CSV QUOTE '"' ESCAPE '"';` — NotModelledYet: COPY is not supported yet
+- COPY legacy options: FORCE QUOTE { column_name [, ...] \| * }: `COPY st_t TO STDOUT CSV FORCE QUOTE b;` — NotModelledYet: COPY is not supported yet
+- COPY legacy options: FORCE QUOTE { column_name [, ...] \| * }: `COPY st_t TO STDOUT CSV FORCE QUOTE a, b;` — NotModelledYet: COPY is not supported yet
+- COPY legacy options: FORCE QUOTE { column_name [, ...] \| * }: `COPY st_t TO STDOUT WITH CSV FORCE QUOTE *;` — NotModelledYet: COPY is not supported yet
+- COPY legacy options: FORCE NOT NULL column_name [, ...]: `COPY st_t FROM '/dev/null' CSV FORCE NOT NULL b;` — NotModelledYet: COPY is not supported yet
+- COPY legacy options: FORCE NOT NULL column_name [, ...]: `COPY st_t FROM '/dev/null' WITH CSV FORCE NOT NULL a, b;` — NotModelledYet: COPY is not supported yet
+- COPY BINARY table_name (pre-7.3 syntax): `COPY BINARY st_t TO STDOUT;` — NotModelledYet: COPY is not supported yet
+- COPY BINARY table_name (pre-7.3 syntax): `COPY BINARY st_t TO '/dev/null';` — NotModelledYet: COPY is not supported yet
+- COPY … [ USING ] DELIMITERS 'delimiter_character' (pre-7.3 syntax): `COPY st_t TO STDOUT USING DELIMITERS '\|';` — NotModelledYet: COPY is not supported yet
+- COPY … [ USING ] DELIMITERS 'delimiter_character' (pre-7.3 syntax): `COPY st_t TO STDOUT DELIMITERS '\|';` — NotModelledYet: COPY is not supported yet
+- COPY … [ USING ] DELIMITERS 'delimiter_character' (pre-7.3 syntax): `COPY st_t FROM '/dev/null' USING DELIMITERS '\|';` — NotModelledYet: COPY is not supported yet
+- COPY … WITH NULL AS 'null_string' (pre-7.3 syntax): `COPY st_t TO STDOUT DELIMITERS '\|' WITH NULL AS 'NIL';` — NotModelledYet: COPY is not supported yet
+- COPY … WITH NULL AS 'null_string' (pre-7.3 syntax): `COPY st_t FROM '/dev/null' WITH NULL AS 'NIL';` — NotModelledYet: COPY is not supported yet
+
+</details>
+
+<details><summary>Probes blocked by setup</summary>
+
+- COPY option HEADER [ boolean \| MATCH ]: `COPY st_t TO STDOUT (FORMAT csv, HEADER);` — setup statement 5: COPY is not supported yet
+- COPY option HEADER [ boolean \| MATCH ]: `COPY st_t TO STDOUT (FORMAT csv, HEADER false);` — setup statement 5: COPY is not supported yet
+- COPY option HEADER [ boolean \| MATCH ]: `COPY st_t FROM '/tmp/uncutsql_st_header.csv' (FORMAT csv, HEADER MATCH);` — setup statement 5: COPY is not supported yet
 
 </details>
 

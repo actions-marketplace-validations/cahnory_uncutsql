@@ -6574,3 +6574,15 @@ C7. Transactions. In a read-only transaction `COPY … FROM` a table that is not
 C8. Known limits. Row security: PostgreSQL refuses `COPY … FROM` a table whose policies apply to the role (0A000); the migration role has no name in replay, so replay accepts it and the migration rolls back. An open cursor makes PostgreSQL refuse `FREEZE` (25000): accepted by replay. No file is read, so `HEADER MATCH`, bad input and the number of columns are run-time refusals.
 
 C9. Interim state. Until the task that models a form lands, replay answers `NotModelledYet` for it; none is left when PGS-05 closes. The driver keeps refusing every `COPY` (ADR 0075 Decision 13.2).
+
+### Parse (PGS-05-2)
+
+`codecs/copy.ts` reads both directions; `tests/copy-statements.test.ts` covers them.
+
+- AST: as C1 and C2. Option values are those PostgreSQL reads from any spelling; `rejectLimit` is the decimal text of a positive `bigint`.
+- Dropped: `WITH`, `AS`, `USING`, the order and spelling of options, `STDIN` against `STDOUT` (PostgreSQL 18.7 accepts `TO STDIN` and `FROM STDOUT`).
+- Refused at parse with PostgreSQL's messages: those of C1 and C2, `COPY (query) FROM`, `PROGRAM` with `STDIN` or `STDOUT`, and an argument its option cannot hold (missing, not a Boolean, not a column list, a `REJECT_LIMIT` that is no positive `bigint`).
+- Left to replay: encoding names, `HEADER match` or `ON_ERROR` with `TO`, `COPY (SELECT … INTO)`, the other combinations.
+- Not read: `convert_selectively`, which PostgreSQL accepts but neither documents nor does ADR 0075 list (`option "convert_selectively" not recognized`).
+- Interim replay: `NotModelledYet`, after the read-only refusal (C7). The driver still refuses every `COPY`.
+- Breaking: `COPY` no longer fails to parse; `Statement` has `CopyFrom` and `CopyTo`.

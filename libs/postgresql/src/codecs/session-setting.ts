@@ -17,6 +17,7 @@ import {
   phrase,
   statementCodec,
   take,
+  takeWordOrString,
 } from "./create-table/clauses.ts";
 import type { Reader } from "./create-table/clauses.ts";
 import { rejectAt } from "./expression/members.ts";
@@ -168,13 +169,10 @@ const takeWord = (state: Reader, codec: Codec<void>) =>
     return true;
   });
 
-/** PostgreSQL's `NonReservedWord_or_Sconst`: any name but a reserved word, or a string. */
+/** A role as `SET ROLE` writes it, which may not be empty. */
 const readRoleName = (names: PostgresNames, state: Reader, expected: string) =>
   Effect.gen(function* () {
-    const found =
-      (yield* take(state, stringValue)) ??
-      (yield* take(state, names.columnId)) ??
-      (yield* take(state, names.typeFunctionName));
+    const found = yield* takeWordOrString(names, state);
     return found === undefined || found.value === ""
       ? yield* rejectAt(state.cursor, expected)
       : found.value;

@@ -311,6 +311,14 @@ export type {
   TransactionMode,
 } from "./codecs/transaction.ts";
 export type {
+  CopyColumns,
+  CopyEndpoint,
+  CopyFrom,
+  CopyOptions,
+  CopyStatement,
+  CopyTo,
+} from "./codecs/copy.ts";
+export type {
   CloseAllCursors,
   CloseCursor,
   CloseStatement,

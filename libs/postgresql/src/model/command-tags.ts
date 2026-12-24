@@ -50,6 +50,11 @@ export const commandTag = (statement: Statement): string => {
     case "CreateTextSearchParser":
     case "CreateTextSearchTemplate":
       return upper(words(statement._tag));
+    // PostgreSQL names the direction in its refusal of a read-only transaction.
+    case "CopyFrom":
+      return "COPY FROM";
+    case "CopyTo":
+      return "COPY";
     case "Execute":
       return "EXECUTE";
     case "Deallocate":

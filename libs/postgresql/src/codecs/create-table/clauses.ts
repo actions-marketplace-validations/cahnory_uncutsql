@@ -114,6 +114,16 @@ export const statementCodec = <A extends { readonly _tag: string }>(
     }),
   );
 
+/** PostgreSQL's `NonReservedWord_or_Sconst`: any name but a reserved word, or a string. */
+export const takeWordOrString = (names: PostgresNames, state: Reader) =>
+  Effect.gen(function* () {
+    return (
+      (yield* take(state, stringValue)) ??
+      (yield* take(state, names.columnId)) ??
+      (yield* take(state, names.typeFunctionName))
+    );
+  });
+
 /** A string constant that must be here. */
 export const needString = (state: Reader) =>
   Effect.map(need(state, stringValue), (found): string => found);

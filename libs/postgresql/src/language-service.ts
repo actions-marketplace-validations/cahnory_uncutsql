@@ -1197,14 +1197,15 @@ const walk = (
         }
         return true;
       }
+      case "CopyFrom":
+      case "CopyTo":
       case "Merge": {
         // As a query: the target and the source tables are references and completion sites.
-        addTarget(
-          references,
-          node.children.find((child) => child.kind === "QualifiedName")!,
-          statement,
-          true,
-        );
+        // `COPY (query) TO` has no target of its own.
+        const target = node.children.find((child) => child.kind === "QualifiedName");
+        if (target !== undefined) {
+          addTarget(references, target, statement, true);
+        }
         addRelations(node, value, statement, true);
         addCalls(node, statement);
         if (!completing) {

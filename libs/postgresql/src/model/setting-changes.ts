@@ -106,6 +106,9 @@ const runQuery = (statement: Statement): Query | undefined => {
   if (statement._tag === "QueryStatement") {
     return statement.query;
   }
+  if (statement._tag === "CopyTo") {
+    return statement.query?._tag === "QueryStatement" ? statement.query.query : undefined;
+  }
   return statement._tag === "CreateTableAs" &&
     !statement.ifNotExists &&
     statement.noData !== true &&
@@ -290,6 +293,8 @@ const effectsOf = (statement: Statement): SettingEffects => {
     case "SetSessionAuthorization":
       return { ...none, roles: [statement] };
     case "CreateTableAs":
+    case "CopyFrom":
+    case "CopyTo":
     // The calls of a cursor's query run when rows are fetched: never surely once.
     case "DeclareCursor":
     case "Delete":

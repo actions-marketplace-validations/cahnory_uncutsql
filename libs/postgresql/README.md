@@ -830,8 +830,9 @@ Known limit: host collations, such as the ICU and libc locales `initdb` imports 
 **Not supported yet** (rejected with a message naming the form): other forms of temporary tables
 (see **Session and data statements** above), access methods and operator classes that no extension of
 the list or declaration of yours provides (such as `rum` without `CREATE ACCESS METHOD`). Every other
-statement not listed above, such as `COPY` or `VACUUM`, is not supported yet. The limits of the
-object kinds above are in [Known limits](#known-limits).
+statement not listed above, such as `VACUUM`, is not supported yet. `COPY` is read, but refused
+(`NotModelledYet`): it is not supported yet. The limits of the object kinds above are in
+[Known limits](#known-limits).
 
 Unquoted names are folded to lower case, as PostgreSQL does. Unqualified names belong to
 `public`.

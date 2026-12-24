@@ -1733,6 +1733,14 @@ const fetch = {
   rejected: ["FETCH", "FETCH 1.5 c", "MOVE ALL"],
 };
 const closeCursor = { accepted: ["CLOSE c", "close all"], rejected: ["CLOSE", "CLOSE select"] };
+const copy = {
+  accepted: [
+    "COPY t FROM STDIN",
+    "copy s.t (a) to program 'c' using delimiters '|' with csv force quote *",
+    "COPY (SELECT 1) TO STDOUT (FORMAT csv, HEADER)",
+  ],
+  rejected: ["COPY t", "COPY t TO STDOUT WHERE a", "COPY (SELECT 1) FROM STDIN"],
+};
 const sequencePositionCopy = {
   accepted: [
     "SELECT setval('t_c_seq', last_value, is_called) FROM old",
@@ -2106,6 +2114,7 @@ const postgresqlCorpus: RuleCorpus = {
   },
   commentOn,
   commit,
+  copy,
   createAccessMethod,
   createAggregate: {
     accepted: [
@@ -2749,6 +2758,7 @@ const postgresqlCorpus: RuleCorpus = {
   "statements.STATEMENT_BEGIN.codec": begin,
   "statements.STATEMENT_CLOSE.codec": closeCursor,
   "statements.STATEMENT_COMMIT.codec": commit,
+  "statements.STATEMENT_COPY.codec": copy,
   "statements.STATEMENT_DEALLOCATE.codec": deallocate,
   "statements.STATEMENT_DELETE.codec": deleteStatement,
   "statements.STATEMENT_END.codec": commit,

@@ -289,6 +289,9 @@ const statementNames: Readonly<Record<Statement["_tag"], Places>> = {
   CommentOn: described("target"),
   Commit: none,
   CommitPrepared: none,
+  // The query and the `WHERE` condition are reached by the walk.
+  CopyFrom: relation,
+  CopyTo: ({ name }) => (name === undefined ? none : relation),
   CreateAccessMethod: at("function", "handler"),
   CreateAggregate: [created("function")],
   CreateBaseType: [

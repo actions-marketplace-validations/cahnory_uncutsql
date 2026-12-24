@@ -67,6 +67,7 @@ import type {
   CommentOn,
   CommitStatement,
   CompoundSelect,
+  CopyStatement,
   CreateAccessMethod,
   CreateAggregate,
   CreateBaseType,
@@ -266,6 +267,7 @@ assertType<
     | DeclareCursor
     | Fetch
     | CloseStatement
+    | CopyStatement
     | CreateRole
     | DropRole
     | AlterMaterializedViewStatement

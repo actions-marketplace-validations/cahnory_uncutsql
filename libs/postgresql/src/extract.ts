@@ -1323,6 +1323,8 @@ const assignment = (
       case "Fetch":
       case "CloseCursor":
       case "CloseAllCursors":
+      case "CopyFrom":
+      case "CopyTo":
       case "QueryStatement":
       case "SequencePositionCopy":
       case "Update":

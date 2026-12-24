@@ -19,6 +19,7 @@ import type { AlterView } from "./alter-view.ts";
 import type { CreateCast, DropCast } from "./cast.ts";
 import type { CommentOn } from "./comment.ts";
 import type { AlterConversion, CreateConversion, DropConversion } from "./conversion.ts";
+import type { CopyStatement } from "./copy.ts";
 import type { CreateAggregate } from "./create-aggregate.ts";
 import type {
   AlterCollation,
@@ -164,6 +165,7 @@ export type Statement =
   | DeclareCursor
   | Fetch
   | CloseStatement
+  | CopyStatement
   | GrantRole
   | GrantPrivileges
   | RevokePrivileges
@@ -491,6 +493,7 @@ export interface PostgresqlStatementMembers {
   readonly STATEMENT_CLOSE: StatementMember<CloseStatement>;
   /** `COMMIT`, `END` and `COMMIT PREPARED`. */
   readonly STATEMENT_COMMIT: StatementMember<CommitStatement>;
+  readonly STATEMENT_COPY: StatementMember<CopyStatement>;
   readonly STATEMENT_DEALLOCATE: StatementMember<DeallocateStatement>;
   readonly STATEMENT_DELETE: StatementMember<Delete>;
   readonly STATEMENT_END: StatementMember<CommitStatement>;
@@ -792,6 +795,7 @@ export const postgresqlStatementMembers = (codecs: {
   readonly closeCursor: Codec<CloseStatement>;
   readonly commentOn: Codec<CommentOn>;
   readonly commit: Codec<CommitStatement>;
+  readonly copy: Codec<CopyStatement>;
   readonly createAccessMethod: Codec<CreateAccessMethod>;
   readonly createAggregate: Codec<CreateAggregate>;
   readonly createCast: Codec<CreateCast>;
@@ -1385,6 +1389,7 @@ export const postgresqlStatementMembers = (codecs: {
       tags: { CloseAllCursors: true, CloseCursor: true },
     },
     STATEMENT_COMMIT: commit,
+    STATEMENT_COPY: { codec: codecs.copy, modifiers: [], tags: { CopyFrom: true, CopyTo: true } },
     STATEMENT_DEALLOCATE: {
       codec: codecs.deallocate,
       modifiers: [],
