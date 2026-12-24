@@ -15,6 +15,7 @@ import {
   tableKey,
   textSearchKey,
   triggerKey,
+  UnmatchedTransaction,
   validateDatabase,
 } from "@uncutsql/core";
 import type {
@@ -974,6 +975,12 @@ import type {
   TextSearchScope,
   TextSearchSource,
 } from "./model/text-search.ts";
+import {
+  savedContents,
+  savedRecord,
+  standingStatements,
+  transactionsOf,
+} from "./model/transactions.ts";
 import {
   clauseTransforms,
   cycleFunctions,
@@ -1951,8 +1958,9 @@ const commentIdentity = ({ target }: { readonly target: CommentTarget }): TableI
 
 /**
  * The `BEGIN … COMMIT` envelope of each document that has one, by document index: the positions
- * of its first `BEGIN` and the first `COMMIT` after it, within the document, and the document's
- * offset in the combined statements.
+ * of its first `BEGIN` whose transaction commits and of the first `COMMIT` without `AND CHAIN`
+ * after it, within the document, and the document's offset in the combined statements (ADR 0075
+ * planner decision T6).
  */
 const transactionEnvelopes = (
   statements: readonly Statement[],
@@ -1964,7 +1972,11 @@ const transactionEnvelopes = (
     if (statement._tag === "Begin" && !open.has(document) && !found.has(document)) {
       open.set(document, { begin: at, offset: position - at });
     } else if (statement._tag === "Commit" && open.has(document) && !found.has(document)) {
-      found.set(document, { ...open.get(document)!, commit: at });
+      if (statement.chain !== true) {
+        found.set(document, { ...open.get(document)!, commit: at });
+      }
+    } else if (statement._tag === "Rollback" && statement.to === undefined) {
+      open.delete(document);
     }
   }
   return found;
@@ -2210,20 +2222,12 @@ const unmodelledTransactionForm = (statement: Statement): string | undefined => 
   switch (statement._tag) {
     case "Begin":
       return statement.modes === undefined ? undefined : "BEGIN with transaction modes";
-    case "Commit":
-      return statement.chain === true ? "COMMIT AND CHAIN" : undefined;
     case "CommitPrepared":
       return "COMMIT PREPARED";
     case "PrepareTransaction":
       return "PREPARE TRANSACTION";
-    case "Release":
-      return "RELEASE";
-    case "Rollback":
-      return statement.to === undefined ? "ROLLBACK" : "ROLLBACK TO";
     case "RollbackPrepared":
       return "ROLLBACK PREPARED";
-    case "Savepoint":
-      return "SAVEPOINT";
     case "SetConstraints":
       return "SET CONSTRAINTS";
     case "SetSessionCharacteristics":
@@ -2596,6 +2600,18 @@ export const replayAfter = (
 };
 
 /**
+ * The flow of a statement that a rollback undoes: no effect on content. It keeps its costs, since
+ * the engine runs it.
+ */
+const rolledBack = ({ costs, document, statement }: StatementFlow): StatementFlow => ({
+  _tag: "StructureFlow",
+  ...(costs === undefined ? {} : { costs }),
+  ...(document === undefined ? {} : { document }),
+  statement,
+  steps: [],
+});
+
+/**
  * The flows of the statements a walk reads, collected in `flows`. With `catching`, a lowering that
  * throws sets `threw` and ends the collection, not the walk: the replay's own outcome comes first,
  * as `toDatabaseSchema` before `toDataFlow`.
@@ -2606,6 +2622,10 @@ const flowCollector = (
   flows: StatementFlow[] = [],
 ) => {
   const lower = flowLowering(statements);
+  const transactions = transactionsOf(statements);
+  /** The flows of one statement, without effect when a rollback undoes it. */
+  const flowsOf = (position: number, flow: StatementFlow | readonly StatementFlow[]) =>
+    transactions[position]!.undone ? [flow].flat().map(rolledBack) : [flow].flat();
   const collected: {
     readonly flows: StatementFlow[];
     readonly onStatement: OnStatement;
@@ -2615,7 +2635,7 @@ const flowCollector = (
     onStatement: (position, statement, state) => {
       if (!catching) {
         const flow = lower(position, statement, state);
-        return () => void flows.push(...[flow()].flat());
+        return () => void flows.push(...flowsOf(position, flow()));
       }
       if (collected.threw) {
         return () => {};
@@ -2625,7 +2645,7 @@ const flowCollector = (
         return () => {
           try {
             if (!collected.threw) {
-              flows.push(...[flow()].flat());
+              flows.push(...flowsOf(position, flow()));
             }
           } catch {
             collected.threw = true;
@@ -2648,7 +2668,7 @@ const flowCollector = (
  */
 const scanEntries = (statements: readonly Statement[]): ReadonlySet<string> | undefined => {
   const entries = new Set<string>();
-  for (const statement of statements) {
+  for (const statement of standingStatements(statements)) {
     switch (statement._tag) {
       case "CreateForeignTable":
       case "CreateIndex":
@@ -2879,6 +2899,10 @@ const replayWalk = (
     const namespaces = new Map<string, DatabaseNamespace>(
       from?.namespaces ?? predefinedNamespaces.map((name) => [name, namespaceModel(name)]),
     );
+    // The transaction state of each statement; the scans made before the walk read the statements
+    // that no rollback undoes (ADR 0075 planner decisions T1 and T2).
+    const transactions = transactionsOf(statements);
+    const standing = standingStatements(statements, transactions);
     // PostgreSQL relations share one name space per schema (`pg_class`): tables, indexes and
     // views. `indexes` maps an index's relation key to its table's key.
     const relations = new Map<string, DatabaseTable>(from?.relations);
@@ -2894,7 +2918,7 @@ const replayWalk = (
     // Every relation the document declares, anywhere: a serial column's derived sequence name
     // must not equal one (ADR 0022 Decision 3). Indexes live in their table's schema.
     const declaredRelations = new Set<string>();
-    for (const statement of statements) {
+    for (const statement of standing) {
       switch (statement._tag) {
         case "CreateForeignTable":
         case "CreateIndex":
@@ -2966,7 +2990,7 @@ const replayWalk = (
       new ConsultedMap<string, number>(),
       consult && ((key) => consult(`function:${key}`)),
     );
-    for (const statement of statements) {
+    for (const statement of standing) {
       // A procedure is no function in an expression: calls do not see it.
       if (
         (statement._tag === "CreateFunction" && statement.kind !== "procedure") ||
@@ -2992,7 +3016,7 @@ const replayWalk = (
     const externalRoles: ExternalName[] = [...(from?.externalRoles ?? [])];
     const cluster = clusterState(from?.cluster);
     /** The external roles: seeded, and declared anywhere in the replayed statements. */
-    const declaredRoles = statements.flatMap((item) =>
+    const declaredRoles = standing.flatMap((item) =>
       item._tag === "DeclareExternalRole" ? [{ name: item.name }] : [],
     );
     /**
@@ -3018,11 +3042,11 @@ const replayWalk = (
     const externalDatabases: ExternalName[] = [...(from?.externalDatabases ?? [])];
     const externalTablespaces: ExternalName[] = [...(from?.externalTablespaces ?? [])];
     /** The external databases: seeded, and declared anywhere in the replayed statements. */
-    const declaredDatabases = statements.flatMap((item) =>
+    const declaredDatabases = standing.flatMap((item) =>
       item._tag === "DeclareExternalDatabase" ? [{ name: item.name }] : [],
     );
     /** The external tablespaces: seeded, and declared anywhere in the replayed statements. */
-    const declaredTablespaces = statements.flatMap((item) =>
+    const declaredTablespaces = standing.flatMap((item) =>
       item._tag === "DeclareExternalTablespace" ? [{ name: item.name }] : [],
     );
     /**
@@ -3098,7 +3122,8 @@ const replayWalk = (
     const externalFunctions: DatabaseFunction[] = [...(from?.externalFunctions ?? [])];
     // Extension types and functions resolve against the extensions declared before their statement
     // (ADR 0026 Decision 3).
-    const declaredExtensions = new Map(extensionPositions(statements));
+    const scannedExtensions = extensionPositions(standing);
+    const declaredExtensions = new Map(scannedExtensions);
     from?.removedExtensions.forEach((name) => declaredExtensions.delete(name));
     const extensionScope: ExtensionScope = {
       declared: (name) => {
@@ -4652,12 +4677,16 @@ const replayWalk = (
         );
       }
     };
-    const declareExternalTable = (statement: DeclareExternalTable) => {
+    const declareExternalTable = (statement: DeclareExternalTable, undone: boolean) => {
       const { problems, table } = externalTableModel(statement);
       for (const problem of problems) {
         report(table.identity, problem.code, problem.message, problem.column);
       }
       externalTables.push(table);
+      // The scan of the document skips an undone declaration, which holds until the rollback.
+      if (undone) {
+        documentTables.push(table);
+      }
     };
     const declareExternalFunction = (statement: DeclareExternalFunction) => {
       const { function: fn, problems } = externalFunctionModel(statement);
@@ -12606,7 +12635,7 @@ const replayWalk = (
     // Domains (ADR 0057 Decision 7), which share the type name space.
     const domains = new Map<string, DatabaseDomain>(from?.domains);
     const externalEnums: DatabaseEnum[] = [...(from?.externalEnums ?? [])];
-    const scope = enumScope(statements, enums, types, domains);
+    const scope = enumScope(standing, enums, types, domains);
     const externalTypes = new Map(from?.externalTypes ?? scope.external);
     const enumTypes: EnumScope = {
       ...scope,
@@ -13080,10 +13109,14 @@ const replayWalk = (
         enums.set(tableKey(item.identity), item);
       }
     };
-    const declareExternalType = (statement: DeclareExternalType) => {
+    const declareExternalType = (statement: DeclareExternalType, undone: boolean) => {
       const { enum: item, problems } = enumModel(statement);
       problems.forEach(reportEnum);
       externalEnums.push(item);
+      if (undone) {
+        externalTypes.set(tableKey(item.identity), item);
+        documentEnums.push(item);
+      }
     };
     /** `CREATE COLLATION` in every form (ADR 0057 Decision 8). */
     const createCollation = (statement: CreateCollation | CreateCollationFrom) => {
@@ -14378,13 +14411,13 @@ const replayWalk = (
     const documentEnums = [...(from?.documentEnums ?? externalTypes.values())];
     const documentTables = [
       ...(from?.documentTables ??
-        statements.flatMap((statement) =>
+        standing.flatMap((statement) =>
           statement._tag === "DeclareExternalTable" ? [externalTableModel(statement).table] : [],
         )),
     ];
     const seed = seedExternals(
       options.externals,
-      statements,
+      standing,
       { extensions, foreignData, namespaces, publications },
       {
         databases: externalDatabases,
@@ -14567,6 +14600,96 @@ const replayWalk = (
       structure,
       temporaries,
     };
+    /**
+     * The containers that hold the state of the walk, which `copy` gives and a rollback restores:
+     * new state joins this list, or `ReplayCopy` does not type.
+     */
+    const containers = (): Omit<ReplayCopy, "dataFacts" | "diagnostics" | "removedExtensions"> => ({
+      accessMethods,
+      addedLabels,
+      adopting,
+      anyEncoding,
+      casts,
+      cluster,
+      collations,
+      comments,
+      conversions,
+      defaultPrivileges,
+      documentEnums,
+      documentTables,
+      domains,
+      enums,
+      eventTriggers,
+      extensions,
+      externalDatabases,
+      externalEnums,
+      externalExtensions,
+      externalForeignData,
+      externalFunctions,
+      externalPublicationMembers,
+      externalPublications,
+      externalRoles,
+      externalTables,
+      externalTablespaces,
+      externalTypes,
+      failed,
+      foreignData,
+      functions,
+      indexes,
+      languages,
+      namespaces,
+      operatorFamilies,
+      operators,
+      origin,
+      policies,
+      publications,
+      relations,
+      removedTypes: enumTypes.removed,
+      rules,
+      sequences,
+      statistics,
+      subscriptions,
+      tableIndexes,
+      temporaries,
+      temporarySequences,
+      textSearch,
+      transforms,
+      triggers,
+      types,
+      unpopulated,
+      unresolved,
+      views,
+    });
+    /** Saves the state of the walk; the returned function restores it. */
+    const save = (): (() => void) => {
+      const { cluster: saved, ...kept } = containers();
+      const restores = [
+        savedContents({ ...kept, declaredExtensions }),
+        savedRecord(saved, ["changes"]),
+        seed.save(),
+      ];
+      const flags = { attached, listed, membersSeen };
+      return () => {
+        restores.forEach((restore) => restore());
+        ({ attached, listed, membersSeen } = flags);
+      };
+    };
+    const saves = new Map<number, () => void>();
+    /** `BEGIN`, `COMMIT`, `ROLLBACK`, `SAVEPOINT` and `RELEASE` (ADR 0075 Decisions 3.2 to 3.4). */
+    const transact = (statement: Statement, position: number) => {
+      const { saved, target, unmatched } = transactions[position]!;
+      if (unmatched !== undefined) {
+        report(statementIdentity(statement), UnmatchedTransaction, unmatched);
+      } else if (statement._tag === "Commit") {
+        endTransaction(temporaries);
+        dropOwnedTemporarySequences();
+      } else if (statement._tag === "Rollback") {
+        saves.get(target!)!();
+      }
+      if (saved) {
+        saves.set(position, save());
+      }
+    };
     for (const [position, written] of statements.entries()) {
       if (position < (control.resume?.from ?? 0)) {
         continue;
@@ -14641,6 +14764,20 @@ const replayWalk = (
         continue;
       }
       transactionRules(statement, position);
+      // A transaction statement changes no object itself: what follows the others does not apply.
+      if (
+        statement._tag === "Begin" ||
+        statement._tag === "Commit" ||
+        statement._tag === "Rollback" ||
+        statement._tag === "Release" ||
+        statement._tag === "Savepoint"
+      ) {
+        const after = onStatement?.(position, statement, replayState);
+        transact(statement, position);
+        after?.();
+        locate(before, position);
+        continue;
+      }
       // `$n` has a value only in a SQL-standard function body and in PREPARE.
       const stray = strayParameter(statement);
       if (stray !== undefined) {
@@ -14722,12 +14859,6 @@ const replayWalk = (
             }
           : undefined;
       switch (statement._tag) {
-        case "Begin":
-          break;
-        case "Commit":
-          endTransaction(temporaries);
-          dropOwnedTemporarySequences();
-          break;
         case "CreateTemporaryTable":
           createTemporaryTable(statement);
           break;
@@ -14817,7 +14948,7 @@ const replayWalk = (
           createType(statement);
           break;
         case "DeclareExternalType":
-          declareExternalType(statement);
+          declareExternalType(statement, transactions[position]!.undone);
           break;
         case "AlterSequenceOwner":
         case "AlterSequenceOptions":
@@ -15246,7 +15377,7 @@ const replayWalk = (
           declareExternalForeignData(statement);
           break;
         case "DeclareExternalTable":
-          declareExternalTable(statement);
+          declareExternalTable(statement, transactions[position]!.undone);
           break;
         case "AlterCollationOwner":
         case "AlterCollationRefreshVersion":
@@ -15372,65 +15503,12 @@ const replayWalk = (
       locate(before, position);
     }
     const copy = (): ReplayCopy => ({
-      accessMethods,
-      addedLabels,
-      adopting,
-      anyEncoding,
-      casts,
-      cluster,
-      collations,
-      comments,
-      conversions,
+      ...containers(),
       dataFacts,
-      defaultPrivileges,
       diagnostics,
-      documentEnums,
-      documentTables,
-      domains,
-      enums,
-      eventTriggers,
-      extensions,
-      externalDatabases,
-      externalEnums,
-      externalExtensions,
-      externalForeignData,
-      externalFunctions,
-      externalPublicationMembers,
-      externalPublications,
-      externalRoles,
-      externalTables,
-      externalTablespaces,
-      externalTypes,
-      failed,
-      foreignData,
-      functions,
-      indexes,
-      languages,
-      namespaces,
-      operatorFamilies,
-      operators,
-      origin,
-      policies,
-      publications,
-      relations,
-      removedExtensions: [...extensionPositions(statements).keys()].filter(
+      removedExtensions: [...scannedExtensions.keys()].filter(
         (name) => !declaredExtensions.has(name),
       ),
-      removedTypes: enumTypes.removed,
-      rules,
-      sequences,
-      statistics,
-      subscriptions,
-      tableIndexes,
-      temporaries,
-      temporarySequences,
-      textSearch,
-      transforms,
-      triggers,
-      types,
-      unpopulated,
-      unresolved,
-      views,
     });
     const finish = (): Effect.Effect<DatabaseSchema, SchemaDiffError> => {
       seed.sync();

@@ -6256,6 +6256,18 @@ above 12 on each of its two runs, and this run agrees. The existing medians are 
 - Interim replay: the new tags, `BEGIN` with modes and `COMMIT AND CHAIN` are `NotModelledYet`.
 - Breaking: `Begin` and `Commit` moved from `codecs/session-data.ts`; the `commit` codec also reads `COMMIT PREPARED` (type `Codec<CommitStatement>`); the parse refusals "… is not supported yet" of `SAVEPOINT`, `ROLLBACK` and of `BEGIN` and `COMMIT` options are replaced by syntax errors or replay diagnostics.
 
+### Replay (PGS-02-4)
+
+`src/model/transactions.ts` reads from the statements, per position: whether a transaction is open, the start or savepoint a statement reaches, whether its state is saved and whether it is undone (T1). The walk, the flows, the current role, the scans, the envelope and the language service use it.
+
+- **Saved and restored:** every container of `ReplayCopy` (`containers` in `replayWalk`, which also gives `copy`; a missing field does not type), the declared extensions, the cluster state, what the seeded externals remember, and `attached`, `listed` and `membersSeen`. Containers are refilled in place. A document without a rollback saves nothing. The guard is `apps/syntax-coverage/tests/rollback.test.ts`.
+- **Kept:** diagnostics, data statements told to `onDataStatement`, and uses of externals: the engine runs the undone statements.
+- **Flows:** an undone statement gives a `StructureFlow` without steps that keeps its costs.
+- **Envelope** (T6): it starts at the first `BEGIN` whose transaction is not rolled back and ends at its first `COMMIT` without `AND CHAIN`.
+- **Limits:** the scans of a whole document skip undone statements, so a message about a name of an undone part may say "not declared" where it would say "declared later", and a `DECLARE EXTERNAL` there serves only the statements after it. The language service restores temporary tables only; other names of an undone part may stay known.
+- **Left for later tasks:** the 25P01 refusals (until then `SAVEPOINT` and `AND CHAIN` outside a transaction are `UnmatchedTransaction`), and `NotModelledYet` for `BEGIN` with modes, `SET TRANSACTION`, `SET SESSION CHARACTERISTICS`, `SET CONSTRAINTS` and two-phase commit.
+- **Breaking:** `COMMIT` or `ROLLBACK` without a transaction and `BEGIN` inside one are now `UnmatchedTransaction`.
+
 ### Planner decisions (PGS-02)
 
 T1. Where the transaction state comes from. Whether a transaction is open at a statement, which savepoints exist, what a rollback undoes and which gid is held depend only on the transaction statements of the document, not on the structure. One module, `model/transactions.ts`, reads them from the statements, as `model/current-role.ts` does for the role, and every reader uses it: the replay walk, the block rules, the current role, the scans made before the walk. The rules that need the structure (a partitioned target, a slot name) stay in the walk. State is per document; each document starts with no transaction.

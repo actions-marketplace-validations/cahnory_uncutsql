@@ -45,6 +45,7 @@ import {
 import { writtenClassExtension } from "./model/extensions/indexes.ts";
 import { defaultNamespace, relationIdentity } from "./model/identity.ts";
 import { schemaName } from "./model/schema-elements.ts";
+import { transactionsOf } from "./model/transactions.ts";
 import { rewriteReferences } from "./model/views.ts";
 import { declaredNames, scriptDiagnostics } from "./script-diagnostics.ts";
 import { keyOf, lifetimes } from "./script-lifetimes.ts";
@@ -1105,6 +1106,10 @@ const walk = (
     }
   };
 
+  // A rollback restores the temporary tables; the other names of an undone part stay known.
+  const transactions = transactionsOf(statements);
+  const savedTemporaries = new Map<number, ReadonlyMap<string, boolean>>();
+
   /** The statements that declare and outline nothing; returns whether `outer` is one. */
   const other = (outer: SourceNode, value: Statement, statement: number): boolean => {
     const node = outer.children.find((child) => child.kind === outer.kind) ?? outer;
@@ -1159,11 +1164,24 @@ const walk = (
         }
         return true;
       }
-      case "Commit": {
-        for (const [name, onCommitDrop] of temporaries) {
-          if (onCommitDrop) {
-            temporaries.delete(name);
+      case "Begin":
+      case "Commit":
+      case "Release":
+      case "Rollback":
+      case "Savepoint": {
+        const { saved, target, unmatched } = transactions[statement]!;
+        if (value._tag === "Commit") {
+          for (const [name, onCommitDrop] of temporaries) {
+            if (onCommitDrop) {
+              temporaries.delete(name);
+            }
           }
+        } else if (value._tag === "Rollback" && unmatched === undefined) {
+          temporaries.clear();
+          savedTemporaries.get(target!)!.forEach((drop, name) => temporaries.set(name, drop));
+        }
+        if (saved) {
+          savedTemporaries.set(statement, new Map(temporaries));
         }
         return true;
       }

@@ -442,9 +442,14 @@ To apply those migrations, also install
   `SELECT setval('sequence', last_value, is_called) FROM sequence`, between `BEGIN` and `COMMIT`.
   `ALTER SEQUENCE … RENAME TO` of an identity sequence is accepted in any document.
 
+- **Transactions**: `BEGIN`, `COMMIT`, `ROLLBACK`, `SAVEPOINT`, `RELEASE`, `ROLLBACK TO` and
+  `AND CHAIN`. What a rollback undoes leaves no trace in the schema and has no effect on data. Each
+  file has its own transaction. A statement that matches no transaction or savepoint, and a `BEGIN`
+  inside a transaction, are refused (`UnmatchedTransaction`). Limit: in the editor, the names of
+  objects (temporary tables excepted) declared in a rolled back part may stay known.
 - **Not supported yet**: other statements on a temporary table, its foreign keys, other lock modes,
-  other session statements (`SAVEPOINT`, `ROLLBACK`, `SET`, `BEGIN` or `COMMIT` with options),
-  and `DO` blocks, refused with "DO blocks are not supported yet: their body is PL/pgSQL, so write the
+  other session statements (`SET`, `SET TRANSACTION`, `SET CONSTRAINTS`, `BEGIN` with modes,
+  two-phase commit), and `DO` blocks, refused with "DO blocks are not supported yet: their body is PL/pgSQL, so write the
   statements directly".
 - **`CREATE [UNIQUE] INDEX [CONCURRENTLY] [[IF NOT EXISTS] name] ON table [USING method] (…) [INCLUDE (…)] [NULLS [NOT] DISTINCT] [WITH (…)] [TABLESPACE name] [WHERE …]`**
   on columns or expressions, with `COLLATE`, an operator class with parameters

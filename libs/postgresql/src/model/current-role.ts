@@ -1,5 +1,5 @@
 // The role a statement runs as (ADR 0074 Decision 3.2, planner decisions H1, H2 and H4). It
-// depends only on the role switches and `BEGIN` / `COMMIT` before the statement in its document,
+// depends only on the role switches and transaction statements before it in its document,
 // so it is read from the statements: the words for the running role are replaced by the name they
 // denote at every position where a statement names a role, before `CREATE SCHEMA` elements are
 // expanded. Expressions, and the names PostgreSQL reads as plain names (`COMMENT ON ROLE`,
@@ -11,6 +11,7 @@ import type { RoleOption } from "../codecs/role.ts";
 import type { Statement } from "../codecs/schema.ts";
 import { statementLocation, withRunningRoles } from "../documents.ts";
 import type { RunningRole } from "../documents.ts";
+import { transactionsOf } from "./transactions.ts";
 
 const isRoleWord = (role: string): boolean => role === "USER" || isOwnerWord(role);
 
@@ -233,14 +234,15 @@ export const applyRoleSwitches = (statements: readonly Statement[]): readonly St
   // What lasts after the transaction, and what the statement sees.
   let session: Settings = {};
   let local: Settings = {};
-  let inTransaction = false;
+  const transactions = transactionsOf(statements);
+  /** The two values after each start and savepoint that a rollback restores. */
+  const saved = new Map<number, { readonly local: Settings; readonly session: Settings }>();
   for (const [index, statement] of statements.entries()) {
     const found = statementLocation(statements, index).document ?? 0;
     if (found !== document) {
       document = found;
       session = {};
       local = {};
-      inTransaction = false;
     }
     const current = local.role ?? local.session;
     const running: RunningRole | undefined =
@@ -249,11 +251,14 @@ export const applyRoleSwitches = (statements: readonly Statement[]): readonly St
         : { current, ...(local.session === undefined ? {} : { session: local.session }) };
     rewritten.push(withNames(statement, running ?? {}));
     roles.push(running);
-    if (statement._tag === "Begin") {
-      inTransaction = true;
-    } else if (statement._tag === "Commit") {
-      inTransaction = false;
+    const transaction = transactions[index]!;
+    if (statement._tag === "Commit") {
+      // `LOCAL` ends with the transaction, `AND CHAIN` included.
       local = session;
+    } else if (statement._tag === "Rollback") {
+      if (transaction.target !== undefined) {
+        ({ local, session } = saved.get(transaction.target)!);
+      }
     } else {
       const next = switched(statement, local);
       if (next !== undefined) {
@@ -262,10 +267,13 @@ export const applyRoleSwitches = (statements: readonly Statement[]): readonly St
           // Each of the two values has its own `LOCAL` override.
           session = switched(statement, session)!;
           local = next;
-        } else if (inTransaction) {
+        } else if (transaction.open) {
           local = next;
         }
       }
+    }
+    if (transaction.saved) {
+      saved.set(index, { local, session });
     }
   }
   return withRunningRoles(statements, rewritten, roles);

@@ -187,11 +187,6 @@ test("encoding refuses empty lists", () => {
 test("replay ignores none of the forms it does not model yet", () => {
   for (const written of [
     "BEGIN READ ONLY",
-    "COMMIT AND CHAIN",
-    "ROLLBACK",
-    "ROLLBACK TO a",
-    "SAVEPOINT a",
-    "RELEASE a",
     "SET TRANSACTION READ ONLY",
     "SET SESSION CHARACTERISTICS AS TRANSACTION READ ONLY",
     "SET CONSTRAINTS ALL DEFERRED",

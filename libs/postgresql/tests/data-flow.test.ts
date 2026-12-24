@@ -642,7 +642,7 @@ CREATE TABLE t (a integer, g integer GENERATED ALWAYS AS (k(a)) STORED)`;
 
 test("COMMIT empties the ON COMMIT DELETE ROWS temporary tables and keeps the others", () => {
   const temporary = (clause: string) =>
-    `CREATE TEMP TABLE x (a integer) ${clause}; INSERT INTO x (a) VALUES (1); COMMIT;`;
+    `BEGIN; CREATE TEMP TABLE x (a integer) ${clause}; INSERT INTO x (a) VALUES (1); COMMIT;`;
   const at = (sql: string) => {
     const found = flows(sql).filter(
       (flow) => flow._tag === "DataFlow" && flow.write === "truncate",
@@ -653,9 +653,10 @@ test("COMMIT empties the ON COMMIT DELETE ROWS temporary tables and keeps the ot
   assert.deepEqual(at(temporary("ON COMMIT PRESERVE ROWS")), []);
   assert.deepEqual(at(temporary("")), []);
   assert.deepEqual(at(temporary("ON COMMIT DROP")), []);
-  assert.deepEqual(at("CREATE TEMP TABLE y ON COMMIT DELETE ROWS AS SELECT 1 AS a; COMMIT;"), [
-    { name: "y", schema: "pg_temp" },
-  ]);
+  assert.deepEqual(
+    at("BEGIN; CREATE TEMP TABLE y ON COMMIT DELETE ROWS AS SELECT 1 AS a; COMMIT;"),
+    [{ name: "y", schema: "pg_temp" }],
+  );
 });
 
 test("a NOT ENFORCED foreign key adds no side write; a NOT VALID one still does (D8)", () => {

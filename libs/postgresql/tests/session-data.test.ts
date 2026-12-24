@@ -52,10 +52,11 @@ test("a temporary table lasts until its DROP, its COMMIT or the end of the scrip
   const read = "INSERT INTO x (a) SELECT a FROM pg_temp.x";
   // The read resolves: the only diagnostic is the data statement outside the envelope.
   assert.deepEqual(codes(`BEGIN; ${temporary}; COMMIT; ${read};`), ["DataStatementAfterCommit@3"]);
-  assert.deepEqual(model(`${temporary}; COMMIT; ${read};`), model(""));
-  assert.deepEqual(codes(`${temporary} ON COMMIT DROP; COMMIT; ${read};`), [
-    "UndeclaredTable@2",
-    "UndeclaredTable@2",
+  assert.deepEqual(model(`${temporary}; ${read};`), model(""));
+  assert.deepEqual(codes(`BEGIN; ${temporary} ON COMMIT DROP; COMMIT; ${read};`), [
+    "DataStatementAfterCommit@3",
+    "UndeclaredTable@3",
+    "UndeclaredTable@3",
   ]);
   assert.deepEqual(codes(`${temporary}; DROP TABLE x; DROP TABLE pg_temp.x;`), [
     "UndeclaredTable@2",
