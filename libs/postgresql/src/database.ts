@@ -877,6 +877,7 @@ import {
   sequenceSyntax,
 } from "./model/sequences.ts";
 import { serialColumns } from "./model/serial.ts";
+import { sessionSettingRefusal } from "./model/session-settings.ts";
 import { constraintProblem } from "./model/set-constraints.ts";
 import {
   byStatistics,
@@ -14949,7 +14950,7 @@ const replayWalk = (
         locate(before, position);
         continue;
       }
-      // Planner decision S12 of PGS-03: replay models no setting yet.
+      // A setting replay accepts changes no object (ADR 0075 Decision 5.6).
       if (
         statement._tag === "SetSetting" ||
         statement._tag === "ResetSetting" ||
@@ -14957,11 +14958,12 @@ const replayWalk = (
         statement._tag === "ShowSetting" ||
         statement._tag === "ShowAllSettings"
       ) {
-        report(
-          statementIdentity(statement),
-          NotModelledYet,
-          `${commandTag(statement)} ${"name" in statement ? statement.name : "ALL"} is not modelled yet`,
-        );
+        const refused = sessionSettingRefusal(statement);
+        if (refused === undefined) {
+          onStatement?.(position, statement, replayState)?.();
+        } else {
+          report(statementIdentity(statement), refused.code, refused.message);
+        }
         locate(before, position);
         continue;
       }

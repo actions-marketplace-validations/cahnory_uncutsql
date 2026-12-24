@@ -15,14 +15,14 @@ export interface RoleSettingRefusal {
 }
 
 /** Settings `pg_settings` hides and a function `SET` does not read, with their contexts. */
-const hiddenContexts: ReadonlyMap<string, string> = new Map([
+export const hiddenContexts: ReadonlyMap<string, string> = new Map([
   ["is_superuser", "internal"],
   ["seed", "user"],
   ["ssl_renegotiation_limit", "user"],
 ]);
 
 /** The `GUC_NO_RESET` settings. */
-const notResettable: ReadonlySet<string> = new Set([
+export const notResettable: ReadonlySet<string> = new Set([
   "seed",
   "transaction_deferrable",
   "transaction_isolation",
@@ -30,7 +30,7 @@ const notResettable: ReadonlySet<string> = new Set([
 ]);
 
 /** Why a setting of a context cannot be stored; the other contexts (`user`, `superuser`) can. */
-const contextRefusals: ReadonlyMap<string, string> = new Map([
+export const contextRefusals: ReadonlyMap<string, string> = new Map([
   ["backend", "cannot be set after connection start"],
   ["internal", "cannot be changed"],
   ["postmaster", "cannot be changed without restarting the server"],

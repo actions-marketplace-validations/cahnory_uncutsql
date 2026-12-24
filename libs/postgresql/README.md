@@ -462,8 +462,15 @@ To apply those migrations, also install
   prepare, or one prepared before a later structural statement; write the statements in a plain
   transaction. Limit: in the editor, the names of
   objects (temporary tables excepted) declared in a rolled back part may stay known.
+- **Session settings**: `SET`, `RESET` and `SHOW` are checked against PostgreSQL's parameters: an
+  unknown name (`UndeclaredParameter`), a value of the wrong type or out of range, and a parameter
+  that cannot be changed in a session (`IncompatibleChange`) are refused with PostgreSQL's message.
+  `SET standard_conforming_strings` off and `SET transform_null_equals` on are refused
+  (`OpaqueStatement`). A setting that changes how later statements read or run (`search_path`,
+  `TimeZone`, `DateStyle`, `session_replication_role`, the transaction modes and the like) can only
+  be set to its start value for now (`NotModelledYet`). A migration driver still refuses all of them.
 - **Not supported yet**: other statements on a temporary table, its foreign keys, other lock modes,
-  `SET`, `RESET` and `SHOW` of settings (parsed, refused with `NotModelledYet`), and `DO` blocks, refused with "DO blocks are not supported yet: their body is PL/pgSQL, so write the
+  and `DO` blocks, refused with "DO blocks are not supported yet: their body is PL/pgSQL, so write the
   statements directly".
 - **`CREATE [UNIQUE] INDEX [CONCURRENTLY] [[IF NOT EXISTS] name] ON table [USING method] (…) [INCLUDE (…)] [NULLS [NOT] DISTINCT] [WITH (…)] [TABLESPACE name] [WHERE …]`**
   on columns or expressions, with `COLLATE`, an operator class with parameters

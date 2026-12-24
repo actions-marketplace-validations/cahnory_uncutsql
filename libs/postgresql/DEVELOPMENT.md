@@ -4299,7 +4299,7 @@ it was taken from the 18.7 binary's strings and checked natively, name by name (
 
 `model/builtin-functions.ts` no longer lists names; it keeps `builtinResultColumns`, the set-returning and trigger lists, and re-exports the name sets from the catalog. `migration/casts.ts` is a view of the catalog since PGE-05-3.
 
-- settings: the names of `pg_settings` without a dot (`builtinSettings()`, PGO-06-1; see CREATE FUNCTION options) and their `context` (`builtinSettingContexts()`, PGP-03-5).
+- settings: the rows of `pg_settings` without a dot: name, `context`, `vartype`, `unit`, `min_val`, `max_val`, `enumvals` and `boot_val` (`builtinSettings()`, PGO-06-1; `builtinSettingContexts()`, PGP-03-5; `builtinSettingParameters()`, PGS-03-3). A `boot_val` that depends on the platform or build (compiled values, `lc_*`, paths and the names listed in the query) is left out, as are the `enumvals` of the parameters whose list depends on the platform.
 
 - initial access lists (ADR 0074 Decision 5.4, planner decision F6; PGP-05-4): the `pg_catalog` routines and types and the languages whose list on a fresh server differs from `acldefault` (`builtinInitialAccess(kind, name, argumentTypes)`). 18.7 has 66 routines and no type or language. A row is kind, name, argument types and `grantee=PRIVILEGE` items; the empty grantee is the owner (the bootstrap superuser, never named), and every item is granted by it. The query:
 
@@ -6363,6 +6363,20 @@ Dropped: `SESSION` (kept by the role switches), `=` (printed `TO`), a `+` sign. 
 
 Refused: `SET role` or `session_authorization` with several values or an empty name; an interval field other than `HOUR`, `HOUR TO MINUTE` or `MINUTE`; an unquoted key word as a `TIME ZONE` value. Parameter names and values are not checked yet.
 
-Replay answers `NotModelledYet` for the five setting nodes. The driver refuses all of them as `not allowed in a migration`, and the role parameters with the role-switch reason.
+The driver refuses all of them as `not allowed in a migration`, and the role parameters with the role-switch reason.
 
 Breaking changes: these statements no longer fail to parse (`The SET <word> statement … is not supported yet` is gone); `codecs/session-role.ts` is gone; grammar rules `setRole` and `resetRole` are `setSetting` and `resetSetting`, beside the new `showSetting`; `PostgresNames` gains `identifier`.
+
+### Parameters (PGS-03-3)
+
+`sessionSettingRefusal` (`model/session-settings.ts`) checks a parameter statement in PostgreSQL's order: the number of values (`settingText`), the name (`parameterName`), the context (`contextRefusals`, `SET` and `RESET`), the reset of `seed` and `transaction_*`, then the value. A dotted name has no row and takes any value. The parameters `pg_settings` hides (`is_superuser`, `role`, `seed`, `session_authorization`, `ssl_renegotiation_limit`) and the enum spellings `enumvals` omits are hand-written tables there. An integer constant written in another base or with `_` reaches the setting in decimal, as the lexer reads it.
+
+A statement that passes changes no object and lowers to a structure flow without steps. A setting of ADR 0075 Decisions 5.4 and 5.5, and `transaction_read_only`, `transaction_isolation` and `transaction_deferrable` (S11), are compared after `parameterValue` with their start value: another value is `NotModelledYet` (S12), or `OpaqueStatement` for `standard_conforming_strings` and `transform_null_equals`. `FROM CURRENT` changes nothing and is accepted.
+
+**Unchecked string values** (S5; `uncheckedStrings` in the native test): `TimeZone`, `application_name`, `default_table_access_method`, `default_tablespace`, `default_text_search_config`, `dynamic_library_path`, `extension_control_path`, `lc_messages`, `lc_monetary`, `lc_numeric`, `lc_time`, `local_preload_libraries`, `output_plugin_libraries`, `search_path`, `session_preload_libraries`, `temp_tablespaces`, `timezone_abbreviations`. Free text, or data of the server, or (`default_*`, `temp_tablespaces`) a model check that comes with the task that models the setting.
+
+**Known limits.** Also unchecked: the resource manager names of `wal_consistency_checking`, and a `client_encoding` the server cannot convert to. Privileges are not checked. `ALTER ROLE`, `ALTER DATABASE`, `ALTER SYSTEM` and function `SET` still do not check values.
+
+Tests: `tests/session-settings.test.ts`, `tests/native/session-settings.ts`.
+
+Breaking changes: `SET`, `RESET` and `SHOW` of a parameter are no longer all `NotModelledYet`.
