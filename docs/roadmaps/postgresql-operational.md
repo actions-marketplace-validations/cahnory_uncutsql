@@ -71,18 +71,18 @@ Decided 2026-12-12 (Claude, under the user's delegation for the PostgreSQL roadm
 
 ## Milestones
 
-| ID     | Owner                | Depends on             | Deliverable                                                                      | Relative effort | Status     |
-| ------ | -------------------- | ---------------------- | -------------------------------------------------------------------------------- | --------------- | ---------- |
-| PGS-01 | Docs                 | —                      | ADR 0075 accepted, speed budget, earlier roadmaps hand-over                      | Low             | ✅ Done    |
-| PGS-02 | PostgreSQL / harness | PGS-01                 | Transactions, savepoints, two-phase commit, transaction-block rules              | Medium–high     | ✅ Done    |
-| PGS-03 | PostgreSQL           | PGS-02                 | Session settings: `SET`, `RESET`, `SHOW`, `set_config`                           | Medium–high     | ✅ Done    |
-| PGS-04 | PostgreSQL / harness | PGS-03                 | Prepared statements and cursors, `WHERE CURRENT OF`, `CREATE TABLE … AS EXECUTE` | Medium–high     | ⏳ Pending |
-| PGS-05 | PostgreSQL           | PGS-02                 | `COPY`                                                                           | Medium          | ⏳ Pending |
-| PGS-06 | PostgreSQL           | PGS-02                 | Maintenance; `DISCARD`, `LOAD` and notifications                                 | Medium          | ⏳ Pending |
-| PGS-07 | PostgreSQL           | PGS-04, PGS-05, PGS-06 | `EXPLAIN`, `LOCK`, `DO` and `CALL`                                               | Medium          | ⏳ Pending |
-| PGS-08 | Driver               | PGS-07                 | What a migration may run: allowlist, refusals, session start                     | Medium          | ⏳ Pending |
-| PGS-09 | Driver / PostgreSQL  | PGS-08                 | Statements after the transaction: steps, progress, cleanup, resumption           | High            | ⏳ Pending |
-| PGS-10 | Harness / all        | PGS-02..09             | Rejection probes, 100%, end state, documentation, release                        | Medium          | ⏳ Pending |
+| ID     | Owner                | Depends on             | Deliverable                                                                      | Relative effort | Status         |
+| ------ | -------------------- | ---------------------- | -------------------------------------------------------------------------------- | --------------- | -------------- |
+| PGS-01 | Docs                 | —                      | ADR 0075 accepted, speed budget, earlier roadmaps hand-over                      | Low             | ✅ Done        |
+| PGS-02 | PostgreSQL / harness | PGS-01                 | Transactions, savepoints, two-phase commit, transaction-block rules              | Medium–high     | ✅ Done        |
+| PGS-03 | PostgreSQL           | PGS-02                 | Session settings: `SET`, `RESET`, `SHOW`, `set_config`                           | Medium–high     | ✅ Done        |
+| PGS-04 | PostgreSQL / harness | PGS-03                 | Prepared statements and cursors, `WHERE CURRENT OF`, `CREATE TABLE … AS EXECUTE` | Medium–high     | 🚧 In progress |
+| PGS-05 | PostgreSQL           | PGS-02                 | `COPY`                                                                           | Medium          | ⏳ Pending     |
+| PGS-06 | PostgreSQL           | PGS-02                 | Maintenance; `DISCARD`, `LOAD` and notifications                                 | Medium          | ⏳ Pending     |
+| PGS-07 | PostgreSQL           | PGS-04, PGS-05, PGS-06 | `EXPLAIN`, `LOCK`, `DO` and `CALL`                                               | Medium          | ⏳ Pending     |
+| PGS-08 | Driver               | PGS-07                 | What a migration may run: allowlist, refusals, session start                     | Medium          | ⏳ Pending     |
+| PGS-09 | Driver / PostgreSQL  | PGS-08                 | Statements after the transaction: steps, progress, cleanup, resumption           | High            | ⏳ Pending     |
+| PGS-10 | Harness / all        | PGS-02..09             | Rejection probes, 100%, end state, documentation, release                        | Medium          | ⏳ Pending     |
 
 ```mermaid
 flowchart TD
@@ -98,6 +98,7 @@ flowchart TD
     classDef done fill:#d3f9d8,stroke:#2b8a3e,color:#1b4332
     classDef active fill:#fff3bf,stroke:#e67700,color:#5c3c00
     class S1,S2,S3 done
+    class S4 active
 ```
 
 Green nodes are done, yellow nodes are in progress. The task that starts a milestone marks it in progress, and the task that ticks its last checklist item marks it done.
@@ -164,6 +165,8 @@ Green nodes are done, yellow nodes are in progress. The task that starts a miles
 - [ ] `DECLARE` with every option, `FETCH` and `MOVE` in every direction, `CLOSE name | ALL`: lifetimes, `WITH HOLD`, rollbacks, refusals of Decision 7.1 and 7.3, `UndeclaredCursor`, `DuplicateCursor`.
 - [ ] `UPDATE` and `DELETE … WHERE CURRENT OF`: one flow on the target, rows `filtered` by an `OpaqueCondition`; the 24000 refusals (Decision 7.4). The cursor `NotModelledYet` of `model/data-resolution.ts` goes.
 - [ ] The cursor and prepared-statement forms join the transaction-block rules (25P01 for `DECLARE` without `WITH HOLD`).
+
+**Status:** in progress 2026-12-24; planner decisions E1 to E12 recorded, see [Prepared statements and cursors in `libs/postgresql/DEVELOPMENT.md`](../../libs/postgresql/DEVELOPMENT.md#prepared-statements-and-cursors-adr-0075-decisions-6-and-7-pgs-04).
 
 **Acceptance:** the coverage report shows `Prepared statements` and `Cursors` covered and modelled, `CREATE TABLE AS` and the `WHERE CURRENT OF` forms of `UPDATE` and `DELETE` modelled. A native test compares the table `CREATE TABLE … AS EXECUTE` creates with replay's; differential tests compare the row `WHERE CURRENT OF` writes.
 **Depends on:** PGS-03
