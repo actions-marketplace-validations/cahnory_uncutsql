@@ -2,6 +2,7 @@
 // table is kept apart from the structure, which never holds it.
 import { tableKey } from "@uncutsql/core";
 import type { DatabaseSequence, DatabaseTable } from "@uncutsql/core";
+import { isRecord } from "@uncutsql/core/utils";
 
 import type { Statement } from "../codecs/schema.ts";
 import type { LockTable } from "../codecs/session-data.ts";
@@ -98,6 +99,52 @@ export const temporaryTarget = (
     default:
       return undefined;
   }
+};
+
+/** The tags whose `name` is a relation they read or write. */
+const namingTags: ReadonlySet<unknown> = new Set([
+  "Delete",
+  "Insert",
+  "LockTable",
+  "Merge",
+  "Update",
+]);
+
+/**
+ * Whether `statement` creates a temporary object or names one of them, which stops
+ * `PREPARE TRANSACTION` (ADR 0075 planner decision T11).
+ */
+export const usesTemporaries = (
+  statement: Statement,
+  temporaries: Temporaries,
+  sequences: TemporarySequences,
+): boolean => {
+  const named = ({ name, schema }: Readonly<Record<string, unknown>>): boolean =>
+    typeof name === "string" &&
+    (schema === temporarySchema ||
+      temporaryOf(temporaries, schema as string | undefined, name) !== undefined ||
+      temporarySequenceOf(sequences, schema as string | undefined, name) !== undefined);
+  const visit = (node: unknown): boolean => {
+    if (Array.isArray(node)) {
+      return node.some(visit);
+    }
+    if (!isRecord(node)) {
+      return false;
+    }
+    const { _tag, persistence, schema, table, tables, temporary } = node;
+    return (
+      _tag === "CreateTemporaryTable" ||
+      temporary === true ||
+      persistence === "TEMP" ||
+      persistence === "TEMPORARY" ||
+      schema === temporarySchema ||
+      (typeof table === "string" && named({ name: table, schema })) ||
+      (namingTags.has(_tag) && named(node)) ||
+      (Array.isArray(tables) && tables.some((item) => isRecord(item) && named(item))) ||
+      Object.values(node).some(visit)
+    );
+  };
+  return visit(statement);
 };
 
 export const externalTable = (state: Structure, key: string): DatabaseTable | undefined =>

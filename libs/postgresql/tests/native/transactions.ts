@@ -9,7 +9,8 @@ import { SchemaDiffError } from "@uncutsql/core";
 
 import { dialect } from "../../src/index.ts";
 import { catalogSnapshot } from "./catalog.ts";
-import type { Native } from "./expand-contract.ts";
+import { values } from "./expand-contract.ts";
+import type { Client, Native } from "./expand-contract.ts";
 import { outcome } from "./function-languages.ts";
 import type { NativeServer } from "./server.ts";
 import { throughModel } from "./table-properties.ts";
@@ -42,6 +43,13 @@ CREATE INDEX t_b ON t (b);
 COMMIT;`,
   ],
 ];
+
+/** Changes that lock no existing table against the catalog queries. */
+const preparedChanges = `CREATE TABLE u (id serial PRIMARY KEY, x e);
+CREATE TYPE f AS ENUM ('b');
+CREATE INDEX t_b ON t (b);
+ALTER SEQUENCE q INCREMENT BY 5;
+COMMENT ON TABLE t IS 'gone';`;
 
 const table = "CREATE TABLE t (a integer)";
 const partitioned = [
@@ -355,6 +363,98 @@ const lastDiagnostics = (script: readonly string[]) => {
 };
 
 export const transactionTests = (native: Native, server: NativeServer): void => {
+  /**
+   * A test of prepared transactions, on its own database with a gid of its own. What it leaves
+   * prepared is ended, also on failure: it would block dropping the database.
+   */
+  const twoPhase = (name: string, body: (client: Client, gid: string) => Promise<void>) =>
+    native(name, (t) =>
+      server.withDatabase(async (client) => {
+        const [[max]] = (await values(client, "SHOW max_prepared_transactions")) as [[string]];
+        if (max === "0") {
+          t.skip("max_prepared_transactions is 0 on this server");
+          return;
+        }
+        try {
+          await body(client, `uncutsql_${process.pid}`);
+        } finally {
+          await client.query("ROLLBACK");
+          const left = await values(
+            client,
+            "SELECT gid FROM pg_prepared_xacts WHERE database = current_database()",
+          );
+          for (const [gid] of left) {
+            await client.query(`ROLLBACK PREPARED ${client.escapeLiteral(gid as string)}`);
+          }
+        }
+      }),
+    );
+  /** The engine's catalog is the one of the model of `script`, written back. */
+  const sameCatalog = async (client: Client, script: string) => {
+    const direct = await catalogSnapshot(client);
+    const written = await throughModel(script);
+    await server.withDatabase(async (other) => {
+      await other.query(written);
+      assert.deepEqual(await catalogSnapshot(other), direct, written);
+    });
+  };
+  for (const end of ["COMMIT", "ROLLBACK"]) {
+    twoPhase(`after ${end} PREPARED, the catalog is the model's`, async (client, gid) => {
+      const script = `${setup}BEGIN;\n${preparedChanges}\nPREPARE TRANSACTION '${gid}';`;
+      for (const statement of script.split(";\n")) {
+        await client.query(statement);
+      }
+      // A catalog query that needs a lock the prepared transaction holds fails instead of waiting.
+      await client.query("SET lock_timeout = '10s'");
+      await sameCatalog(client, script);
+      const last = `${end} PREPARED '${gid}';`;
+      await client.query(last);
+      await sameCatalog(client, `${script}\n${last}`);
+    });
+  }
+
+  twoPhase("PREPARE TRANSACTION keeps what COMMIT keeps of the session", async (client, gid) => {
+    await client.query("BEGIN");
+    await client.query("SET ROLE pg_monitor");
+    await client.query("SET LOCAL work_mem = '7MB'");
+    await client.query("SET statement_timeout = '13s'");
+    await client.query(`PREPARE TRANSACTION '${gid}'`);
+    assert.deepEqual(
+      await values(
+        client,
+        "SELECT current_role, current_setting('work_mem') = '7MB', current_setting('statement_timeout')",
+      ),
+      [["pg_monitor", false, "13s"]],
+    );
+    await client.query("RESET ROLE");
+  });
+
+  twoPhase("two-phase commit: the refusals are the engine's", async (client, gid) => {
+    const prepare = `PREPARE TRANSACTION '${gid}'`;
+    await client.query("BEGIN");
+    await client.query(prepare);
+    const states = new Map([
+      ["IncompatibleChange", ["42710", "0A000"]],
+      ["InTransactionBlock", ["25001"]],
+    ]);
+    for (const script of [
+      ["BEGIN", prepare],
+      ["BEGIN", "CREATE TEMP TABLE d (a integer)", prepare],
+      ["BEGIN", `COMMIT PREPARED '${gid}'`],
+      ["BEGIN", `ROLLBACK PREPARED '${gid}'`],
+    ]) {
+      for (const statement of script.slice(0, -1)) {
+        await client.query(statement);
+      }
+      const engine = await outcome(client, script.at(-1)!);
+      await client.query("ROLLBACK");
+      // The first statements prepare the gid the script meets.
+      const [found] = lastDiagnostics(["BEGIN", prepare, ...script]);
+      assert.ok(states.get(found!.code)?.includes(engine!.code), script.join("; "));
+      assert.equal(found!.message, engine!.text, script.join("; "));
+    }
+  });
+
   /** Each script on its own database: the engine and replay refuse its last statement alike. */
   const agree = async (scripts: readonly (readonly string[])[]) => {
     const failures: string[] = [];
@@ -427,12 +527,7 @@ export const transactionTests = (native: Native, server: NativeServer): void => 
         for (const statement of script.split(";\n")) {
           await client.query(statement);
         }
-        const direct = await catalogSnapshot(client);
-        const written = await throughModel(script);
-        await server.withDatabase(async (other) => {
-          await other.query(written);
-          assert.deepEqual(await catalogSnapshot(other), direct, written);
-        });
+        await sameCatalog(client, script);
       }),
     );
   }

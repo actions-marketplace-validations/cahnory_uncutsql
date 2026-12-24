@@ -1,10 +1,12 @@
 // The transaction state of each document (ADR 0075 Decisions 3 and 4, planner decisions T1, T2
-// and T9). Whether a transaction is open, which savepoints exist, what a rollback undoes and the
+// and T9). Whether a transaction is open, which savepoints exist, what a rollback undoes, which
+// gids are held and the
 // modes depend only on the statements, so they are read from them. Each document starts with no
 // transaction and the session's default modes.
 import type { Statement } from "../codecs/schema.ts";
 import type { TransactionMode } from "../codecs/transaction.ts";
 import { statementLocation } from "../documents.ts";
+import { selectIntoTable } from "./query-result-types.ts";
 
 /** The modes of a transaction, or the session's defaults for the next ones. */
 interface Modes {
@@ -95,10 +97,22 @@ const setMode = (
 
 /** The transaction state at one statement. */
 export interface TransactionPosition {
+  /** The `PREPARE TRANSACTION` whose held state this `COMMIT PREPARED` applies. */
+  readonly applies?: number;
+  /**
+   * The `COMMIT PREPARED` that applies this statement: one of the transaction it commits, or the
+   * `PREPARE TRANSACTION` itself, whose reached state the walk then holds.
+   */
+  readonly committedBy?: number;
   /** Whether a transaction is open before the statement. */
   readonly open: boolean;
   /** Whether the statement runs in a read-only transaction, its own one outside a block. */
   readonly readOnly: boolean;
+  /** Why a two-phase statement is refused, for a reason the statements alone give. */
+  readonly refused?: {
+    readonly code: "IncompatibleChange" | "OpaqueStatement";
+    readonly message: string;
+  };
   /** Why PostgreSQL refuses the modes of a `SET TRANSACTION` (25001). */
   readonly refusedModes?: string;
   /** Whether a later statement of the document restores the state found after this one. */
@@ -112,6 +126,62 @@ export interface TransactionPosition {
   readonly undone: boolean;
   /** Why the statement matches no transaction or savepoint, in PostgreSQL's words. */
   readonly unmatched?: string;
+}
+
+/**
+ * The statements that change no structure: data, session and transaction ones (planner decision
+ * T11). `SELECT … INTO`, which creates a table, is structural.
+ */
+const nonStructural: ReadonlySet<Statement["_tag"]> = new Set([
+  "Begin",
+  "Commit",
+  "CommitPrepared",
+  "Delete",
+  "Insert",
+  "LockTable",
+  "Merge",
+  "Prepare",
+  "PrepareTransaction",
+  "RefreshMaterializedView",
+  "Release",
+  "ResetRole",
+  "ResetSessionAuthorization",
+  "Rollback",
+  "RollbackPrepared",
+  "Savepoint",
+  "SequencePositionCopy",
+  "SetConstraints",
+  "SetRole",
+  "SetSessionAuthorization",
+  "SetSessionCharacteristics",
+  "SetTransaction",
+  "Truncate",
+  "Update",
+]);
+
+const isStructural = (statement: Statement): boolean =>
+  statement._tag === "QueryStatement"
+    ? selectIntoTable(statement) !== undefined
+    : !nonStructural.has(statement._tag);
+
+/** The statements that only move the transaction: they have nothing to hold. */
+const transactionControl: ReadonlySet<Statement["_tag"]> = new Set([
+  "Begin",
+  "Commit",
+  "CommitPrepared",
+  "PrepareTransaction",
+  "Release",
+  "Rollback",
+  "RollbackPrepared",
+  "Savepoint",
+  "SetSessionCharacteristics",
+  "SetTransaction",
+]);
+
+/** A transaction prepared under a gid: its `PREPARE TRANSACTION` and what it did. */
+interface Hold {
+  readonly prepare: number;
+  readonly statements: readonly number[];
 }
 
 /** An open transaction (no name) or savepoint, with what a rollback to it gives back. */
@@ -138,12 +208,16 @@ export const transactionsOf = (
   // The modes of the open transaction, and whether it has taken its snapshot.
   let modes = startModes;
   let queried = false;
+  // The prepared transactions by gid, and the positions that changed the structure.
+  let holds = new Map<string, Hold>();
+  const changes = new Set<number>();
   for (const [position, statement] of statements.entries()) {
     const own = statementLocation(statements, position).document ?? 0;
     if (own !== document) {
       document = own;
       frames = [];
       defaults = startModes;
+      holds = new Map();
     }
     const open = frames.length > 0;
     const at: (typeof found)[number] = {
@@ -153,6 +227,9 @@ export const transactionsOf = (
       undone: false,
     };
     found.push(at);
+    if (isStructural(statement)) {
+      changes.add(position);
+    }
     defaults = defaultModes(statement).reduce(withMode, defaults);
     if (open && takesSnapshot(statement)) {
       queried = true;
@@ -179,7 +256,80 @@ export const transactionsOf = (
       }
       return index;
     };
+    /**
+     * Ends the hold of `gid` outside a transaction block; refused when this document holds none,
+     * or when the structure changed since it was prepared.
+     */
+    const release = (gid: string): Hold | undefined => {
+      if (at.open) {
+        return undefined;
+      }
+      const hold = holds.get(gid);
+      holds.delete(gid);
+      const stale =
+        hold !== undefined &&
+        [...changes].some((changed) => changed > hold.prepare && !found[changed]!.undone);
+      if (hold === undefined || stale) {
+        at.refused = {
+          code: "OpaqueStatement",
+          message: `${
+            stale
+              ? `the structure changed since PREPARE TRANSACTION '${gid}'`
+              : `this document holds no prepared transaction '${gid}': another session holds changes no check can see`
+          }; write the statements in a plain transaction`,
+        };
+        return undefined;
+      }
+      return hold;
+    };
     switch (statement._tag) {
+      case "PrepareTransaction": {
+        if (!at.open) {
+          at.unmatched = none;
+          break;
+        }
+        const { gid } = statement;
+        const start = frames[0]!.at;
+        if (holds.has(gid)) {
+          at.refused = {
+            code: "IncompatibleChange",
+            message: `transaction identifier "${gid}" is already in use`,
+          };
+        } else {
+          holds.set(gid, {
+            prepare: position,
+            statements: found.flatMap((item, held) =>
+              held > start &&
+              held < position &&
+              !item.undone &&
+              !transactionControl.has(statements[held]!._tag)
+                ? [held]
+                : [],
+            ),
+          });
+        }
+        // The state is restored as by a rollback; the session's defaults stay, as after a commit.
+        reach(frames[0]!, true);
+        frames = [];
+        break;
+      }
+      case "CommitPrepared": {
+        const hold = release(statement.gid);
+        if (hold !== undefined) {
+          at.applies = hold.prepare;
+          for (const held of [...hold.statements, hold.prepare]) {
+            found[held]!.committedBy = position;
+          }
+          if (hold.statements.some((held) => changes.has(held))) {
+            changes.add(position);
+          }
+        }
+        break;
+      }
+      case "RollbackPrepared": {
+        release(statement.gid);
+        break;
+      }
       case "Begin": {
         if (at.open) {
           at.unmatched = "there is already a transaction in progress";
@@ -329,6 +479,7 @@ const blockedForms: BlockedForms = {
   AlterSystem: () => ({ what: "ALTER SYSTEM" }),
   AlterTable: (statement) =>
     detachesConcurrently(statement) ? { what: "ALTER TABLE ... DETACH CONCURRENTLY" } : undefined,
+  CommitPrepared: () => ({ what: "COMMIT PREPARED" }),
   CreateDatabase: () => ({ what: "CREATE DATABASE" }),
   CreateIndex: ({ concurrently }) =>
     concurrently === true ? concurrentIndex("CREATE INDEX CONCURRENTLY") : undefined,
@@ -343,6 +494,7 @@ const blockedForms: BlockedForms = {
   DropSubscription: ({ name }, { hasSlot }) =>
     hasSlot(name) ? afterChecks("DROP SUBSCRIPTION") : undefined,
   DropTablespace: () => ({ what: "DROP TABLESPACE" }),
+  RollbackPrepared: () => ({ what: "ROLLBACK PREPARED" }),
 };
 
 /** How PostgreSQL refuses `statement` inside a transaction block, if it does. */
@@ -363,13 +515,20 @@ export const isStep = (statement: Statement): boolean =>
   (statement._tag === "CommentOn" && statement.target.kind === "INDEX") ||
   detachesConcurrently(statement);
 
-/** The statements that no rollback undoes, for the scans made over a whole document. */
+/**
+ * Whether the scans made over a whole document skip the statement: a rollback or a prepared
+ * transaction undoes it and no `COMMIT PREPARED` applies it.
+ */
+export const isDiscarded = ({ committedBy, undone }: TransactionPosition): boolean =>
+  undone && committedBy === undefined;
+
+/** The statements whose effect stands, for the scans made over a whole document. */
 export const standingStatements = (
   statements: readonly Statement[],
   transactions: readonly TransactionPosition[] = transactionsOf(statements),
 ): readonly Statement[] =>
-  transactions.some((item) => item.undone)
-    ? statements.filter((_, position) => !transactions[position]!.undone)
+  transactions.some(isDiscarded)
+    ? statements.filter((_, position) => !isDiscarded(transactions[position]!))
     : statements;
 
 /** A copy of a map, with the lists it holds. */

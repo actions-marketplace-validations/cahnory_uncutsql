@@ -8,7 +8,7 @@ Each form of the PostgreSQL 18 grammar has example statements (probes) that the 
 
 Coverage: **92.1%**. Of 1856 forms, 1710 are covered, 1 partial and 145 missing; 3611 of 3989 probes parse.
 
-Modelled: **91.6%**. Of 3989 probes, 3582 are modelled, 15 refused by design, 5 not modelled yet, 9 blocked by setup and 0 defects; 378 do not parse.
+Modelled: **91.8%**. Of 3989 probes, 3583 are modelled, 17 refused by design, 2 not modelled yet, 9 blocked by setup and 0 defects; 378 do not parse.
 
 Rejection probes: the dialect refuses 1219 of 1219.
 
@@ -88,7 +88,7 @@ Model defects: none.
 | [MERGE](#merge) | 100.0% | 22 | 22 | 0 | 0 | 43 / 43 | 100.0% | 43 / 43 | 0 | 0 | 0 | 0 |
 | [TRUNCATE](#truncate) | 100.0% | 5 | 5 | 0 | 0 | 12 / 12 | 100.0% | 12 / 12 | 0 | 0 | 0 | 0 |
 | [COPY](#copy) | 0.0% | 33 | 0 | 0 | 33 | 0 / 73 | 0.0% | 0 / 73 | 0 | 0 | 0 | 0 |
-| [Transactions](#transactions) | 100.0% | 24 | 24 | 0 | 0 | 71 / 71 | 87.5% | 68 / 71 | 0 | 3 | 0 | 0 |
+| [Transactions](#transactions) | 100.0% | 24 | 24 | 0 | 0 | 71 / 71 | 100.0% | 71 / 71 | 2 | 0 | 0 | 0 |
 | [Session: SET, RESET, SHOW](#session-set-reset-show) | 26.1% | 23 | 6 | 0 | 17 | 15 / 61 | 26.1% | 15 / 61 | 0 | 0 | 0 | 0 |
 | [Session: DISCARD, LOAD, notifications](#session-discard-load-notifications) | 0.0% | 5 | 0 | 0 | 5 | 0 / 13 | 0.0% | 0 / 13 | 0 | 0 | 0 | 0 |
 | [Prepared statements](#prepared-statements) | 50.0% | 4 | 2 | 0 | 2 | 10 / 16 | 50.0% | 10 / 16 | 0 | 0 | 0 | 0 |
@@ -114,7 +114,7 @@ Model defects: none.
 | [XML functions and predicates](#xml-functions-and-predicates) | 100.0% | 19 | 19 | 0 | 0 | 42 / 42 | 100.0% | 42 / 42 | 0 | 0 | 0 | 0 |
 | [SQL/JSON](#sqljson) | 100.0% | 37 | 37 | 0 | 0 | 139 / 139 | 100.0% | 139 / 139 | 0 | 0 | 0 | 0 |
 | [Data types](#data-types) | 100.0% | 122 | 122 | 0 | 0 | 160 / 160 | 100.0% | 160 / 160 | 0 | 0 | 0 | 0 |
-| **All** | 92.1% | 1856 | 1710 | 1 | 145 | 3611 / 3989 | 91.6% | 3597 / 3989 | 15 | 5 | 9 | 0 |
+| **All** | 92.1% | 1856 | 1710 | 1 | 145 | 3611 / 3989 | 91.8% | 3600 / 3989 | 17 | 2 | 9 | 0 |
 
 ## CREATE TABLE
 
@@ -1871,15 +1871,14 @@ Model defects: none.
 | [SET SESSION CHARACTERISTICS AS TRANSACTION transaction_mode [, ...]](https://www.postgresql.org/docs/18/sql-set-transaction.html) | covered | 3 / 3 | modelled | 3 / 3 |
 | [SET CONSTRAINTS ALL { DEFERRED \| IMMEDIATE }](https://www.postgresql.org/docs/18/sql-set-constraints.html) | covered | 2 / 2 | modelled | 2 / 2 |
 | [SET CONSTRAINTS name [, ...] { DEFERRED \| IMMEDIATE }](https://www.postgresql.org/docs/18/sql-set-constraints.html) | covered | 2 / 2 | modelled | 2 / 2 |
-| [PREPARE TRANSACTION transaction_id](https://www.postgresql.org/docs/18/sql-prepare-transaction.html) | covered | 1 / 1 | not modelled | 0 / 1 |
-| [COMMIT PREPARED transaction_id](https://www.postgresql.org/docs/18/sql-commit-prepared.html) | covered | 1 / 1 | not modelled | 0 / 1 |
-| [ROLLBACK PREPARED transaction_id](https://www.postgresql.org/docs/18/sql-rollback-prepared.html) | covered | 1 / 1 | not modelled | 0 / 1 |
+| [PREPARE TRANSACTION transaction_id](https://www.postgresql.org/docs/18/sql-prepare-transaction.html) | covered | 1 / 1 | modelled | 1 / 1 |
+| [COMMIT PREPARED transaction_id](https://www.postgresql.org/docs/18/sql-commit-prepared.html) | covered | 1 / 1 | modelled | 1 / 1 |
+| [ROLLBACK PREPARED transaction_id](https://www.postgresql.org/docs/18/sql-rollback-prepared.html) | covered | 1 / 1 | modelled | 1 / 1 |
 
-<details><summary>Probes not modelled yet</summary>
+<details><summary>Refused by design</summary>
 
-- PREPARE TRANSACTION transaction_id: `PREPARE TRANSACTION 'st_gid';` — NotModelledYet: PREPARE TRANSACTION is not supported yet
-- COMMIT PREPARED transaction_id: `COMMIT PREPARED 'st_gid';` — NotModelledYet: COMMIT PREPARED is not supported yet
-- ROLLBACK PREPARED transaction_id: `ROLLBACK PREPARED 'st_gid';` — NotModelledYet: ROLLBACK PREPARED is not supported yet
+- COMMIT PREPARED transaction_id: `COMMIT PREPARED 'st_gid';` — OpaqueStatement: this document holds no prepared transaction 'st_gid': another session holds changes no check can see; write the statements in a plain transaction
+- ROLLBACK PREPARED transaction_id: `ROLLBACK PREPARED 'st_gid';` — OpaqueStatement: this document holds no prepared transaction 'st_gid': another session holds changes no check can see; write the statements in a plain transaction
 
 </details>
 

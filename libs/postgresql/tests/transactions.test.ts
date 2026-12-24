@@ -212,3 +212,110 @@ test("a rollback restores the role, and LOCAL ends with the transaction", () => 
     `${setup} CREATE TABLE t (a int);`,
   );
 });
+
+// Two-phase commit (ADR 0075 Decision 3.7, PGS-02-7).
+const held = `${table} BEGIN; ALTER TABLE t ADD c integer; PREPARE TRANSACTION 'x';`;
+
+test("a prepared transaction shows nothing until COMMIT PREPARED applies it", () => {
+  restores(held, table);
+  restores(`${held} COMMIT PREPARED 'x';`, `${table} ALTER TABLE t ADD c integer;`);
+  restores(
+    `${held} ROLLBACK PREPARED 'x'; ALTER TABLE t ADD c integer;`,
+    `${table} ALTER TABLE t ADD c integer;`,
+  );
+  // Both free the gid.
+  for (const end of ["COMMIT", "ROLLBACK"]) {
+    model(`${held} ${end} PREPARED 'x'; BEGIN; PREPARE TRANSACTION 'x'; COMMIT PREPARED 'x';`);
+  }
+  // Data and session statements may run in between, and savepoints count.
+  restores(
+    `${table} BEGIN; SAVEPOINT s; ALTER TABLE t ADD d integer; ROLLBACK TO s;
+     ALTER TABLE t ADD c integer; PREPARE TRANSACTION 'x';
+     INSERT INTO t (a) VALUES (1); SET ROLE NONE; COMMIT PREPARED 'x';
+     CREATE INDEX i ON t (c);`,
+    `${table} ALTER TABLE t ADD c integer; CREATE INDEX i ON t (c);`,
+  );
+});
+
+test("the scans see what COMMIT PREPARED applies", () => {
+  model(
+    "BEGIN; DECLARE EXTERNAL TYPE other.x AS ENUM ('x'); CREATE TABLE v (a other.x); PREPARE TRANSACTION 'x'; COMMIT PREPARED 'x';",
+  );
+});
+
+test("two-phase commit refusals", () => {
+  const unknown = (gid: string) =>
+    `this document holds no prepared transaction '${gid}': another session holds changes no check can see; write the statements in a plain transaction`;
+  const stale = `the structure changed since PREPARE TRANSACTION 'x'; write the statements in a plain transaction`;
+  const block = (what: string) => `${what} cannot run inside a transaction block`;
+  for (const [script, code, message] of [
+    ["PREPARE TRANSACTION 'x';", "UnmatchedTransaction", "there is no transaction in progress"],
+    ["COMMIT PREPARED 'x';", "OpaqueStatement", unknown("x")],
+    ["ROLLBACK PREPARED 'x';", "OpaqueStatement", unknown("x")],
+    [`${held} COMMIT PREPARED 'x'; COMMIT PREPARED 'x';`, "OpaqueStatement", unknown("x")],
+    [`${held} CREATE TABLE u (a int); COMMIT PREPARED 'x';`, "OpaqueStatement", stale],
+    [`${held} CREATE TABLE u (a int); ROLLBACK PREPARED 'x';`, "OpaqueStatement", stale],
+    [`${held} SELECT 1 AS a INTO u; COMMIT PREPARED 'x';`, "OpaqueStatement", stale],
+    [
+      `${held} BEGIN; CREATE TABLE u (a int); PREPARE TRANSACTION 'y'; COMMIT PREPARED 'y'; COMMIT PREPARED 'x';`,
+      "OpaqueStatement",
+      stale,
+    ],
+    [
+      `${held} BEGIN; PREPARE TRANSACTION 'x';`,
+      "IncompatibleChange",
+      'transaction identifier "x" is already in use',
+    ],
+    ...["CREATE TEMP TABLE d (a int);", "CREATE TEMP TABLE d (a int); DROP TABLE d;"].map(
+      (used) =>
+        [
+          `BEGIN; ${used} PREPARE TRANSACTION 'x';`,
+          "IncompatibleChange",
+          "cannot PREPARE a transaction that has operated on temporary objects",
+        ] as const,
+    ),
+    [
+      "CREATE TEMP TABLE d (a int); BEGIN; SELECT * FROM d; PREPARE TRANSACTION 'x';",
+      "IncompatibleChange",
+      "cannot PREPARE a transaction that has operated on temporary objects",
+    ],
+    [`${held} BEGIN; COMMIT PREPARED 'x';`, "InTransactionBlock", block("COMMIT PREPARED")],
+    [`${held} BEGIN; ROLLBACK PREPARED 'x';`, "InTransactionBlock", block("ROLLBACK PREPARED")],
+  ] as const) {
+    assert.deepEqual(
+      diagnostics(script).map((item) => [item.code, item.message]),
+      [[code, message]],
+      script,
+    );
+  }
+  // A temporary table left alone does not stop it, and holds are per document.
+  model("CREATE TEMP TABLE d (a int); BEGIN; CREATE TABLE u (a int); PREPARE TRANSACTION 'x';");
+  assert.deepEqual(
+    diagnostics(held, "COMMIT PREPARED 'x';").map(({ code }) => code),
+    ["OpaqueStatement"],
+  );
+});
+
+test("the held flows are given at COMMIT PREPARED", () => {
+  const change = "ALTER TABLE t ALTER COLUMN a TYPE bigint; DELETE FROM t;";
+  const plain = flows(`${table} BEGIN; ${change} COMMIT;`);
+  const found = flows(`${table} BEGIN; ${change} PREPARE TRANSACTION 'x'; COMMIT PREPARED 'x';`);
+  // The original positions: structure flows without steps that keep their costs.
+  assert.deepEqual(
+    found.slice(2, 4).map((flow) => ("steps" in flow ? [flow._tag, flow.steps, flow.costs] : [])),
+    plain.slice(2, 4).map((flow) => ["StructureFlow", [], flow.costs]),
+  );
+  // The held flows, at the statement that applies them.
+  const commit = found.filter((flow) => flow.statement === 5);
+  assert.deepEqual(
+    commit,
+    plain.slice(2, 4).map((flow) => ({ ...flow, statement: 5 })),
+  );
+  const dropped = flows(
+    `${table} BEGIN; ${change} PREPARE TRANSACTION 'x'; ROLLBACK PREPARED 'x';`,
+  );
+  assert.deepEqual(
+    dropped.filter((flow) => flow.statement! > 0 && "steps" in flow && flow.steps.length > 0),
+    [],
+  );
+});

@@ -6281,6 +6281,18 @@ In every document (ADR 0075 Decision 4; `transactionRules` in `database.ts`; `te
 - **Limits:** replay accepts a row lock through a temporary view over a permanent table (the view's query is not kept), which the engine refuses; it refuses a write that a `DO INSTEAD NOTHING` rule turns into nothing, which the engine accepts; an external declaration cannot state deferrability, so `SET CONSTRAINTS … DEFERRED` accepts its constraints.
 - **Breaking:** `BEGIN` with modes, `SET TRANSACTION`, `SET SESSION CHARACTERISTICS` and `SET CONSTRAINTS` are no longer `NotModelledYet`; new codes `ReadOnlyTransaction` and `UndeclaredConstraint`.
 
+### Two-phase commit (PGS-02-7)
+
+`tests/transactions.test.ts`, `tests/native/transactions.ts` (the embedded server runs with `max_prepared_transactions=10`; the tests skip on a server with 0).
+
+- **Holds** are read from the statements (`model/transactions.ts`): which `COMMIT PREPARED` applies which `PREPARE TRANSACTION` (`applies`, `committedBy`), and the duplicate, unknown and stale gid refusals. A gid is stale once a structural statement stands after its `PREPARE TRANSACTION`, another `COMMIT PREPARED` of structural changes included. Structural: every statement outside `nonStructural`, so `DECLARE EXTERNAL` and temporary object DDL too.
+- **State:** `PREPARE TRANSACTION` saves the state reached, when a `COMMIT PREPARED` applies it, and restores the start. Applying it leaves the temporary objects alone and keeps the materialized views populated or emptied in between. Holds are per document, so `ReplayCopy` has none.
+- **Session:** `SET` and `SET ROLE` survive `PREPARE TRANSACTION` and `SET LOCAL` ends, as at `COMMIT` (PostgreSQL 18.7).
+- **Temporary objects** (`usesTemporaries`): the transaction created or named one.
+- **Flows:** the held statements give structure flows without steps that keep their costs; `COMMIT PREPARED` gives their flows. Whole-document scans count them as declared once committed (`isDiscarded`).
+- **Limits:** a temporary sequence reached only through `nextval` is not seen as used; a gid over 200 bytes is not refused.
+- **Breaking:** the three statements are no longer `NotModelledYet`; none of PGS-02 is left.
+
 ### Planner decisions (PGS-02)
 
 T1. Where the transaction state comes from. Whether a transaction is open at a statement, which savepoints exist, what a rollback undoes and which gid is held depend only on the transaction statements of the document, not on the structure. One module, `model/transactions.ts`, reads them from the statements, as `model/current-role.ts` does for the role, and every reader uses it: the replay walk, the block rules, the current role, the scans made before the walk. The rules that need the structure (a partitioned target, a slot name) stay in the walk. State is per document; each document starts with no transaction.

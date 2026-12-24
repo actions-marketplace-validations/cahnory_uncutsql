@@ -252,8 +252,8 @@ export const applyRoleSwitches = (statements: readonly Statement[]): readonly St
     rewritten.push(withNames(statement, running ?? {}));
     roles.push(running);
     const transaction = transactions[index]!;
-    if (statement._tag === "Commit") {
-      // `LOCAL` ends with the transaction, `AND CHAIN` included.
+    if (statement._tag === "Commit" || statement._tag === "PrepareTransaction") {
+      // `LOCAL` ends with the transaction, `AND CHAIN` included; the rest stays after a prepare.
       local = session;
     } else if (statement._tag === "Rollback") {
       if (transaction.target !== undefined) {

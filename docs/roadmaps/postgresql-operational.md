@@ -71,18 +71,18 @@ Decided 2026-12-12 (Claude, under the user's delegation for the PostgreSQL roadm
 
 ## Milestones
 
-| ID     | Owner                | Depends on             | Deliverable                                                                      | Relative effort | Status         |
-| ------ | -------------------- | ---------------------- | -------------------------------------------------------------------------------- | --------------- | -------------- |
-| PGS-01 | Docs                 | —                      | ADR 0075 accepted, speed budget, earlier roadmaps hand-over                      | Low             | ✅ Done        |
-| PGS-02 | PostgreSQL / harness | PGS-01                 | Transactions, savepoints, two-phase commit, transaction-block rules              | Medium–high     | 🚧 In progress |
-| PGS-03 | PostgreSQL           | PGS-02                 | Session settings: `SET`, `RESET`, `SHOW`, `set_config`                           | Medium–high     | ⏳ Pending     |
-| PGS-04 | PostgreSQL / harness | PGS-03                 | Prepared statements and cursors, `WHERE CURRENT OF`, `CREATE TABLE … AS EXECUTE` | Medium–high     | ⏳ Pending     |
-| PGS-05 | PostgreSQL           | PGS-02                 | `COPY`                                                                           | Medium          | ⏳ Pending     |
-| PGS-06 | PostgreSQL           | PGS-02                 | Maintenance; `DISCARD`, `LOAD` and notifications                                 | Medium          | ⏳ Pending     |
-| PGS-07 | PostgreSQL           | PGS-04, PGS-05, PGS-06 | `EXPLAIN`, `LOCK`, `DO` and `CALL`                                               | Medium          | ⏳ Pending     |
-| PGS-08 | Driver               | PGS-07                 | What a migration may run: allowlist, refusals, session start                     | Medium          | ⏳ Pending     |
-| PGS-09 | Driver / PostgreSQL  | PGS-08                 | Statements after the transaction: steps, progress, cleanup, resumption           | High            | ⏳ Pending     |
-| PGS-10 | Harness / all        | PGS-02..09             | Rejection probes, 100%, end state, documentation, release                        | Medium          | ⏳ Pending     |
+| ID     | Owner                | Depends on             | Deliverable                                                                      | Relative effort | Status     |
+| ------ | -------------------- | ---------------------- | -------------------------------------------------------------------------------- | --------------- | ---------- |
+| PGS-01 | Docs                 | —                      | ADR 0075 accepted, speed budget, earlier roadmaps hand-over                      | Low             | ✅ Done    |
+| PGS-02 | PostgreSQL / harness | PGS-01                 | Transactions, savepoints, two-phase commit, transaction-block rules              | Medium–high     | ✅ Done    |
+| PGS-03 | PostgreSQL           | PGS-02                 | Session settings: `SET`, `RESET`, `SHOW`, `set_config`                           | Medium–high     | ⏳ Pending |
+| PGS-04 | PostgreSQL / harness | PGS-03                 | Prepared statements and cursors, `WHERE CURRENT OF`, `CREATE TABLE … AS EXECUTE` | Medium–high     | ⏳ Pending |
+| PGS-05 | PostgreSQL           | PGS-02                 | `COPY`                                                                           | Medium          | ⏳ Pending |
+| PGS-06 | PostgreSQL           | PGS-02                 | Maintenance; `DISCARD`, `LOAD` and notifications                                 | Medium          | ⏳ Pending |
+| PGS-07 | PostgreSQL           | PGS-04, PGS-05, PGS-06 | `EXPLAIN`, `LOCK`, `DO` and `CALL`                                               | Medium          | ⏳ Pending |
+| PGS-08 | Driver               | PGS-07                 | What a migration may run: allowlist, refusals, session start                     | Medium          | ⏳ Pending |
+| PGS-09 | Driver / PostgreSQL  | PGS-08                 | Statements after the transaction: steps, progress, cleanup, resumption           | High            | ⏳ Pending |
+| PGS-10 | Harness / all        | PGS-02..09             | Rejection probes, 100%, end state, documentation, release                        | Medium          | ⏳ Pending |
 
 ```mermaid
 flowchart TD
@@ -97,8 +97,7 @@ flowchart TD
     S9 --> S10[PGS-10 Rejection probes, 100%, release]
     classDef done fill:#d3f9d8,stroke:#2b8a3e,color:#1b4332
     classDef active fill:#fff3bf,stroke:#e67700,color:#5c3c00
-    class S1 done
-    class S2 active
+    class S1,S2 done
 ```
 
 Green nodes are done, yellow nodes are in progress. The task that starts a milestone marks it in progress, and the task that ticks its last checklist item marks it done.
@@ -125,14 +124,14 @@ Green nodes are done, yellow nodes are in progress. The task that starts a miles
 ### PGS-02 — Transactions, savepoints, two-phase commit, transaction-block rules
 
 - [x] Every form of `Transactions`: `BEGIN` and `START TRANSACTION` with modes, `COMMIT`, `END`, `ROLLBACK`, `ABORT` with `WORK | TRANSACTION` and `AND [NO] CHAIN`, savepoints, `SET TRANSACTION`, `SET SESSION CHARACTERISTICS`, `SET CONSTRAINTS`, `PREPARE TRANSACTION`, `COMMIT PREPARED`, `ROLLBACK PREPARED` (ADR 0075 Decision 3.1). Done: all parse and print canonically; replay answers `NotModelledYet` until the items below (`libs/postgresql/DEVELOPMENT.md`, Parse (PGS-02-3)).
-- [ ] Replay per document: rollback and `ROLLBACK TO` restore the structure, temporary tables and the session state of Decision 3.3, prepared statements excepted; undone flows become structure flows without steps; `AND CHAIN` keeps the modes; `UnmatchedTransaction` (Decisions 3.2 to 3.4). Done for `BEGIN`, `COMMIT`, `ROLLBACK`, savepoints and `AND CHAIN` (PGS-02-4) and the modes (PGS-02-6); left: the settings, cursors and holds of the later items (`libs/postgresql/DEVELOPMENT.md`, Replay (PGS-02-4)).
+- [x] Replay per document: rollback and `ROLLBACK TO` restore the structure, temporary tables and the session state of Decision 3.3, prepared statements excepted; undone flows become structure flows without steps; `AND CHAIN` keeps the modes; `UnmatchedTransaction` (Decisions 3.2 to 3.4). Done for `BEGIN`, `COMMIT`, `ROLLBACK`, savepoints and `AND CHAIN` (PGS-02-4) and the modes (PGS-02-6); two-phase holds (PGS-02-7). PGS-03 and PGS-04 add the settings and cursors they model to the restored state (`libs/postgresql/DEVELOPMENT.md`, Replay (PGS-02-4)).
 - [x] `READ ONLY` and `ReadOnlyTransaction`; `SET TRANSACTION` after the first statement; `SET CONSTRAINTS` names and deferrability (Decisions 3.5, 3.6). Done (PGS-02-6, `libs/postgresql/DEVELOPMENT.md`, Modes and SET CONSTRAINTS).
-- [ ] Two-phase commit: held state and flows per gid, `COMMIT PREPARED` and `ROLLBACK PREPARED` of a held gid, `OpaqueStatement` otherwise (Decision 3.7).
+- [x] Two-phase commit: held state and flows per gid, `COMMIT PREPARED` and `ROLLBACK PREPARED` of a held gid, `OpaqueStatement` otherwise (Decision 3.7). Done (PGS-02-7, `libs/postgresql/DEVELOPMENT.md`, Two-phase commit).
 - [x] Transaction-block rules in every document: `InTransactionBlock` (replaces `ConcurrentlyInTransaction`) for the 25001 forms parsed so far, `UnmatchedTransaction` for the 25P01 forms, `StatementAfterCommit` (replaces `DataStatementAfterCommit`) (Decision 4). Later milestones add their forms to the same rules. Done (PGS-02-5, `libs/postgresql/DEVELOPMENT.md`, Block rules).
 - [x] Harness: `oneDocument` on every PostgreSQL item whose setup leaves a transaction, savepoint, prepared statement or cursor open. Done: the native check reads `pg_prepared_statements` and `pg_cursors` in a setup-only database, once per item; `pnpm coverage:syntax --native` passes; `apps/syntax-coverage/DEVELOPMENT.md` describes it.
 - [x] The new codes `InTransactionBlock`, `StatementAfterCommit` and `ReadOnlyTransaction` in replay (replay diagnostics, not lowering codes: `MigrationDiagnosticCode` is unchanged). Done (PGS-02-5, PGS-02-6).
 
-**Status:** in progress; planner decisions T1 to T13 in [`libs/postgresql/DEVELOPMENT.md`](../../libs/postgresql/DEVELOPMENT.md).
+**Status:** done 2026-12-24; see [Transactions in `libs/postgresql/DEVELOPMENT.md`](../../libs/postgresql/DEVELOPMENT.md#transactions-adr-0075-decisions-3-and-4-pgs-02).
 
 **Acceptance:** the coverage report shows `Transactions` covered and modelled, the two-phase commit forms of an unknown gid as refused by design. Native tests compare the catalog after `ROLLBACK`, `ROLLBACK TO` and `COMMIT PREPARED` with replay's; a test per refusal.
 **Depends on:** PGS-01

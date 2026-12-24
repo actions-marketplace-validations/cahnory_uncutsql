@@ -455,10 +455,15 @@ To apply those migrations, also install
   refuses structural statements and writes to tables that are not temporary
   (`ReadOnlyTransaction`). `SET TRANSACTION` after a query is refused where PostgreSQL refuses it
   (`InTransactionBlock`). `SET CONSTRAINTS` refuses a constraint that is not declared
-  (`UndeclaredConstraint`) or, with `DEFERRED`, not deferrable. Limit: in the editor, the names of
+  (`UndeclaredConstraint`) or, with `DEFERRED`, not deferrable. `PREPARE TRANSACTION` hides what
+  its transaction did until `COMMIT PREPARED` of the same file applies it; `ROLLBACK PREPARED`
+  drops it. A transaction that used temporary objects cannot be prepared, and a gid cannot be
+  prepared twice (`IncompatibleChange`). Refused (`OpaqueStatement`): ending a gid the file did not
+  prepare, or one prepared before a later structural statement; write the statements in a plain
+  transaction. Limit: in the editor, the names of
   objects (temporary tables excepted) declared in a rolled back part may stay known.
 - **Not supported yet**: other statements on a temporary table, its foreign keys, other lock modes,
-  other session statements (`SET`, two-phase commit), and `DO` blocks, refused with "DO blocks are not supported yet: their body is PL/pgSQL, so write the
+  other session statements (`SET`), and `DO` blocks, refused with "DO blocks are not supported yet: their body is PL/pgSQL, so write the
   statements directly".
 - **`CREATE [UNIQUE] INDEX [CONCURRENTLY] [[IF NOT EXISTS] name] ON table [USING method] (…) [INCLUDE (…)] [NULLS [NOT] DISTINCT] [WITH (…)] [TABLESPACE name] [WHERE …]`**
   on columns or expressions, with `COLLATE`, an operator class with parameters

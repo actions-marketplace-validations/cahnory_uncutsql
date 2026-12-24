@@ -5,7 +5,6 @@ import { test } from "node:test";
 
 import { Effect } from "effect";
 
-import { SchemaDiffError } from "@uncutsql/core";
 import { dialect } from "@uncutsql/postgresql";
 import type { Statement, TransactionMode } from "@uncutsql/postgresql";
 
@@ -181,23 +180,5 @@ test("encoding refuses empty lists", () => {
     { _tag: "SetConstraints", constraints: [], mode: "DEFERRED" },
   ] as const) {
     assert.ok(Effect.runSync(Effect.isFailure(dialect.format([statement]))), statement._tag);
-  }
-});
-
-test("replay ignores none of the forms it does not model yet", () => {
-  for (const written of [
-    "PREPARE TRANSACTION 'g'",
-    "COMMIT PREPARED 'g'",
-    "ROLLBACK PREPARED 'g'",
-  ]) {
-    const error = Effect.runSync(
-      Effect.flip(Effect.flatMap(dialect.parse(`${written};`), dialect.toDatabaseSchema)),
-    );
-    assert.ok(error instanceof SchemaDiffError, written);
-    const [found, ...more] = error.diagnostics;
-    assert.equal(more.length, 0, written);
-    assert.equal(found!.code, "NotModelledYet", written);
-    assert.equal(found!.statement, 0, written);
-    assert.match(found!.message, /not supported yet$/, written);
   }
 });

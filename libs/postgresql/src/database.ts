@@ -935,6 +935,7 @@ import {
   temporarySequenceOf,
   temporaryTarget,
   undeclared,
+  usesTemporaries,
 } from "./model/temporary-tables.ts";
 import type {
   Temporaries,
@@ -980,6 +981,7 @@ import type {
 } from "./model/text-search.ts";
 import {
   blockedForm,
+  isDiscarded,
   isStep,
   savedContents,
   savedRecord,
@@ -2226,20 +2228,6 @@ const setsSearchPath = (statement: Statement): string | undefined => {
   return undefined;
 };
 
-/** The transaction form of `statement` that replay does not model yet (ADR 0075). */
-const unmodelledTransactionForm = (statement: Statement): string | undefined => {
-  switch (statement._tag) {
-    case "CommitPrepared":
-      return "COMMIT PREPARED";
-    case "PrepareTransaction":
-      return "PREPARE TRANSACTION";
-    case "RollbackPrepared":
-      return "ROLLBACK PREPARED";
-    default:
-      return undefined;
-  }
-};
-
 /** The object a statement's diagnostics are reported on. */
 const statementIdentity = (statement: Statement): TableIdentity => {
   switch (statement._tag) {
@@ -2624,9 +2612,25 @@ const flowCollector = (
 ) => {
   const lower = flowLowering(statements);
   const transactions = transactionsOf(statements);
-  /** The flows of one statement, without effect when a rollback undoes it. */
-  const flowsOf = (position: number, flow: StatementFlow | readonly StatementFlow[]) =>
-    transactions[position]!.undone ? [flow].flat().map(rolledBack) : [flow].flat();
+  /** The flows of prepared transactions, by the `COMMIT PREPARED` that applies them. */
+  const held = new Map<number, StatementFlow[]>();
+  /**
+   * The flows of one statement: without effect when a rollback or a prepared transaction undoes
+   * it, and at its `COMMIT PREPARED` those of the transaction it applies.
+   */
+  const flowsOf = (position: number, flow: StatementFlow | readonly StatementFlow[]) => {
+    const { committedBy, undone } = transactions[position]!;
+    const own = [flow].flat();
+    const applied = held.get(position);
+    if (applied !== undefined) {
+      const location = statementLocation(statements, position);
+      return applied.map((item) => ({ ...item, ...location }));
+    }
+    if (undone && committedBy !== undefined) {
+      held.set(committedBy, [...(held.get(committedBy) ?? []), ...own]);
+    }
+    return undone ? own.map(rolledBack) : own;
+  };
   const collected: {
     readonly flows: StatementFlow[];
     readonly onStatement: OnStatement;
@@ -14730,9 +14734,18 @@ const replayWalk = (
       unresolved,
       views,
     });
-    /** Saves the state of the walk; the returned function restores it. */
-    const save = (): (() => void) => {
-      const { cluster: saved, ...kept } = containers();
+    /**
+     * Saves the state of the walk; the returned function restores it. With `session: false` the
+     * temporary objects and the populated views are left as they are.
+     */
+    const save = ({ session } = { session: true }): (() => void) => {
+      const { cluster: saved, ...all } = containers();
+      const kept = Object.fromEntries(
+        Object.entries(all).filter(
+          ([name]) =>
+            session || !["temporaries", "temporarySequences", "unpopulated"].includes(name),
+        ),
+      );
       const restores = [
         savedContents({ ...kept, declaredExtensions }),
         savedRecord(saved, ["changes"]),
@@ -14745,16 +14758,72 @@ const replayWalk = (
       };
     };
     const saves = new Map<number, () => void>();
-    /** `BEGIN`, `COMMIT`, `ROLLBACK`, `SAVEPOINT` and `RELEASE` (ADR 0075 Decisions 3.2 to 3.4). */
+    /** The state reached by each prepared transaction that a `COMMIT PREPARED` applies. */
+    const holds = new Map<number, () => void>();
+    const prepares = statements.some((item) => item._tag === "PrepareTransaction");
+    // Whether the open transaction used temporary objects, which stops `PREPARE TRANSACTION`.
+    let usedTemporaries = false;
+    /**
+     * Holds the state reached, when it is applied later, and restores the one at the start. The
+     * views populated or emptied between then and the application stay so.
+     */
+    const prepare = (statement: Statement, position: number) => {
+      const { committedBy, refused: problem, target } = transactions[position]!;
+      const refusal = usedTemporaries
+        ? {
+            code: "IncompatibleChange",
+            message: "cannot PREPARE a transaction that has operated on temporary objects",
+          }
+        : problem;
+      if (refusal !== undefined) {
+        report(statementIdentity(statement), refusal.code, refusal.message);
+      }
+      const reached = committedBy === undefined ? undefined : save({ session: false });
+      const populated = new Set(unpopulated);
+      saves.get(target!)!();
+      if (reached === undefined) {
+        return;
+      }
+      const start = new Set(unpopulated);
+      holds.set(position, () => {
+        const added = [...unpopulated].filter((key) => !start.has(key));
+        const removed = [...start].filter((key) => !unpopulated.has(key));
+        reached();
+        unpopulated.clear();
+        populated.forEach((key) => unpopulated.add(key));
+        added.forEach((key) => unpopulated.add(key));
+        removed.forEach((key) => unpopulated.delete(key));
+      });
+    };
+    /**
+     * The transaction, savepoint and two-phase commit statements (ADR 0075 Decisions 3.2 to 3.4
+     * and 3.7).
+     */
     const transact = (statement: Statement, position: number) => {
-      const { saved, target, unmatched } = transactions[position]!;
+      const { applies, open, refused: problem, saved, target, unmatched } = transactions[position]!;
       if (unmatched !== undefined) {
         report(statementIdentity(statement), UnmatchedTransaction, unmatched);
+      } else if (statement._tag === "PrepareTransaction") {
+        prepare(statement, position);
+      } else if (statement._tag === "CommitPrepared" || statement._tag === "RollbackPrepared") {
+        if (problem !== undefined) {
+          report(statementIdentity(statement), problem.code, problem.message);
+        } else if (applies !== undefined) {
+          holds.get(applies)!();
+        }
       } else if (statement._tag === "Commit") {
         endTransaction(temporaries);
         dropOwnedTemporarySequences();
       } else if (statement._tag === "Rollback") {
         saves.get(target!)!();
+      }
+      // A new transaction, an `AND CHAIN` one included, has used none.
+      if (
+        !open ||
+        statement._tag === "Commit" ||
+        (statement._tag === "Rollback" && statement.to === undefined)
+      ) {
+        usedTemporaries = false;
       }
       if (saved) {
         saves.set(position, save());
@@ -14828,17 +14897,17 @@ const replayWalk = (
       // Tablespace names resolve as written; a renamed system tablespace applies as the system one.
       const statement = withSystemNames(asWritten, cluster.systemTablespaces);
       const concluded = transactionRules(statement, position);
-      const unmodelled = unmodelledTransactionForm(statement);
-      if (unmodelled !== undefined) {
-        report(statementIdentity(statement), NotModelledYet, `${unmodelled} is not supported yet`);
-        locate(before, position);
-        continue;
+      if (prepares && !usedTemporaries && transactions[position]!.open) {
+        usedTemporaries = usesTemporaries(statement, temporaries, temporarySequences);
       }
       // A transaction statement changes no object itself: what follows the others does not apply.
       if (
         statement._tag === "Begin" ||
         statement._tag === "Commit" ||
+        statement._tag === "CommitPrepared" ||
+        statement._tag === "PrepareTransaction" ||
         statement._tag === "Rollback" ||
+        statement._tag === "RollbackPrepared" ||
         statement._tag === "Release" ||
         statement._tag === "Savepoint" ||
         statement._tag === "SetSessionCharacteristics" ||
@@ -15027,7 +15096,7 @@ const replayWalk = (
           createType(statement);
           break;
         case "DeclareExternalType":
-          declareExternalType(statement, transactions[position]!.undone);
+          declareExternalType(statement, isDiscarded(transactions[position]!));
           break;
         case "AlterSequenceOwner":
         case "AlterSequenceOptions":
@@ -15456,7 +15525,7 @@ const replayWalk = (
           declareExternalForeignData(statement);
           break;
         case "DeclareExternalTable":
-          declareExternalTable(statement, transactions[position]!.undone);
+          declareExternalTable(statement, isDiscarded(transactions[position]!));
           break;
         case "AlterCollationOwner":
         case "AlterCollationRefreshVersion":
