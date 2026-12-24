@@ -385,6 +385,7 @@ const modelled: ReadonlySet<string> = new Set([
   "default_transaction_deferrable",
   "default_transaction_isolation",
   "default_transaction_read_only",
+  "search_path",
 ]);
 
 /** The settings that change how later text is read, refused by design away from the start value. */

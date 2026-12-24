@@ -237,7 +237,14 @@ import type { SetConstraints } from "./codecs/transaction.ts";
 import type { CreateTransform, DropTransform } from "./codecs/transform.ts";
 import { isPseudoTypeName, serialSpelling, serialTypes } from "./codecs/type-name.ts";
 import type { TypeName } from "./codecs/type-name.ts";
-import { combineDocuments, expandStatements, runningRole, statementLocation } from "./documents.ts";
+import {
+  combineDocuments,
+  expandStatements,
+  runningRole,
+  settleStatement,
+  statementAt,
+  statementLocation,
+} from "./documents.ts";
 import type { RunningRole } from "./documents.ts";
 import { grammar, schema } from "./grammar.ts";
 import { trivia } from "./lexer/trivia.ts";
@@ -859,6 +866,7 @@ import {
 import type { ListColumn } from "./model/rules.ts";
 import { schemaName, schemaOwner, schemaPlan } from "./model/schema-elements.ts";
 import { systemColumns } from "./model/scopes.ts";
+import { inSearchPath, searchPathsOf, withCreatedNames } from "./model/search-path.ts";
 import {
   foldSecurityLabels,
   resolveSecurityLabel,
@@ -2648,9 +2656,14 @@ const flowCollector = (
 /**
  * The whole-document scan entries that `statements` contribute, written as `replayWalk` consults
  * them: relations, functions, extensions, schemas and types declared anywhere. `undefined` when one
- * declares an external, which the scans of externals read in any order.
+ * declares an external, which the scans of externals read in any order, or runs under another
+ * `search_path` than the start value.
  */
 const scanEntries = (statements: readonly Statement[]): ReadonlySet<string> | undefined => {
+  // The names depend on the path, and the schemas on the setup.
+  if (searchPathsOf(statements, transactionsOf(statements)) !== undefined) {
+    return undefined;
+  }
   const entries = new Set<string>();
   for (const statement of standingStatements(statements)) {
     switch (statement._tag) {
@@ -2886,7 +2899,15 @@ const replayWalk = (
     // The transaction state of each statement; the scans made before the walk read the statements
     // that no rollback undoes (ADR 0075 planner decisions T1 and T2).
     const transactions = transactionsOf(statements);
-    const standing = standingStatements(statements, transactions);
+    // Under another `search_path` than the start value, the scans read the created names in their
+    // schema, and the walk qualifies each statement (planner decisions S7 and S8 of PGS-03).
+    const paths = searchPathsOf(statements, transactions);
+    const standing = standingStatements(
+      paths === undefined
+        ? statements
+        : withCreatedNames(statements, paths, transactions, options.externals),
+      transactions,
+    );
     // PostgreSQL relations share one name space per schema (`pg_class`): tables, indexes and
     // views. `indexes` maps an index's relation key to its table's key.
     const relations = new Map<string, DatabaseTable>(from?.relations);
@@ -13987,7 +14008,7 @@ const replayWalk = (
       dataFacts.push({
         facts: rewrittenFacts(structure, temporaries, statement, facts),
         position,
-        statement: statements[position]!,
+        statement: statementAt(statements, position),
       });
       if (refusals.length === 0 && runs) {
         const identity = statementIdentity(statement);
@@ -14610,7 +14631,7 @@ const replayWalk = (
       const refused = readOnly
         ? readOnlyRefusal(
             statement,
-            statements[position]!,
+            statementAt(statements, position),
             ({ name, schema }) => temporaryOf(temporaries, schema, name) !== undefined,
           )
         : undefined;
@@ -14808,12 +14829,32 @@ const replayWalk = (
         saves.set(position, save());
       }
     };
-    for (const [position, written] of statements.entries()) {
+    for (const [position, unqualified] of statements.entries()) {
       if (position < (control.resume?.from ?? 0)) {
         continue;
       }
       seed.sync();
       const before = diagnostics.length;
+      let written = unqualified;
+      const path = paths?.[position];
+      if (path !== undefined) {
+        const found = inSearchPath(unqualified, path, {
+          collations,
+          extensions: [...extensions, ...externalExtensions],
+          externalTypes,
+          namespaces,
+          structure,
+          temporaries,
+          temporarySequences,
+        });
+        if ("code" in found) {
+          report(statementIdentity(unqualified), found.code, found.message);
+          locate(before, position);
+          continue;
+        }
+        written = found.statement;
+        settleStatement(statements, position, written);
+      }
       // What a declaration of an external names is not a use of it.
       uses.at(written._tag.startsWith("DeclareExternal") ? undefined : position);
       // Extension type names take the model form before the statement is read.

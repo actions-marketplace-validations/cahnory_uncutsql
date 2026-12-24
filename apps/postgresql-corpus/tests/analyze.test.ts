@@ -46,10 +46,10 @@ test("records parse rejections with their form, category and location", () => {
     analysis.rejections.filter((item) => item.stage === "parse").map((item) => item.location),
     ["dump/01-header.sql:5:1", "dump/02-objects.sql:24:1"],
   );
-  assert.ok(
-    analysis.rejections.some(
-      (item) => item.stage === "model" && item.form === "model: NotModelledYet",
-    ),
+  // Replay follows the empty `search_path` of a dump.
+  assert.deepEqual(
+    analysis.rejections.filter((item) => item.stage === "model").map((item) => item.form),
+    ["model: UndeclaredRole", "model: RelationNameCollision"],
   );
   assert.deepEqual(
     analysis.rejections.filter((item) => item.category === "environment").map((item) => item.form),

@@ -261,10 +261,8 @@ test("the language service completes table names in a query", () => {
   }
 });
 
-test("set_config of search_path, or with a computed name, is refused", () => {
+test("a set_config of search_path that may not run, or with a computed name, is refused", () => {
   for (const [sql, code] of [
-    ["SELECT pg_catalog.set_config('search_path', '', false);", "NotModelledYet"],
-    ["SELECT set_config('SEARCH_PATH', 'x', true);", "NotModelledYet"],
     ["SELECT set_config(current_setting('a'), 'x', true);", "OpaqueStatement"],
     ["INSERT INTO u SELECT set_config('search_path', 'x', false), 'y';", "OpaqueStatement"],
     [
@@ -279,6 +277,8 @@ test("set_config of search_path, or with a computed name, is refused", () => {
   }
   for (const sql of [
     "SELECT set_config('application_name', 'x', false);",
+    "SELECT pg_catalog.set_config('search_path', '', false);",
+    "SELECT set_config('SEARCH_PATH', 'x', true);",
     "SELECT other.set_config('search_path', 'x', false);",
   ]) {
     assert.deepEqual(failures(sql), [], sql);

@@ -214,8 +214,6 @@ test("SHOW, RESET ALL, start values and settings without effect are accepted", (
 
 test("a modelled setting with another value is not modelled yet", () => {
   for (const sql of [
-    "SET search_path TO x",
-    'SET search_path TO "$user", public',
     "SET session_replication_role = replica",
     "SET row_security = off",
     "SET default_tablespace = pg_default",
@@ -280,6 +278,7 @@ test("set_config with constant arguments is SET or SET LOCAL", () => {
   for (const sql of [
     "SELECT set_config('work_mem', '64MB', false)",
     "SELECT pg_catalog.set_config('search_path', 'public', false) AS p",
+    "SELECT set_config('search_path', '', false)",
     "SELECT set_config('row_security', NULL, true)::text COLLATE \"C\"",
     "SELECT set_config('application_name', current_setting('a.b'), false)",
     "CREATE TABLE c AS SELECT set_config('search_path', 'public', false) AS p",
@@ -287,7 +286,7 @@ test("set_config with constant arguments is SET or SET LOCAL", () => {
     assert.deepEqual(diagnostics(sql), [], sql);
   }
   for (const [sql, code] of [
-    ["SELECT set_config('search_path', 'x', false)", "NotModelledYet"],
+    ["SELECT set_config('row_security', 'off', false)", "NotModelledYet"],
     ["SELECT set_config('nonsense', 'x', false)", "UndeclaredParameter"],
     ["SELECT set_config('work_mem', 'x', false)", "IncompatibleChange"],
     ["SELECT set_config(NULL, 'x', false)", "IncompatibleChange"],

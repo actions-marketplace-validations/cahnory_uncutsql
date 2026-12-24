@@ -68,6 +68,7 @@ import type { PolicyOn } from "./policies.ts";
 import { cteQuery, partCtes } from "./query-nodes.ts";
 import { relationOfKey } from "./scopes.ts";
 import type { ColumnsOf, Entry, UnresolvedName } from "./scopes.ts";
+import { wordOperators } from "./statement-names.ts";
 import {
   externalTable,
   lockRefusal,
@@ -279,14 +280,6 @@ const castsWritten = (node: unknown): boolean =>
     (tag) => taggedNodes(node, tag).length > 0,
   );
 
-/** The operators PostgreSQL makes of the keyword forms of a comparison. */
-const keywordOperators: Readonly<Record<string, string>> = {
-  ILIKE: "~~*",
-  LIKE: "~~",
-  "NOT ILIKE": "!~~*",
-  "NOT LIKE": "!~~",
-};
-
 /** An operator a node runs: its name, schema when written, and operand count. */
 interface OperatorUse {
   readonly arity: 1 | 2;
@@ -314,7 +307,7 @@ const operatorUses = (node: unknown): readonly OperatorUse[] => {
       case "QuantifiedComparison":
       case "QuantifiedSubquery": {
         return typeof operator === "string"
-          ? [binary(keywordOperators[operator] ?? operator, node["schema"])]
+          ? [binary(wordOperators[operator] ?? operator, node["schema"])]
           : [];
       }
       case "UnaryExpression": {

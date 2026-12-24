@@ -470,9 +470,17 @@ To apply those migrations, also install
   transaction, and a rollback undoes both. The default transaction modes are followed
   (`default_transaction_read_only` and the like), and `SET transaction_read_only` and the like act
   as `SET TRANSACTION`. Any other setting that changes how later statements read or run
-  (`search_path`, `TimeZone`, `DateStyle`, `session_replication_role` and the like) can only be set
-  to its start value for now (`NotModelledYet`). A migration driver still refuses `SET`, `RESET`
-  and `SHOW`.
+  (`TimeZone`, `DateStyle`, `session_replication_role` and the like) can only be set to its start
+  value for now (`NotModelledYet`). A migration driver still refuses `SET`, `RESET` and `SHOW`.
+- **`search_path`** is followed: under `SET search_path TO app, public`, relations and types written
+  without schema are found, and objects created, where PostgreSQL finds and creates them. A name that
+  no schema of the path has is undeclared, even when `public` has it; a creation without an existing
+  schema in the path is refused (`UndeclaredNamespace`). Limits: under another path than `public`, a
+  function, operator, collation, operator class, text search object, conversion, statistics object
+  or constraint of `SET CONSTRAINTS` that is not built in must be written with its schema
+  (`NotModelledYet`); `"$user"` names no schema; `DECLARE EXTERNAL` ignores the path; in the
+  editor, go to definition, and the ordering of a schema directory, still read a name without schema
+  as one of `public`.
 - **`set_config`** with constant arguments is `SET` or `SET LOCAL`, the role included. It is refused
   (`OpaqueStatement`, write `SET` instead) with a computed setting name, and, for a setting replay
   reads (the role, `search_path`, the transaction modes and the like), with a computed argument or

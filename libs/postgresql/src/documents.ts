@@ -21,6 +21,19 @@ export const runningRole = (
   index: number,
 ): RunningRole | undefined => running.get(statements)?.[index];
 
+/** The statements that replay reads in another form than the array holds, by index. */
+const settled = new WeakMap<readonly unknown[], Map<number, unknown>>();
+
+/** Replay reads `statement` at `index` of `statements`. */
+export const settleStatement = <A>(statements: readonly A[], index: number, statement: A): void => {
+  const found = settled.get(statements) ?? new Map<number, unknown>();
+  settled.set(statements, found.set(index, statement));
+};
+
+/** The statement at `index`, its names resolved when replay has read it (`settleStatement`). */
+export const statementAt = <A>(statements: readonly A[], index: number): A =>
+  (settled.get(statements)?.get(index) as A | undefined) ?? statements[index]!;
+
 /** `rewritten`, statement by statement `statements`, with their locations and `roles`. */
 export const withRunningRoles = <A>(
   statements: readonly A[],

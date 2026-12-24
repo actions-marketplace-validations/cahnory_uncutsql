@@ -18,8 +18,12 @@ import {
   parameterValue,
   settingStartValues,
 } from "../../src/model/setting-values.ts";
+import { statements as pathStatements, setup } from "../search-path-statements.ts";
 import { refusedSettingForms, settingForms } from "../session-setting-forms.ts";
+import { catalogSnapshot } from "./catalog.ts";
+import type { CatalogSnapshot } from "./catalog.ts";
 import type { NativeServer } from "./server.ts";
+import { throughModel } from "./table-properties.ts";
 
 /** The diagnostics of replaying `sql`. */
 const replayed = async (sql: string): Promise<readonly { code: string; message: string }[]> => {
@@ -212,10 +216,132 @@ const trackedDifferences = async (
   return failures;
 };
 
+const conflicting = `CREATE SCHEMA app;
+CREATE TYPE app.mood AS ENUM ('a');
+CREATE TYPE mood AS ENUM ('b');
+CREATE TABLE app.t (id integer PRIMARY KEY, m app.mood);
+CREATE TABLE t (id integer PRIMARY KEY);`;
+
+const pathChanges = `CREATE TABLE u (id serial PRIMARY KEY, t integer REFERENCES t, m mood);
+CREATE VIEW v AS SELECT u.id, t.m FROM u JOIN t USING (id);
+ALTER TABLE t ADD COLUMN n integer DEFAULT 1;
+CREATE INDEX t_n ON t (n);
+CREATE TYPE pair AS (a mood);
+COMMENT ON TABLE t IS 'x';`;
+
+/** Scripts that change the path, whose catalog is the one of replay's model. */
+const pathScripts: readonly (readonly [name: string, script: string])[] = [
+  ["SET", `${conflicting}\nSET search_path TO app, public;\n${pathChanges}`],
+  [
+    "a missing schema first",
+    `${conflicting}\nSET search_path TO nope, public;\nCREATE TABLE u (m mood);`,
+  ],
+  [
+    "SET LOCAL, then ROLLBACK",
+    `${conflicting}\nBEGIN;\nSET LOCAL search_path TO app;\n${pathChanges}\nROLLBACK;\nALTER TABLE t ADD COLUMN after integer;\nCREATE TABLE w (m mood);`,
+  ],
+  [
+    "SET LOCAL, then ROLLBACK TO",
+    `${conflicting}\nBEGIN;\nSAVEPOINT s;\nSET LOCAL search_path TO app;\n${pathChanges}\nROLLBACK TO s;\nCREATE TABLE w (m mood);\nSET LOCAL search_path TO app;\nCREATE TABLE x (m mood);\nCOMMIT;`,
+  ],
+  [
+    "the elements of CREATE SCHEMA",
+    `${conflicting}\nSET search_path TO app;\nCREATE SCHEMA s CREATE TABLE own (id integer PRIMARY KEY, m mood) CREATE TABLE r (a integer REFERENCES t, b integer REFERENCES own);`,
+  ],
+  [
+    "a schema created, renamed and dropped after the SET",
+    `SET search_path TO one, two, public;
+CREATE TABLE a (x integer);
+CREATE SCHEMA two;
+CREATE TABLE b (x integer);
+ALTER SCHEMA two RENAME TO one;
+CREATE TABLE c (x integer);
+CREATE SCHEMA two;
+DROP SCHEMA one CASCADE;
+CREATE TABLE d (x integer);`,
+  ],
+];
+
+/** Creations whose first schema is not an ordinary one, with the SQLSTATE of the engine. */
+const pathCreations: readonly (readonly [path: string, sql: string, code?: string])[] = [
+  ["''", "CREATE TABLE x (a integer)", "3F000"],
+  ["nope", "CREATE TYPE x AS ENUM ('a')", "3F000"],
+  ["nope", "CREATE FUNCTION x() RETURNS integer LANGUAGE sql AS 'SELECT 1'", "3F000"],
+  ["nope", "CREATE PUBLICATION x FOR TABLES IN SCHEMA CURRENT_SCHEMA", "3F000"],
+  ["pg_catalog", "CREATE TABLE x (a integer)", "42501"],
+  ["pg_catalog", "CREATE VIEW x AS SELECT 1 AS a", "42501"],
+  ["pg_catalog", "CREATE TYPE x AS (a integer)", "42501"],
+  ["pg_catalog", "CREATE TYPE x AS ENUM ('a')"],
+  ["pg_temp", "CREATE UNLOGGED TABLE x (a integer)", "42P16"],
+  ["pg_temp", "CREATE TABLE x (a integer)"],
+  ["pg_temp", "CREATE TABLE x AS SELECT 1 AS a"],
+  ["pg_temp", "CREATE SEQUENCE x"],
+  ["pg_temp", "CREATE VIEW x AS SELECT 1 AS a"],
+  ["pg_temp", "CREATE MATERIALIZED VIEW x AS SELECT 1 AS a"],
+];
+
 export const sessionSettingTests = (
   native: (name: string, body: (t: TestContext) => Promise<void>) => void,
   server: NativeServer,
 ): void => {
+  /** The catalog after `script`, read under the path the connection starts with. */
+  const catalogAfter = async (...script: readonly string[]): Promise<CatalogSnapshot> => {
+    let snapshot: CatalogSnapshot | undefined;
+    await server.withDatabase(async (client) => {
+      for (const sql of script) {
+        await client.query(sql);
+      }
+      await client.query("RESET ALL");
+      snapshot = await catalogSnapshot(client);
+    });
+    return snapshot!;
+  };
+
+  native("search_path: replay's model gives the engine's catalog", async () => {
+    for (const [name, script] of pathScripts) {
+      const written = await throughModel(script);
+      // Sent together, the statements before `BEGIN` would be of its transaction.
+      const direct = await catalogAfter(...script.split(";\n"));
+      assert.deepEqual(await catalogAfter(written), direct, name);
+    }
+  });
+
+  native("search_path: the engine reads each statement as the one with schemas", async () => {
+    const failures: string[] = [];
+    for (const [written, qualified] of pathStatements) {
+      try {
+        assert.deepEqual(
+          await catalogAfter(`${setup} SET search_path TO app, public; ${written}`),
+          await catalogAfter(`${setup} ${qualified}`),
+        );
+      } catch (error) {
+        failures.push(`${written}: ${(error as Error).message}`);
+      }
+    }
+    assert.deepEqual(failures, []);
+  });
+
+  native("search_path: a creation in no schema or in a system one is what the engine does", () =>
+    server.withDatabase(async (client) => {
+      for (const [path, sql, code] of pathCreations) {
+        await client.query("BEGIN");
+        await client.query(`SET LOCAL search_path TO ${path}`);
+        const error = await client.query(sql).then(
+          () => undefined,
+          (failure: unknown) => failure as pg.DatabaseError,
+        );
+        await client.query("ROLLBACK");
+        assert.equal(error?.code, code, `${path}: ${sql}`);
+        const diagnostics = await replayed(`SET search_path TO ${path}; ${sql}`);
+        assert.deepEqual(
+          diagnostics.filter((item) => !deferred.has(item.code)).map((item) => item.message),
+          error === undefined ? [] : [error.message],
+          `${path}: ${sql}`,
+        );
+      }
+    }),
+  );
+
   native("SET, RESET and SHOW: the engine's grammar takes and refuses the same forms", () =>
     server.withDatabase(async (client) => {
       /** The SQLSTATE PostgreSQL gives `sql`, or `undefined` when it runs. */

@@ -62,7 +62,7 @@ import { isCteWrite } from "../codecs/query/types.ts";
 import type { RefreshMaterializedView } from "../codecs/refresh-materialized-view.ts";
 import type { Statement } from "../codecs/schema.ts";
 import type { Insert } from "../codecs/session-data.ts";
-import { statementLocation } from "../documents.ts";
+import { statementAt, statementLocation } from "../documents.ts";
 import { grammar } from "../grammar.ts";
 import { enumRetype } from "../migration/casts.ts";
 import { dropGuardInsert, lockTableSql, typeChangeGuardInsert } from "../migration/encode.ts";
@@ -133,9 +133,11 @@ import { partCtes } from "./query-nodes.ts";
 import { createTableInsert } from "./query-result-types.ts";
 import { partsRewrite, ruleRewrite } from "./rule-rewrite.ts";
 import type { RewrittenQuery } from "./rule-rewrite.ts";
+import { searchPathsOf } from "./search-path.ts";
 import { nextvalDefault } from "./sequences.ts";
 import { externalTable, temporaryOf, temporarySchema } from "./temporary-tables.ts";
 import type { Temporaries } from "./temporary-tables.ts";
+import { transactionsOf } from "./transactions.ts";
 import { firesOnlyOutsideOrigin } from "./trigger-states.ts";
 import { columnsUsingTypes } from "./type-changes.ts";
 import type { TypeStructure } from "./type-changes.ts";
@@ -2445,10 +2447,15 @@ export const flowLowering = (statements: readonly Statement[]) => {
       if (statementLocation(statements, at).document !== own) {
         break;
       }
-      const statement = statements[at]!;
+      const statement = statementAt(statements, at);
+      // Not walked yet: a name without schema is read from the path there, not from `public`.
+      const elsewhere = (item: AlterTable) =>
+        item.schema === undefined &&
+        searchPathsOf(statements, transactionsOf(statements))?.[at] !== undefined;
       if (
         statement._tag === "AlterTable" &&
-        tableKey(relationIdentity(statement.schema, statement.table)) === key
+        tableKey(relationIdentity(statement.schema, statement.table)) === key &&
+        !elsewhere(statement)
       ) {
         const order = statement.actions.findIndex(
           (action) => action._tag === "AlterColumnType" && action.column === column,
@@ -2582,7 +2589,7 @@ export const flowLowering = (statements: readonly Statement[]) => {
         ...location,
       });
     }
-    if (statement._tag === "LockTable" && generatedLock(statements[position]!)) {
+    if (statement._tag === "LockTable" && generatedLock(statementAt(statements, position))) {
       const costs = tableLock(relationIdentity(statement.schema, statement.name));
       return () => ({ _tag: "StructureFlow", costs, steps: [], ...location });
     }
@@ -2595,7 +2602,7 @@ export const flowLowering = (statements: readonly Statement[]) => {
       case "RefreshMaterializedView":
       case "Truncate":
       case "Update": {
-        const guard = guardOf(statements[position]!, position, state);
+        const guard = guardOf(statementAt(statements, position), position, state);
         const guarded: Pick<DataFlow, "costs" | "guard"> = guard
           ? { costs: [{ _tag: "Scan", reason: "guard", table: guard.table! }], guard }
           : {};
@@ -2615,7 +2622,7 @@ export const flowLowering = (statements: readonly Statement[]) => {
           statement.persistence === "TEMP" || statement.persistence === "TEMPORARY"
             ? { name: statement.name, schema: temporarySchema }
             : relationIdentity(statement.schema, statement.name);
-        const steps = structureSteps(statement, statements[position]!, state);
+        const steps = structureSteps(statement, statementAt(statements, position), state);
         return () => {
           const own = steps();
           const structural: StatementFlow = {
@@ -2632,7 +2639,7 @@ export const flowLowering = (statements: readonly Statement[]) => {
         };
       }
       default: {
-        const steps = structureSteps(statement, statements[position]!, state);
+        const steps = structureSteps(statement, statementAt(statements, position), state);
         // `DROP OWNED` locks as `DROP TABLE` of the tables it takes does.
         const costs = structureCosts(
           statement._tag === "DropOwned"
