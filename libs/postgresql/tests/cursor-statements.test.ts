@@ -7,7 +7,7 @@ import { Effect, Result } from "effect";
 
 import { document } from "@uncutsql/codec";
 
-import { dialect, schema } from "../src/index.ts";
+import { schema } from "../src/index.ts";
 import { commandTag } from "../src/model/command-tags.ts";
 import { trivia } from "../src/tokens.ts";
 
@@ -172,27 +172,4 @@ test("command tags", () => {
     parse("DECLARE c CURSOR FOR SELECT 1; FETCH c; MOVE c; CLOSE c; CLOSE ALL").map(commandTag),
     ["DECLARE CURSOR", "FETCH", "MOVE", "CLOSE CURSOR", "CLOSE CURSOR ALL"],
   );
-});
-
-test("replay does not model cursors yet: one diagnostic each", () => {
-  for (const sql of [
-    "DECLARE c CURSOR FOR SELECT 1",
-    "FETCH c",
-    "MOVE c",
-    "CLOSE c",
-    "CLOSE ALL",
-  ]) {
-    const result = Effect.runSync(
-      Effect.result(Effect.flatMap(dialect.parse(sql), (ast) => dialect.toDatabaseSchema(ast))),
-    );
-    assert.ok(Result.isFailure(result), sql);
-    const { diagnostics } = result.failure as unknown as {
-      diagnostics: readonly { code: string; message: string }[];
-    };
-    assert.deepEqual(
-      diagnostics.map(({ code, message }) => `${code}: ${message}`),
-      ["NotModelledYet: cursors are not supported yet"],
-      sql,
-    );
-  }
 });

@@ -134,6 +134,7 @@ import type {
   CreateShellType,
 } from "./codecs/create-type.ts";
 import type { CreateView } from "./codecs/create-view.ts";
+import type { DeclareCursor } from "./codecs/cursor.ts";
 import { assignedColumns } from "./codecs/data-statements.ts";
 import type { Delete, SetClause, Update } from "./codecs/data-statements.ts";
 import type {
@@ -413,6 +414,7 @@ import {
   withConversionOwner,
 } from "./model/conversions.ts";
 import { applyRoleSwitches, createsForCurrentRole, elementRole } from "./model/current-role.ts";
+import { cursorQuery, cursorsOf, declarationRefusal } from "./model/cursors.ts";
 import { flowLowering } from "./model/data-flow.ts";
 import type { ReplayState } from "./model/data-flow.ts";
 import {
@@ -2245,19 +2247,6 @@ const strayParameter = (statement: Statement): number | undefined => {
   return taggedNodes(held, "ParameterReference")[0]?.["index"] as number | undefined;
 };
 
-/** Why replay does not model a statement of cursors yet. */
-const unmodelledSessionStatement = ({ _tag }: Statement): string | undefined => {
-  switch (_tag) {
-    case "DeclareCursor":
-    case "Fetch":
-    case "CloseCursor":
-    case "CloseAllCursors":
-      return "cursors are not supported yet";
-    default:
-      return undefined;
-  }
-};
-
 /** The object a statement's diagnostics are reported on. */
 const statementIdentity = (statement: Statement): TableIdentity => {
   switch (statement._tag) {
@@ -2958,6 +2947,7 @@ const replayWalk = (
     // The transaction state of each statement; the scans made before the walk read the statements
     // that no rollback undoes (ADR 0075 planner decisions T1 and T2).
     const transactions = transactionsOf(statements);
+    const cursors = cursorsOf(statements, transactions);
     // Under another `search_path` than the start value, the scans read the created names in their
     // schema, and the walk qualifies each statement (planner decisions S7 and S8 of PGS-03).
     const paths = searchPathsOf(statements, transactions);
@@ -14126,6 +14116,27 @@ const replayWalk = (
         );
       }
     };
+    /**
+     * `DECLARE` (ADR 0075 Decision 7.1): its query is checked as a top-level one, then the
+     * refusals of its options and of its name.
+     */
+    const declare = (statement: DeclareCursor, position: number) => {
+      const reported = diagnostics.length;
+      data(cursorQuery(statement), position);
+      if (diagnostics.length > reported) {
+        return;
+      }
+      const identity = statementIdentity(statement);
+      const options = declarationRefusal(statement);
+      if (options !== undefined) {
+        report(identity, "IncompatibleChange", `DECLARE ${statement.name}: ${options}`);
+        return;
+      }
+      const refused = cursors[position]?.refused;
+      if (refused !== undefined) {
+        report(identity, refused.code, refused.message);
+      }
+    };
     /** Reports the read of a materialized view replay knows unpopulated (ADR 0061 Decision 5.3). */
     const readUnpopulated = (node: unknown, identity: TableIdentity, verb: string): boolean => {
       const read = unpopulatedRead(structure, node);
@@ -14692,41 +14703,40 @@ const replayWalk = (
       if (late && !(statement._tag in dataVerbs) && statement._tag !== "QueryStatement") {
         reportLate(statementIdentity(statement), commandTag(statement));
       }
+      // A `DECLARE` uses the labels of its query; after the envelope it is reported above.
+      const run = statement._tag === "DeclareCursor" && !late ? cursorQuery(statement) : statement;
       if (
-        statement._tag === "Insert" ||
-        statement._tag === "Update" ||
-        statement._tag === "Delete" ||
-        statement._tag === "Truncate" ||
-        statement._tag === "LockTable" ||
-        statement._tag === "Merge" ||
-        statement._tag === "QueryStatement" ||
-        statement._tag === "RefreshMaterializedView" ||
-        statement._tag === "SequencePositionCopy"
+        run._tag === "Insert" ||
+        run._tag === "Update" ||
+        run._tag === "Delete" ||
+        run._tag === "Truncate" ||
+        run._tag === "LockTable" ||
+        run._tag === "Merge" ||
+        run._tag === "QueryStatement" ||
+        run._tag === "RefreshMaterializedView" ||
+        run._tag === "SequencePositionCopy"
       ) {
-        const identity = statementIdentity(statement);
-        const verb =
-          statement._tag === "QueryStatement" ? queryVerb(statement) : dataVerbs[statement._tag];
+        const identity = statementIdentity(run);
+        const verb = run._tag === "QueryStatement" ? queryVerb(run) : dataVerbs[run._tag];
         // A query names no object of its own.
         const subject =
-          statement._tag === "QueryStatement"
-            ? verb
-            : `${verb} ${identity.schema}.${identity.name}`;
+          run._tag === "QueryStatement" ? verb : `${verb} ${identity.schema}.${identity.name}`;
         if (late) {
           reportLate(identity, subject);
         } else if (
           open &&
           addedLabels.size > 0 &&
-          statement._tag !== "Truncate" &&
-          statement._tag !== "LockTable" &&
-          statement._tag !== "RefreshMaterializedView" &&
-          statement._tag !== "SequencePositionCopy"
+          run._tag !== "Truncate" &&
+          run._tag !== "LockTable" &&
+          run._tag !== "RefreshMaterializedView" &&
+          run._tag !== "SequencePositionCopy"
         ) {
           const used = new Set<string>();
           // A write through a view stores its values in the base table.
           const view = views.has(tableKey(identity))
-            ? resolveDataStatement(structure, temporaries, statement).view
+            ? resolveDataStatement(structure, temporaries, run).view
             : undefined;
-          const written = view?._tag === "Table" ? view.statement : statement;
+          const written = view?._tag === "Table" ? view.statement : run;
           const target = view?._tag === "Table" ? statementIdentity(view.statement) : identity;
           visitDataLabels(
             written,
@@ -14755,10 +14765,6 @@ const replayWalk = (
         addedLabels.add(`${tableKey(type)}\u0000${statement.label}`);
       }
       const identity = statementIdentity(statement);
-      if (statement._tag === "LockTable" && unmatched !== undefined) {
-        report(identity, UnmatchedTransaction, unmatched);
-        return suppressLater();
-      }
       /** Reports a refusal before the statement's other ones, or only without any. */
       const refuse = (checkedFirst: true | undefined, refusal: () => void) => {
         if (checkedFirst !== true) {
@@ -14772,6 +14778,15 @@ const replayWalk = (
           }
         };
       };
+      // PostgreSQL analyses a `DECLARE` before it looks for the block; `LOCK` checks it first.
+      if (
+        (statement._tag === "LockTable" || statement._tag === "DeclareCursor") &&
+        unmatched !== undefined
+      ) {
+        return refuse(statement._tag === "DeclareCursor" || undefined, () =>
+          report(identity, UnmatchedTransaction, unmatched),
+        );
+      }
       // PostgreSQL gives the read-only refusal before the block one.
       const refused = readOnly
         ? readOnlyRefusal(
@@ -14918,12 +14933,15 @@ const replayWalk = (
      */
     const prepare = (statement: Statement, position: number) => {
       const { committedBy, refused: problem, target } = transactions[position]!;
-      const refusal = usedTemporaries
-        ? {
-            code: "IncompatibleChange",
-            message: "cannot PREPARE a transaction that has operated on temporary objects",
-          }
-        : problem;
+      // PostgreSQL looks at the held cursors first.
+      const refusal =
+        cursors[position]?.refused ??
+        (usedTemporaries
+          ? {
+              code: "IncompatibleChange",
+              message: "cannot PREPARE a transaction that has operated on temporary objects",
+            }
+          : problem);
       if (refusal !== undefined) {
         report(statementIdentity(statement), refusal.code, refusal.message);
       }
@@ -15140,10 +15158,18 @@ const replayWalk = (
         locate(before, position);
         continue;
       }
-      // Until PGS-04-4: reported once, changing nothing.
-      const unmodelled = unmodelledSessionStatement(statement);
-      if (unmodelled !== undefined) {
-        report(statementIdentity(statement), NotModelledYet, unmodelled);
+      // `DECLARE` checks its query first; the others change only what `cursorsOf` reads.
+      if (
+        statement._tag === "Fetch" ||
+        statement._tag === "CloseCursor" ||
+        statement._tag === "CloseAllCursors"
+      ) {
+        const refused = cursors[position]?.refused;
+        if (refused === undefined) {
+          onStatement?.(position, statement, replayState)?.();
+        } else {
+          report(statementIdentity(statement), refused.code, refused.message);
+        }
         locate(before, position);
         continue;
       }
@@ -15309,6 +15335,9 @@ const replayWalk = (
         case "Delete":
         case "Truncate":
           data(statement, position);
+          break;
+        case "DeclareCursor":
+          declare(statement, position);
           break;
         case "RefreshMaterializedView":
           refresh(statement, position);

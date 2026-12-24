@@ -162,11 +162,11 @@ Green nodes are done, yellow nodes are in progress. The task that starts a miles
 
 - [x] `EXECUTE name [(arguments)]`: the prepared statement replayed at the `EXECUTE` under the settings there, `Opaque` parameters, arguments checked; `DEALLOCATE [PREPARE] name | ALL`; `DuplicatePreparedStatement`, `UndeclaredPreparedStatement`; prepared statements survive rollbacks (ADR 0075 Decisions 6.1 to 6.4).
 - [x] `CREATE TABLE … AS EXECUTE` from the prepared query's columns; a prepared non-query is `WrongObjectKind` (Decision 6.5). Its `NotModelledYet` goes.
-- [ ] `DECLARE` with every option, `FETCH` and `MOVE` in every direction, `CLOSE name | ALL`: lifetimes, `WITH HOLD`, rollbacks, refusals of Decision 7.1 and 7.3, `UndeclaredCursor`, `DuplicateCursor`.
+- [x] `DECLARE` with every option, `FETCH` and `MOVE` in every direction, `CLOSE name | ALL`: lifetimes, `WITH HOLD`, rollbacks, refusals of Decision 7.1 and 7.3, `UndeclaredCursor`, `DuplicateCursor`.
 - [ ] `UPDATE` and `DELETE … WHERE CURRENT OF`: one flow on the target, rows `filtered` by an `OpaqueCondition`; the 24000 refusals (Decision 7.4). The cursor `NotModelledYet` of `model/data-resolution.ts` goes.
-- [ ] The cursor and prepared-statement forms join the transaction-block rules (25P01 for `DECLARE` without `WITH HOLD`).
+- [x] The cursor and prepared-statement forms join the transaction-block rules (25P01 for `DECLARE` without `WITH HOLD`).
 
-**Status:** in progress 2026-12-24; planner decisions E1 to E12 recorded and every form of the two report sections parses. Prepared statements are modelled (PGS-04-3); cursor statements still give `NotModelledYet`. See [Prepared statements and cursors in `libs/postgresql/DEVELOPMENT.md`](../../libs/postgresql/DEVELOPMENT.md#prepared-statements-and-cursors-adr-0075-decisions-6-and-7-pgs-04).
+**Status:** in progress 2026-12-24; planner decisions E1 to E12 recorded and every form of the two report sections parses. Prepared statements (PGS-04-3) and cursor statements (PGS-04-4) are modelled; `WHERE CURRENT OF` still gives `NotModelledYet`. See [Prepared statements and cursors in `libs/postgresql/DEVELOPMENT.md`](../../libs/postgresql/DEVELOPMENT.md#prepared-statements-and-cursors-adr-0075-decisions-6-and-7-pgs-04).
 
 **Acceptance:** the coverage report shows `Prepared statements` and `Cursors` covered and modelled, `CREATE TABLE AS` and the `WHERE CURRENT OF` forms of `UPDATE` and `DELETE` modelled. A native test compares the table `CREATE TABLE … AS EXECUTE` creates with replay's; differential tests compare the row `WHERE CURRENT OF` writes.
 **Depends on:** PGS-03

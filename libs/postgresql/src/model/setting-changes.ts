@@ -290,6 +290,8 @@ const effectsOf = (statement: Statement): SettingEffects => {
     case "SetSessionAuthorization":
       return { ...none, roles: [statement] };
     case "CreateTableAs":
+    // The calls of a cursor's query run when rows are fetched: never surely once.
+    case "DeclareCursor":
     case "Delete":
     case "Insert":
     case "Merge":

@@ -80,6 +80,7 @@ import { columnsOf, skippedAction } from "./alterations.ts";
 import { builtinAggregateNames } from "./builtin-functions.ts";
 import { mergeSides } from "./column-uses.ts";
 import { carriedWrite } from "./cte-sources.ts";
+import { cursorQuery, cursorsOf } from "./cursors.ts";
 import { refreshLock, structureCosts, tableLock } from "./data-flow-costs.ts";
 import {
   assignedValue,
@@ -2476,6 +2477,17 @@ const writeFlows = (statement: DataStatement, state: ReplayState): readonly Flow
 };
 
 export const flowLowering = (statements: readonly Statement[]) => {
+  const cursors = cursorsOf(statements);
+  /**
+   * The flows of the cursors whose query may write, by the position of their `DECLARE`:
+   * PostgreSQL runs it again at each `FETCH` and `MOVE`, and to its end at the `COMMIT` that
+   * keeps the cursor (ADR 0075 Decision 7.3).
+   */
+  const cursorWrites = new Map<number, readonly DataFlow[]>();
+  /** The writes of the cursor declared at `declared`, as the statement at `location` gives them. */
+  const rerun = (declared: number, location: ReturnType<typeof statementLocation>) =>
+    (cursorWrites.get(declared) ?? []).map((flow) => ({ ...flow, ...location }));
+
   /** The type change a guard precedes: the next retype of the column in its document. */
   const retype = (position: number, key: string, column: string, state: ReplayState) => {
     const { document: own } = statementLocation(statements, position);
@@ -2649,6 +2661,24 @@ export const flowLowering = (statements: readonly Statement[]) => {
         }));
         return () => flows;
       }
+      case "DeclareCursor": {
+        const flows = writeFlows(cursorQuery(statement), state).map((flow) => ({
+          ...flow,
+          ...location,
+        }));
+        cursorWrites.set(
+          position,
+          flows.flatMap(({ costs: _, ...flow }) =>
+            flow.sideWrites === "every table" ? [flow] : [],
+          ),
+        );
+        return () => flows;
+      }
+      case "Fetch": {
+        const declared = cursors[position]?.cursor;
+        const again = declared === undefined ? [] : rerun(declared, location);
+        return () => (again.length > 0 ? again : { _tag: "StructureFlow", steps: [], ...location });
+      }
       case "CreateTableAs": {
         // `EXECUTE` is replaced by the prepared query before replay.
         const query = statement.query as Query;
@@ -2712,7 +2742,11 @@ export const flowLowering = (statements: readonly Statement[]) => {
                   tables: [{ name, schema: temporarySchema }],
                 }))
             : [];
-        const truncating = emptied.flatMap((item) => writeFlows(item, state));
+        // PostgreSQL runs the kept cursors to their end before it empties the tables.
+        const truncating = [
+          ...(cursors[position]?.kept ?? []).flatMap((declared) => rerun(declared, location)),
+          ...emptied.flatMap((item) => writeFlows(item, state)),
+        ];
         return () => {
           const own = steps();
           const found = costs(own);

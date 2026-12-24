@@ -3,12 +3,10 @@
 // AS EXECUTE` is the engine's. Registered by `native.test.ts`.
 import assert from "node:assert/strict";
 
-import type pg from "pg";
-
 import { catalogSnapshot } from "./catalog.ts";
 import type { Native } from "./expand-contract.ts";
 import type { NativeServer } from "./server.ts";
-import { replayed } from "./session-settings.ts";
+import { refusalDisagreements } from "./session-settings.ts";
 import { throughModel } from "./table-properties.ts";
 
 /** The diagnostic code of each SQLSTATE these scripts get. */
@@ -100,34 +98,7 @@ CREATE TABLE u AS EXECUTE q(0, 3) WITH NO DATA;`;
 
 export const preparedStatementTests = (native: Native, server: NativeServer): void => {
   native("the refusals of prepared statements are PostgreSQL's", async () => {
-    const disagreements: string[] = [];
-    for (const script of scripts) {
-      await server.withDatabase(async (client: pg.Client) => {
-        let error: pg.DatabaseError | undefined;
-        for (const statement of script) {
-          error = await client.query(statement).then(
-            () => undefined,
-            (failure: unknown) => failure as pg.DatabaseError,
-          );
-          if (error !== undefined) {
-            break;
-          }
-        }
-        const found = await replayed(`${script.join(";\n")};`);
-        const agrees =
-          error === undefined
-            ? found.length === 0
-            : found[0] !== undefined &&
-              found[0].code === codes[error.code!] &&
-              found[0].message.endsWith(error.message);
-        if (!agrees) {
-          disagreements.push(
-            `${script.join("; ")}: ${error?.code} ${error?.message}, replay says ${JSON.stringify(found)}`,
-          );
-        }
-      });
-    }
-    assert.deepEqual(disagreements, []);
+    assert.deepEqual(await refusalDisagreements(server, scripts, codes), []);
   });
 
   native("CREATE TABLE AS EXECUTE creates the model's table", () =>

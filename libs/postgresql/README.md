@@ -205,7 +205,7 @@ To apply those migrations, also install
   (also `IF NOT EXISTS`, a column list, `USING`, `WITH (…)`, `WITHOUT OIDS`, `ON COMMIT`,
   `TABLESPACE`, `WITH [NO] DATA`). The table has the query's columns, nullable, with no default or
   constraint. A column whose type UncutSQL cannot infer is reported as not supported yet: add a cast,
-  such as `x::text`. `CREATE TABLE … AS EXECUTE` parses and is not supported yet.
+  such as `x::text`.
 - **`ALTER TABLE [ONLY] table ADD [CONSTRAINT name] constraint`** for `PRIMARY KEY`, `UNIQUE`,
   `FOREIGN KEY`, `CHECK` and `NOT NULL column`, as `pg_dump` writes them. `NOT VALID` on `CHECK`,
   `FOREIGN KEY` and `NOT NULL` records a constraint that existing rows may break (`CREATE TABLE`
@@ -409,7 +409,7 @@ To apply those migrations, also install
     kind is refused. A `MERGE` with a `DELETE` action is asked about as a statement that deletes
     rows;
   - `UPDATE` and `DELETE … WHERE CURRENT OF cursor` are read, but refused (`NotModelledYet`):
-    cursors are not supported yet;
+    they are not supported yet;
   - `TRUNCATE [TABLE] [ONLY] t [*] [, …] [RESTART IDENTITY | CONTINUE IDENTITY]
     [CASCADE | RESTRICT]`. As in PostgreSQL, it is refused (`DependentObject`) without `CASCADE`
     when a table outside the list references a listed one.
@@ -436,8 +436,16 @@ To apply those migrations, also install
   `EXECUTE` and `CREATE TABLE … AS EXECUTE` of a statement prepared in the same file are read as
   that statement, and `DEALLOCATE` removes its name. A name the file did not prepare or prepared
   twice, wrong arguments and a changed result type are refused as PostgreSQL refuses them. The
-  migration runner does not run these statements. `DECLARE … CURSOR`, `FETCH`, `MOVE` and `CLOSE`
-  are read, but refused (`NotModelledYet`): they are not supported yet.
+  migration runner does not run these statements.
+
+- **Cursors** (`DECLARE`, `FETCH`, `MOVE`, `CLOSE`) are followed within a file. A cursor without
+  `WITH HOLD` ends with its transaction; a rollback closes the cursors declared in what it undoes.
+  Refused as PostgreSQL refuses them: a name already open (`DuplicateCursor`), a name not open
+  (`UndeclaredCursor`), a backward direction on a `NO SCROLL` cursor, the locking clauses a
+  cursor's options exclude, `DECLARE` without `WITH HOLD` outside a transaction, and `PREPARE
+  TRANSACTION` with a `WITH HOLD` cursor declared in it. `ALTER`, `DROP` and `TRUNCATE` of a table
+  an open cursor reads are not detected; PostgreSQL refuses them when the migration runs. The
+  migration runner does not run these statements.
 
 - **Queries** (`SELECT`, with or without a select list or `FROM`; `VALUES`; `TABLE [ONLY] t`; set
   operations and parenthesized queries), in the forms of view queries below. They change nothing: the

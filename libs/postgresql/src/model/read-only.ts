@@ -189,7 +189,7 @@ const readOnlyKinds: Readonly<
   Deallocate: "accepted",
   DeallocateAll: "accepted",
   // The row lock of the query is checked as a query's (PGS-04-4).
-  DeclareCursor: "accepted",
+  DeclareCursor: "rows",
   DeclareExternalDatabase: "accepted",
   DeclareExternalExtension: "accepted",
   DeclareExternalForeignDataWrapper: "accepted",
@@ -317,6 +317,33 @@ const fromOf = ({ body }: Query): unknown =>
   body._tag === "TableBody" ? body.relation : body._tag === "SelectCore" ? body.from : undefined;
 
 /**
+ * The strength of the first locking clause of `query` itself that marks rows: one that reaches a
+ * table, view or subquery of its own `FROM`. A CTE reference is not locked, and a locking clause
+ * inside a subquery is the subquery's.
+ */
+export const markedStrength = (query: Query): string | undefined => {
+  const ctes = new Set((query.with ?? []).map((cte) => cte.name));
+  const marked = (item: unknown): readonly string[] => {
+    if (!isRecord(item)) {
+      return [];
+    }
+    if (item["_tag"] === "DerivedTable") {
+      return [item["alias"] as string];
+    }
+    if (item["_tag"] === "FromList") {
+      return (item["items"] as readonly unknown[]).flatMap(marked);
+    }
+    return item["_tag"] === "Join"
+      ? [...marked(item["left"]), ...marked(item["right"])]
+      : lockable(item, ctes).map(({ of }) => of);
+  };
+  const names = marked(fromOf(query));
+  return query.locking?.find(({ of }) =>
+    names.some((name) => of === undefined || of.includes(name)),
+  )?.strength;
+};
+
+/**
  * The tables that `statement` writes, its data-modifying CTEs included, and the ones its locking
  * clauses lock, with the strength of the first.
  */
@@ -391,8 +418,9 @@ export const readOnlyRefusal = (
       if (lock === undefined && tables.every(isTemporary)) {
         return undefined;
       }
+      // A cursor is refused as its query is.
       const what =
-        statement._tag !== "QueryStatement"
+        statement._tag !== "QueryStatement" && statement._tag !== "DeclareCursor"
           ? commandTag(statement)
           : lock === undefined
             ? "SELECT"

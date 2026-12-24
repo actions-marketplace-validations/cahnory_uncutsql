@@ -49,6 +49,57 @@ export const replayed = async (
         .diagnostics;
 };
 
+/** The engine's first error running `script`, statement by statement. */
+export const firstError = async (
+  client: pg.Client,
+  script: readonly string[],
+): Promise<pg.DatabaseError | undefined> => {
+  for (const statement of script) {
+    const error = await client.query(statement).then(
+      () => undefined,
+      (failure: unknown) => failure as pg.DatabaseError,
+    );
+    if (error !== undefined) {
+      return error;
+    }
+  }
+  return undefined;
+};
+
+/** Replay's diagnostics of `script`, without the rule of the migration runner. */
+export const replayedScript = async (script: readonly string[]) =>
+  (await replayed(`${script.join(";\n")};`)).filter((item) => item.code !== "StatementAfterCommit");
+
+/**
+ * The scripts whose first engine error is not replay's first diagnostic, by the code of its
+ * SQLSTATE and its message, each run in a database of its own.
+ */
+export const refusalDisagreements = async (
+  server: NativeServer,
+  scripts: readonly (readonly string[])[],
+  codes: Readonly<Record<string, string>>,
+): Promise<readonly string[]> => {
+  const disagreements: string[] = [];
+  for (const script of scripts) {
+    await server.withDatabase(async (client) => {
+      const error = await firstError(client, script);
+      const found = await replayedScript(script);
+      const agrees =
+        error === undefined
+          ? found.length === 0
+          : found[0] !== undefined &&
+            found[0].code === codes[error.code!] &&
+            found[0].message.endsWith(error.message);
+      if (!agrees) {
+        disagreements.push(
+          `${script.join("; ")}: ${error?.code} ${error?.message}, replay says ${JSON.stringify(found)}`,
+        );
+      }
+    });
+  }
+  return disagreements;
+};
+
 /** Accepted by the engine: replay may still not model it, or refuse it by design. */
 const deferred: ReadonlySet<string> = new Set(["NotModelledYet", "OpaqueStatement"]);
 

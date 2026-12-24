@@ -6495,7 +6495,7 @@ E7. `PREPARE` and `DEALLOCATE` are not transactional: no rollback undoes either.
 
 E8. Cursor lifetimes. A cursor without `WITH HOLD` closes when its transaction ends, `AND CHAIN` and `PREPARE TRANSACTION` included. A `WITH HOLD` cursor stays open after `COMMIT` to the end of the document. A rollback closes the cursors declared in what it undoes; it does not reopen a cursor closed there, and does not move one back. `PREPARE TRANSACTION` of a transaction that declared a `WITH HOLD` cursor still open is `IncompatibleChange` (0A000), as in PostgreSQL.
 
-E9. Directions. On a `NO SCROLL` cursor, replay refuses the directions PostgreSQL refuses wherever the cursor stands (55000); one whose refusal depends on the position is accepted. A `FETCH` or `MOVE` positions the cursor, except the directions that always leave it off a row (`ALL`, `BACKWARD ALL`, `ABSOLUTE 0`), which leave it not positioned, and `0`, which does not move it.
+E9. Directions. On a `NO SCROLL` cursor, replay refuses the directions PostgreSQL refuses wherever the cursor stands (55000); one whose refusal depends on the position is accepted, `MOVE BACKWARD 0` and `MOVE BACKWARD ALL` among them. A `FETCH` or `MOVE` positions the cursor, except the directions that always leave it off a row (`ALL`, `BACKWARD ALL`, `ABSOLUTE 0`), which leave it not positioned, and `0`, which does not move it.
 
 E10. Flows. `DECLARE` gives the flows of its query. `FETCH`, `MOVE` and `CLOSE` give a structure flow without steps, unless the query calls a routine that may write: then each `FETCH` and `MOVE` gives that write again, and so does the `COMMIT` that keeps a `WITH HOLD` cursor, because PostgreSQL runs the query to its end there.
 
@@ -6528,3 +6528,13 @@ Known limits:
 - Result columns are compared where both are known. For `RETURNING` they are read over the target only, so a column that `*` adds from `FROM`, `USING` or a `MERGE` source is not compared.
 
 Breaking changes: `EXECUTE`, `DEALLOCATE` and `CREATE TABLE … AS EXECUTE` no longer give `NotModelledYet`; an `EXECUTE` or `DEALLOCATE` of a name the document did not prepare, and a second `PREPARE` of a name, are refused.
+
+### Cursors (PGS-04-4)
+
+`model/cursors.ts` (`cursorsOf`) reads from the statements and `transactionsOf`, per document and per statement: the `DECLARE` of the cursor it names, whether that cursor is positioned or held from an earlier transaction, the cursors a `COMMIT` keeps, and the refusals the statements give (E8, E9). The walk checks a `DECLARE` query as a top-level one, then the options against its locking clauses (`markedStrength`), then the name. Flows are E10: `flowLowering` keeps the flows of a query that may write by the position of its `DECLARE` and gives them again at `FETCH`, `MOVE` and the keeping `COMMIT`. Tests: `tests/cursors.test.ts`, `tests/native/cursors.ts`.
+
+Refusals, with PostgreSQL's messages: `DuplicateCursor`, `UndeclaredCursor` (always shown by the editor), `IncompatibleChange` (locking clauses, backward fetch, `PREPARE TRANSACTION`), `UnmatchedTransaction` and `ReadOnlyTransaction`.
+
+Known limit (E12): `ALTER`, `DROP` and `TRUNCATE` of a table an open cursor reads are accepted; PostgreSQL refuses them (55006) and the migration rolls back.
+
+Breaking changes: cursor statements no longer give `NotModelledYet`; the refusals above are new.

@@ -469,8 +469,9 @@ const external = (statements: readonly Statement[], names: DeclaredNames) => {
     }
     if (
       !code.startsWith("Undeclared") ||
-      // No other document can declare a prepared statement.
+      // No other document can declare a prepared statement or a cursor.
       code === "UndeclaredPreparedStatement" ||
+      code === "UndeclaredCursor" ||
       message.includes("declared later")
     ) {
       return false;

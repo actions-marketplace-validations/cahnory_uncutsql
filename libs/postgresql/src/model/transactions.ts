@@ -407,6 +407,12 @@ export const transactionsOf = (
         }
         break;
       }
+      case "DeclareCursor": {
+        if (!at.open && statement.hold !== true) {
+          at.unmatched = onlyInBlocks("DECLARE CURSOR");
+        }
+        break;
+      }
       case "Commit": {
         if (!at.open) {
           at.unmatched = statement.chain === true ? onlyInBlocks("COMMIT AND CHAIN") : none;
