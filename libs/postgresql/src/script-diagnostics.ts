@@ -26,6 +26,8 @@ const outcomes: ReadonlySet<string> = new Set([
   NotModelledYet,
   OpaqueStatement,
   UnmatchedTransaction,
+  "InTransactionBlock",
+  "StatementAfterCommit",
 ]);
 
 /** The names that the statements of a document give to objects. */

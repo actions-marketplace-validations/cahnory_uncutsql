@@ -131,7 +131,7 @@ test("a query has no structural effect, in a schema or a migration", () => {
   const queries = "SELECT * FROM t; VALUES (1); TABLE u; (SELECT 1);";
   assert.deepEqual(model(queries), model(""));
   assert.deepEqual(model(`BEGIN; ${queries} COMMIT;`), model(""));
-  assert.deepEqual(failures("BEGIN; COMMIT; TABLE t;")[0]?.[0], "DataStatementAfterCommit");
+  assert.deepEqual(failures("BEGIN; COMMIT; TABLE t;")[0]?.[0], "StatementAfterCommit");
   assert.match(failures("BEGIN; COMMIT; TABLE t;")[0]![1]!, /^TABLE comes after COMMIT:/);
 });
 

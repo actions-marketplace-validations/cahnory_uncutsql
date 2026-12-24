@@ -104,7 +104,13 @@ test("a state restored twice is restored twice", () => {
 
 test("temporary tables are restored, and go with an undone creation", () => {
   const temporary = "CREATE TEMPORARY TABLE x (a int) ON COMMIT DROP;";
-  model(`BEGIN; ${temporary} ROLLBACK; BEGIN; ${temporary} COMMIT; ${temporary}`);
+  // After the commit the name is free: the late statement has no collision.
+  assert.deepEqual(
+    diagnostics(`BEGIN; ${temporary} ROLLBACK; BEGIN; ${temporary} COMMIT; ${temporary}`).map(
+      ({ code }) => code,
+    ),
+    ["StatementAfterCommit"],
+  );
   // The drop is undone: the table is still there.
   const kept = "CREATE TEMPORARY TABLE x (a int);";
   assert.deepEqual(
@@ -134,12 +140,18 @@ test("UnmatchedTransaction at its statement, with PostgreSQL's messages", () => 
     ["END;", 0, none],
     ["ROLLBACK;", 0, none],
     ["ABORT;", 0, none],
-    ["COMMIT AND CHAIN;", 0, none],
-    ["SAVEPOINT s;", 0, none],
-    ["RELEASE s;", 0, missing],
-    ["ROLLBACK TO s;", 0, missing],
+    ["COMMIT AND CHAIN;", 0, "COMMIT AND CHAIN can only be used in transaction blocks"],
+    ["ROLLBACK AND CHAIN;", 0, "ROLLBACK AND CHAIN can only be used in transaction blocks"],
+    ["SAVEPOINT s;", 0, "SAVEPOINT can only be used in transaction blocks"],
+    ["RELEASE s;", 0, "RELEASE SAVEPOINT can only be used in transaction blocks"],
+    ["ROLLBACK TO s;", 0, "ROLLBACK TO SAVEPOINT can only be used in transaction blocks"],
+    [
+      "LOCK TABLE nothing IN ACCESS EXCLUSIVE MODE;",
+      0,
+      "LOCK TABLE can only be used in transaction blocks",
+    ],
     ["BEGIN; SAVEPOINT s; RELEASE s; ROLLBACK TO s;", 3, missing],
-    ["BEGIN; SAVEPOINT s; COMMIT; BEGIN; RELEASE s;", 4, missing],
+    ["BEGIN; SAVEPOINT s; ROLLBACK; BEGIN; RELEASE s;", 4, missing],
   ] as const) {
     assert.deepEqual(
       diagnostics(script).map((item) => [item.code, item.statement, item.message]),

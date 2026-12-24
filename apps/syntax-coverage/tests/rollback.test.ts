@@ -6,6 +6,7 @@ import { test } from "node:test";
 
 import { Effect, Result } from "effect";
 
+import { SchemaDiffError } from "@uncutsql/core";
 import { dialect } from "@uncutsql/postgresql";
 import type { Statement } from "@uncutsql/postgresql";
 
@@ -62,15 +63,19 @@ test("PostgreSQL: a modelled statement that is rolled back leaves the model of i
           continue;
         }
         const statement = probe.success[0]!;
-        if (
-          excluded.has(statement._tag) ||
-          ("concurrently" in statement && statement.concurrently === true) ||
-          model([...setup.success, statement]) === undefined
-        ) {
+        if (excluded.has(statement._tag) || model([...setup.success, statement]) === undefined) {
           continue;
         }
         const whole: readonly Statement[] = [...setup.success, ...begin, statement, ...rollback];
         const result = Effect.runSync(Effect.result(dialect.toDatabaseSchema(whole, "after")));
+        // PostgreSQL runs these outside a transaction block only.
+        if (
+          Result.isFailure(result) &&
+          result.failure instanceof SchemaDiffError &&
+          result.failure.diagnostics.every(({ code }) => code === "InTransactionBlock")
+        ) {
+          continue;
+        }
         const where = `${section.title} / ${item.form}: ${source}`;
         assert.ok(Result.isSuccess(result), `${where}: ${JSON.stringify(result)}`);
         assert.deepStrictEqual(result.success, alone, where);

@@ -498,11 +498,10 @@ test("fromDatabaseSchema refuses a function it cannot write, by name", () => {
 });
 
 // ADR 0023 Decision 3, "Replacement in the migration replay": the envelope marks a migration.
-const migration = (...bodies: string[]): string =>
-  bodies.map((body) => `BEGIN;\n${body};\nCOMMIT;`).join("\n");
+const migration = (...bodies: string[]): string => `BEGIN;\n${bodies.join(";\n")};\nCOMMIT;`;
 const created = "CREATE FUNCTION f(a integer) RETURNS integer LANGUAGE sql AS 'SELECT 1'";
 
-test("an in-place OR REPLACE in a later enveloped document replaces the function", () => {
+test("an in-place OR REPLACE later in the envelope replaces the function", () => {
   const sql = migration(
     created,
     "CREATE OR REPLACE FUNCTION f(a integer) RETURNS integer LANGUAGE sql AS 'SELECT 2'",

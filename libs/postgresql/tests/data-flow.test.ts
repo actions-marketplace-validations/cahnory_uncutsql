@@ -340,7 +340,7 @@ test("OVERRIDING SYSTEM VALUE assigns what is supplied, USER VALUE the identity 
 test("TRUNCATE removes rows; LOCK writes nothing", () => {
   const one = authored("TRUNCATE t");
   assert.deepEqual([one.write, one.target, one.assignments], ["truncate", t, []]);
-  const lock = authored("LOCK TABLE t IN ACCESS EXCLUSIVE MODE");
+  const lock = authored("BEGIN; LOCK TABLE t IN ACCESS EXCLUSIVE MODE");
   assert.deepEqual([lock.write, lock.target], ["none", undefined]);
 });
 
@@ -395,10 +395,10 @@ test("only the generated LOCK TABLE is a structure flow; other locks stay write-
     "LOCK TABLE t IN ACCESS EXCLUSIVE MODE",
     "LOCK TABLE s IN ACCESS EXCLUSIVE MODE",
   ]) {
-    const flow = authored(sql);
+    const flow = authored(`BEGIN; ${sql}`);
     assert.deepEqual([flow.write, flow.target], ["none", undefined], sql);
   }
-  const lockFlow = flows(`${schema}\nLOCK TABLE public.t IN ACCESS EXCLUSIVE MODE`).at(-1)!;
+  const lockFlow = flows(`${schema}\nBEGIN; LOCK TABLE public.t IN ACCESS EXCLUSIVE MODE`).at(-1)!;
   assert.equal(lockFlow._tag, "StructureFlow");
   assert.deepEqual(steps([lockFlow]), []);
 });

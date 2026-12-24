@@ -445,7 +445,12 @@ To apply those migrations, also install
 - **Transactions**: `BEGIN`, `COMMIT`, `ROLLBACK`, `SAVEPOINT`, `RELEASE`, `ROLLBACK TO` and
   `AND CHAIN`. What a rollback undoes leaves no trace in the schema and has no effect on data. Each
   file has its own transaction. A statement that matches no transaction or savepoint, and a `BEGIN`
-  inside a transaction, are refused (`UnmatchedTransaction`). Limit: in the editor, the names of
+  inside a transaction, are refused (`UnmatchedTransaction`). So are `LOCK TABLE`, `SAVEPOINT`, `RELEASE`,
+  `ROLLBACK TO` and `AND CHAIN` outside one. What PostgreSQL refuses inside a transaction block
+  (`CREATE INDEX CONCURRENTLY`, `CREATE DATABASE`, `ALTER SYSTEM` and the like) is refused there
+  (`InTransactionBlock`). After the first transaction that commits, a file holds only concurrent
+  index statements, `COMMENT ON INDEX` and `DETACH PARTITION … CONCURRENTLY`
+  (`StatementAfterCommit`). Limit: in the editor, the names of
   objects (temporary tables excepted) declared in a rolled back part may stay known.
 - **Not supported yet**: other statements on a temporary table, its foreign keys, other lock modes,
   other session statements (`SET`, `SET TRANSACTION`, `SET CONSTRAINTS`, `BEGIN` with modes,

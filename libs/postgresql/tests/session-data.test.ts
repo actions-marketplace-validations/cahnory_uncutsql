@@ -51,10 +51,10 @@ test("a temporary table lasts until its DROP, its COMMIT or the end of the scrip
   const temporary = "CREATE TEMPORARY TABLE x (a integer)";
   const read = "INSERT INTO x (a) SELECT a FROM pg_temp.x";
   // The read resolves: the only diagnostic is the data statement outside the envelope.
-  assert.deepEqual(codes(`BEGIN; ${temporary}; COMMIT; ${read};`), ["DataStatementAfterCommit@3"]);
+  assert.deepEqual(codes(`BEGIN; ${temporary}; COMMIT; ${read};`), ["StatementAfterCommit@3"]);
   assert.deepEqual(model(`${temporary}; ${read};`), model(""));
   assert.deepEqual(codes(`BEGIN; ${temporary} ON COMMIT DROP; COMMIT; ${read};`), [
-    "DataStatementAfterCommit@3",
+    "StatementAfterCommit@3",
     "UndeclaredTable@3",
     "UndeclaredTable@3",
   ]);
@@ -73,7 +73,9 @@ test("pg_temp is searched before public", () => {
 });
 
 test("data statements resolve their names at the statement", () => {
-  assert.deepEqual(codes(`LOCK TABLE t IN ACCESS EXCLUSIVE MODE; ${table}`), ["UndeclaredTable@0"]);
+  assert.deepEqual(codes(`BEGIN; LOCK TABLE t IN ACCESS EXCLUSIVE MODE; ${table}`), [
+    "UndeclaredTable@1",
+  ]);
   assert.deepEqual(codes(`${table} INSERT INTO t (missing) SELECT a FROM t;`), [
     "UndeclaredColumn@1",
   ]);
@@ -85,7 +87,7 @@ test("data statements resolve their names at the statement", () => {
   model(`${table} CREATE VIEW v AS SELECT a FROM t;
     INSERT INTO t (a) SELECT v.a AS n FROM v WHERE ctid IS NOT NULL ORDER BY n;
     INSERT INTO t (a) WITH c AS (SELECT a FROM t) SELECT c.a FROM c;
-    LOCK TABLE v IN ACCESS EXCLUSIVE MODE;`);
+    BEGIN; LOCK TABLE v IN ACCESS EXCLUSIVE MODE;`);
 });
 
 test("other statements on temporary tables and other session statements are not supported", () => {

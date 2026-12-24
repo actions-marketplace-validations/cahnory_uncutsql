@@ -1864,7 +1864,7 @@ rename the same way. Tests: `tests/identity-position.test.ts`, `tests/identity-o
   migration, both names must be a declared or identity sequence (`UndeclaredSequence`), it changes
   no structure, is reported as a `query` data statement that reads the owning tables and writes
   nothing, and lowers to a `StructureFlow` without steps. After `COMMIT` it is
-  `DataStatementAfterCommit`. Outside a migration, the replay reads it as the ordinary query it is
+  `StatementAfterCommit`. Outside a migration, the replay reads it as the ordinary query it is
   (`positionCopyQuery`).
 
 **Breaking changes:** `Statement` gains `SequencePositionCopy`, `PostgresqlStatementMembers`
@@ -1905,7 +1905,7 @@ be empty), `ValuesBody` (columns `column1`, …), `TableBody` (`SELECT * FROM na
 to one) and compounds. A query is a data statement of kind `query` without target: it writes and
 overwrites nothing, except as below (a query that calls a declared function that may write writes
 every table; see Data flow lowering), changes no structure in any document, and without `ONLY` a table reads its inheritance descendants too (see Inheritance).
-Its refusals are reported on the missing relation. After `COMMIT` it is `DataStatementAfterCommit`.
+Its refusals are reported on the missing relation. After `COMMIT` it is `StatementAfterCommit`.
 A data statement calling `set_config` (unqualified or `pg_catalog`) with the setting `search_path`,
 or with a non-literal setting name, is `NotModelledYet` (ADR 0053 Decision 4.3); other settings are
 accepted. A data statement may read an identity sequence. In an `INSERT`, a bare `VALUES` list is `values`;
@@ -1966,7 +1966,7 @@ also when the replay fails; `print` is `grammar.statement` and `condition` is `g
 - Not modeled: writes by triggers and by foreign-key actions, the writes of inheritance
   (`ONLY` is ignored by writes until PGT-07-5 and PGT-07-6) and partitions.
 - DMG-02-3's `NewEnumValueUsed` now covers the label uses of `INSERT … VALUES`, `ON CONFLICT`, `UPDATE`
-  and `DELETE` (`visitDataEnumLiterals` in `model/enum-literals.ts`), and `DataStatementAfterCommit` every
+  and `DELETE` (`visitDataEnumLiterals` in `model/enum-literals.ts`), and `StatementAfterCommit` every
   data form.
 
 Tests: `tests/data-statement-use.test.ts`.
@@ -2018,19 +2018,10 @@ Tests: `tests/data-statement-clauses.test.ts`, `tests/native/arbiters.ts`.
 Tests: `tests/data-statement-clauses.test.ts`, `tests/data-statement-print.test.ts`,
 `tests/native/returning.ts`.
 
-**Statements that cannot run in the transaction (ADR 0045 Decision 4.3, DMG-02-3).** In a document
-that has a `BEGIN … COMMIT` envelope, `toDatabaseSchema` reports, located at the statement (tests:
-`tests/transaction-rules.test.ts`):
-
-- `ConcurrentlyInTransaction`: `CREATE [UNIQUE] INDEX CONCURRENTLY` or `DROP INDEX CONCURRENTLY`
-  between `BEGIN` and `COMMIT` (the engine refuses it in a transaction block). The ADR 0030 steps
-  after `COMMIT` stay valid.
-- `DataStatementAfterCommit`: `INSERT` or `LOCK TABLE` after `COMMIT` (the driver refuses it).
-- `NewEnumValueUsed`: an `INSERT` that reads an enum label added by `ALTER TYPE … ADD VALUE` earlier
-  in the transaction (casts, comparisons and a bare literal at an enum target column;
-  `visitInsertEnumLiterals`). The message names the type rebuild (ADR 0047) and two migrations.
-
-Documents without an envelope are unaffected; generated history never triggers a rule.
+**Statements that cannot run in the transaction.** See Block rules (PGS-02-5). `NewEnumValueUsed`
+(DMG-02-3): an `INSERT` that reads an enum label added by `ALTER TYPE … ADD VALUE` earlier in the
+transaction (casts, comparisons and a bare literal at an enum target column;
+`visitInsertEnumLiterals`). The message names the type rebuild (ADR 0047) and two migrations.
 
 **H9, confirmed** (the list of fixtures not replayable yet is empty): `model/normal-form.ts` folds
 column and table forms of `CHECK`, `PRIMARY KEY`, `UNIQUE` and foreign keys into named table
@@ -6267,6 +6258,17 @@ above 12 on each of its two runs, and this run agrees. The existing medians are 
 - **Limits:** the scans of a whole document skip undone statements, so a message about a name of an undone part may say "not declared" where it would say "declared later", and a `DECLARE EXTERNAL` there serves only the statements after it. The language service restores temporary tables only; other names of an undone part may stay known.
 - **Left for later tasks:** the 25P01 refusals (until then `SAVEPOINT` and `AND CHAIN` outside a transaction are `UnmatchedTransaction`), and `NotModelledYet` for `BEGIN` with modes, `SET TRANSACTION`, `SET SESSION CHARACTERISTICS`, `SET CONSTRAINTS` and two-phase commit.
 - **Breaking:** `COMMIT` or `ROLLBACK` without a transaction and `BEGIN` inside one are now `UnmatchedTransaction`.
+
+### Block rules (PGS-02-5)
+
+In every document (ADR 0075 Decision 4; `transactionRules` in `database.ts`; `tests/transaction-rules.test.ts`, `tests/native/transactions.ts`):
+
+- `InTransactionBlock` in an open transaction: the forms of `blockedForms` (`model/transactions.ts`), where later milestones add theirs. PostgreSQL gives this refusal first, so it replaces the statement's other diagnostics; for `ALTER` and `DROP SUBSCRIPTION` (`checkedFirst`) the object and state refusals come first.
+- `UnmatchedTransaction` (25P01) outside one: `LOCK`, `SAVEPOINT`, `RELEASE`, `ROLLBACK TO`, `COMMIT AND CHAIN`, `ROLLBACK AND CHAIN`.
+- `StatementAfterCommit` after the envelope for every statement that is not a step (`isStep`), unless it is unmatched.
+- `NewEnumValueUsed` applies in any open transaction.
+- The language service shows the two new codes.
+- **Breaking:** `InTransactionBlock` replaces `ConcurrentlyInTransaction` and `StatementAfterCommit` replaces `DataStatementAfterCommit`, now for structural statements too; documents without `COMMIT` or `BEGIN … COMMIT` are now checked; `LOCK TABLE` outside a transaction is refused; the 25P01 messages are PostgreSQL's.
 
 ### Planner decisions (PGS-02)
 

@@ -30,6 +30,9 @@ interface Frame {
 
 const none = "there is no transaction in progress";
 
+/** PostgreSQL's refusal of a statement it runs only inside a transaction block (25P01). */
+const onlyInBlocks = (what: string) => `${what} can only be used in transaction blocks`;
+
 export const transactionsOf = (
   statements: readonly Statement[],
 ): readonly TransactionPosition[] => {
@@ -70,9 +73,15 @@ export const transactionsOf = (
         }
         break;
       }
+      case "LockTable": {
+        if (!at.open) {
+          at.unmatched = onlyInBlocks("LOCK TABLE");
+        }
+        break;
+      }
       case "Commit": {
         if (!at.open) {
-          at.unmatched = none;
+          at.unmatched = statement.chain === true ? onlyInBlocks("COMMIT AND CHAIN") : none;
         } else {
           frames = statement.chain === true ? [{ at: position }] : [];
         }
@@ -80,13 +89,17 @@ export const transactionsOf = (
       }
       case "Savepoint": {
         if (!at.open) {
-          at.unmatched = none;
+          at.unmatched = onlyInBlocks("SAVEPOINT");
         } else {
           frames.push({ at: position, name: statement.name });
         }
         break;
       }
       case "Release": {
+        if (!at.open) {
+          at.unmatched = onlyInBlocks("RELEASE SAVEPOINT");
+          break;
+        }
         const index = savepoint(statement.name);
         if (index >= 0) {
           reach(frames[index]!, false);
@@ -96,13 +109,17 @@ export const transactionsOf = (
       }
       case "Rollback": {
         if (statement.to !== undefined) {
+          if (!at.open) {
+            at.unmatched = onlyInBlocks("ROLLBACK TO SAVEPOINT");
+            break;
+          }
           const index = savepoint(statement.to);
           if (index >= 0) {
             reach(frames[index]!, true);
             frames.length = index + 1;
           }
         } else if (!at.open) {
-          at.unmatched = none;
+          at.unmatched = statement.chain === true ? onlyInBlocks("ROLLBACK AND CHAIN") : none;
         } else {
           reach(frames[0]!, true);
           frames = statement.chain === true ? [{ at: position }] : [];
@@ -113,6 +130,95 @@ export const transactionsOf = (
   }
   return found;
 };
+
+/** A form PostgreSQL refuses inside a transaction block (25001, ADR 0075 Decision 4.1). */
+export interface BlockedForm {
+  readonly advice?: string;
+  /**
+   * PostgreSQL looks the object up and checks its state first: its other refusals replace this
+   * one. Elsewhere this refusal comes before all others.
+   */
+  readonly checkedFirst?: true;
+  /** The statement, in the words of PostgreSQL's message. */
+  readonly what: string;
+}
+
+/** What the refusals that depend on the structure read. */
+export interface BlockContext {
+  /** Whether the model holds a subscription of that name with a slot name. */
+  readonly hasSlot: (subscription: string) => boolean;
+}
+
+type BlockedForms = {
+  readonly [Tag in Statement["_tag"]]?: (
+    statement: Extract<Statement, { readonly _tag: Tag }>,
+    context: BlockContext,
+  ) => BlockedForm | undefined;
+};
+
+const concurrentIndex = (what: string): BlockedForm => ({
+  advice:
+    "PostgreSQL refuses it between BEGIN and COMMIT. Write it after COMMIT, as generated migrations do",
+  what,
+});
+
+const detachesConcurrently = (statement: Statement): boolean =>
+  statement._tag === "AlterTable" &&
+  statement.actions.some(
+    (action) => action._tag === "DetachPartition" && action.mode === "CONCURRENTLY",
+  );
+
+/** A subscription statement that refreshes, which the engine checks against the subscription. */
+const afterChecks = (what: string): BlockedForm => ({ checkedFirst: true, what });
+
+/** The forms refused in a transaction block; a new form is a new entry. */
+const blockedForms: BlockedForms = {
+  AlterDatabaseTablespace: () => ({ what: "ALTER DATABASE SET TABLESPACE" }),
+  AlterSubscriptionParameters: ({ parameters }) =>
+    parameters.twoPhase === false
+      ? afterChecks("ALTER SUBSCRIPTION ... SET (two_phase)")
+      : parameters.failover === undefined
+        ? undefined
+        : afterChecks("ALTER SUBSCRIPTION ... SET (failover)"),
+  AlterSubscriptionPublications: ({ refresh }) =>
+    refresh === false ? undefined : afterChecks("ALTER SUBSCRIPTION with refresh"),
+  AlterSubscriptionRefresh: () => afterChecks("ALTER SUBSCRIPTION ... REFRESH"),
+  AlterSystem: () => ({ what: "ALTER SYSTEM" }),
+  AlterTable: (statement) =>
+    detachesConcurrently(statement) ? { what: "ALTER TABLE ... DETACH CONCURRENTLY" } : undefined,
+  CreateDatabase: () => ({ what: "CREATE DATABASE" }),
+  CreateIndex: ({ concurrently }) =>
+    concurrently === true ? concurrentIndex("CREATE INDEX CONCURRENTLY") : undefined,
+  CreateSubscription: ({ parameters }) =>
+    parameters?.connect === false || parameters?.createSlot === false
+      ? undefined
+      : { what: "CREATE SUBSCRIPTION ... WITH (create_slot = true)" },
+  CreateTablespace: () => ({ what: "CREATE TABLESPACE" }),
+  DropDatabase: () => ({ what: "DROP DATABASE" }),
+  DropIndex: ({ concurrently }) =>
+    concurrently === true ? concurrentIndex("DROP INDEX CONCURRENTLY") : undefined,
+  DropSubscription: ({ name }, { hasSlot }) =>
+    hasSlot(name) ? afterChecks("DROP SUBSCRIPTION") : undefined,
+  DropTablespace: () => ({ what: "DROP TABLESPACE" }),
+};
+
+/** How PostgreSQL refuses `statement` inside a transaction block, if it does. */
+export const blockedForm = (statement: Statement, context: BlockContext): BlockedForm | undefined =>
+  (
+    blockedForms[statement._tag] as
+      | ((statement: Statement, context: BlockContext) => BlockedForm | undefined)
+      | undefined
+  )?.(statement, context);
+
+/**
+ * Whether the migration runner runs `statement` as a step after `COMMIT` (ADR 0075 Decision 14),
+ * judged by its kind.
+ */
+export const isStep = (statement: Statement): boolean =>
+  ((statement._tag === "CreateIndex" || statement._tag === "DropIndex") &&
+    statement.concurrently === true) ||
+  (statement._tag === "CommentOn" && statement.target.kind === "INDEX") ||
+  detachesConcurrently(statement);
 
 /** The statements that no rollback undoes, for the scans made over a whole document. */
 export const standingStatements = (

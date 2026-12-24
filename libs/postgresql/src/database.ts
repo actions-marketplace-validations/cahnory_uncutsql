@@ -976,11 +976,14 @@ import type {
   TextSearchSource,
 } from "./model/text-search.ts";
 import {
+  blockedForm,
+  isStep,
   savedContents,
   savedRecord,
   standingStatements,
   transactionsOf,
 } from "./model/transactions.ts";
+import type { BlockedForm } from "./model/transactions.ts";
 import {
   clauseTransforms,
   cycleFunctions,
@@ -1975,7 +1978,10 @@ const transactionEnvelopes = (
       if (statement.chain !== true) {
         found.set(document, { ...open.get(document)!, commit: at });
       }
-    } else if (statement._tag === "Rollback" && statement.to === undefined) {
+    } else if (
+      statement._tag === "PrepareTransaction" ||
+      (statement._tag === "Rollback" && statement.to === undefined)
+    ) {
       open.delete(document);
     }
   }
@@ -14494,18 +14500,53 @@ const replayWalk = (
         diagnostics[at] = { ...diagnostics[at]!, ...statementLocation(statements, position) };
       }
     };
-    // ADR 0045 Decision 4.3: statements that cannot run in the migration's transaction, in a
-    // document that has a BEGIN … COMMIT envelope (`envelopes`, computed above the walk).
+    // PostgreSQL's transaction-block rules, in every document (ADR 0075 Decision 4).
     const addedLabels = new Set<string>(from?.addedLabels);
-    const transactionRules = (statement: Statement, position: number) => {
-      const envelope = envelopes.get(documentOf(position));
-      if (envelope === undefined) {
-        return;
-      }
-      const at = position - envelope.offset;
-      const inside = at > envelope.begin && at < envelope.commit;
-      if (!inside) {
+    const hasSlot = (name: string): boolean => {
+      const found = subscriptions.get(name);
+      return found !== undefined && subscriptionState(name, found.definition)?.slotName !== null;
+    };
+    const reportBlocked = (identity: TableIdentity, { advice, what }: BlockedForm) =>
+      report(
+        identity,
+        "InTransactionBlock",
+        `${what} cannot run inside a transaction block${advice === undefined ? "" : `: ${advice}`}`,
+      );
+    const reportLate = (identity: TableIdentity, subject: string) =>
+      report(
+        identity,
+        "StatementAfterCommit",
+        `${subject} comes after COMMIT: the migration runner runs only steps after COMMIT, so write it between BEGIN and COMMIT`,
+      );
+    /** Drops what the statement reports after the refusal PostgreSQL gives first. */
+    const suppressLater = () => {
+      const kept = diagnostics.length;
+      return () => {
+        diagnostics.length = kept;
+      };
+    };
+    /**
+     * Refuses what the transaction state does not allow; the returned function runs after the
+     * statement's effect.
+     */
+    const transactionRules = (statement: Statement, position: number): (() => void) | undefined => {
+      const { open, unmatched } = transactions[position]!;
+      if (
+        !open ||
+        statement._tag === "Commit" ||
+        (statement._tag === "Rollback" && statement.to === undefined)
+      ) {
         addedLabels.clear();
+      }
+      const envelope = envelopes.get(documentOf(position));
+      // After the envelope only the steps run; an unmatched statement is only that (T6).
+      const late =
+        envelope !== undefined &&
+        position - envelope.offset > envelope.commit &&
+        unmatched === undefined &&
+        !isStep(statement);
+      if (late && !(statement._tag in dataVerbs) && statement._tag !== "QueryStatement") {
+        reportLate(statementIdentity(statement), commandTag(statement));
       }
       if (
         statement._tag === "Insert" ||
@@ -14526,14 +14567,10 @@ const replayWalk = (
           statement._tag === "QueryStatement"
             ? verb
             : `${verb} ${identity.schema}.${identity.name}`;
-        if (at > envelope.commit) {
-          report(
-            identity,
-            "DataStatementAfterCommit",
-            `${subject} comes after COMMIT: the migration runner refuses a data statement outside the transaction, so it must be written between BEGIN and COMMIT`,
-          );
+        if (late) {
+          reportLate(identity, subject);
         } else if (
-          inside &&
+          open &&
           addedLabels.size > 0 &&
           statement._tag !== "Truncate" &&
           statement._tag !== "LockTable" &&
@@ -14569,22 +14606,29 @@ const replayWalk = (
           }
         }
       }
-      if (
-        inside &&
-        (statement._tag === "CreateIndex" || statement._tag === "DropIndex") &&
-        statement.concurrently === true
-      ) {
-        const identity = statementIdentity(statement);
-        report(
-          identity,
-          "ConcurrentlyInTransaction",
-          `${statement._tag === "CreateIndex" ? "CREATE INDEX" : "DROP INDEX"} CONCURRENTLY cannot run inside a transaction block: PostgreSQL refuses it between BEGIN and COMMIT. Write it after COMMIT, as generated migrations do`,
-        );
-      }
-      if (inside && statement._tag === "AlterTypeAddValue") {
+      if (open && statement._tag === "AlterTypeAddValue") {
         const type = relationIdentity(statement.schema, statement.name);
         addedLabels.add(`${tableKey(type)}\u0000${statement.label}`);
       }
+      const identity = statementIdentity(statement);
+      if (statement._tag === "LockTable" && unmatched !== undefined) {
+        report(identity, UnmatchedTransaction, unmatched);
+        return suppressLater();
+      }
+      const blocked = open ? blockedForm(statement, { hasSlot }) : undefined;
+      if (blocked === undefined) {
+        return undefined;
+      }
+      if (!blocked.checkedFirst) {
+        reportBlocked(identity, blocked);
+        return suppressLater();
+      }
+      const found = diagnostics.length;
+      return () => {
+        if (diagnostics.length === found) {
+          reportBlocked(identity, blocked);
+        }
+      };
     };
     const replayState: ReplayState = {
       collations,
@@ -14757,13 +14801,13 @@ const replayWalk = (
       running = runningRole(statements, position);
       // Tablespace names resolve as written; a renamed system tablespace applies as the system one.
       const statement = withSystemNames(asWritten, cluster.systemTablespaces);
+      const concluded = transactionRules(statement, position);
       const unmodelled = unmodelledTransactionForm(statement);
       if (unmodelled !== undefined) {
         report(statementIdentity(statement), NotModelledYet, `${unmodelled} is not supported yet`);
         locate(before, position);
         continue;
       }
-      transactionRules(statement, position);
       // A transaction statement changes no object itself: what follows the others does not apply.
       if (
         statement._tag === "Begin" ||
@@ -15499,6 +15543,7 @@ const replayWalk = (
       if (diagnostics.length === before && !userMapping && checkTablespaces(asWritten)) {
         checkRoles(statement);
       }
+      concluded?.();
       applied?.();
       locate(before, position);
     }

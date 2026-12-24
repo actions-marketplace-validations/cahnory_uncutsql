@@ -146,7 +146,11 @@ const dropSubscriptions = async (client: pg.Client): Promise<void> => {
     "SELECT subname FROM pg_subscription WHERE subdbid = (SELECT oid FROM pg_database WHERE datname = current_database())",
   );
   for (const { subname } of subscriptions.rows) {
-    await client.query(`DROP SUBSCRIPTION ${client.escapeIdentifier(subname)}`);
+    const name = client.escapeIdentifier(subname);
+    // Without a slot name, the drop connects to no publisher.
+    await client.query(`ALTER SUBSCRIPTION ${name} DISABLE`);
+    await client.query(`ALTER SUBSCRIPTION ${name} SET (slot_name = NONE)`);
+    await client.query(`DROP SUBSCRIPTION ${name}`);
   }
 };
 
