@@ -174,7 +174,7 @@ import type {
   ReassignOwned,
   RefreshMaterializedView,
   Release,
-  ResetRoleStatement,
+  ResetSettingStatement,
   ResultColumn,
   RevokePrivileges,
   RevokeRole,
@@ -183,8 +183,9 @@ import type {
   SecurityLabel,
   SelectCore,
   SequencePositionCopy,
-  SetRoleStatement,
+  SetSettingStatement,
   SetTransactionStatement,
+  ShowSettingStatement,
   Statement,
   StatementMember,
   TableBody,
@@ -252,8 +253,9 @@ assertType<
     | AlterLargeObject
     | ReassignOwned
     | DropOwned
-    | SetRoleStatement
-    | ResetRoleStatement
+    | SetSettingStatement
+    | ResetSettingStatement
+    | ShowSettingStatement
     | CreateRole
     | DropRole
     | AlterMaterializedViewStatement

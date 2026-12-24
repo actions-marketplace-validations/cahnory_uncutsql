@@ -913,18 +913,25 @@ const dropOwned = {
   ],
   rejected: ["DROP OWNED BY", "DROP OWNED a", "DROP OWNED BY a CASCADE RESTRICT"],
 };
-const setRole = {
+const setSetting = {
   accepted: [
     "SET ROLE r",
     "set local role none",
+    "SET role TO r",
     "SET SESSION AUTHORIZATION 'r'",
     "SET SESSION SESSION AUTHORIZATION DEFAULT",
+    "SET work_mem = 1",
+    "SET LOCAL TIME ZONE INTERVAL '1' HOUR",
   ],
-  rejected: ["SET ROLE", "SET ROLE CURRENT_USER", "SET work_mem = 1", "SET role TO r"],
+  rejected: ["SET ROLE", "SET ROLE CURRENT_USER", "SET x", "SET x TO"],
 };
-const resetRole = {
-  accepted: ["RESET ROLE", "reset session authorization"],
-  rejected: ["RESET ALL", "RESET SESSION", "RESET ROLE r"],
+const resetSetting = {
+  accepted: ["RESET ROLE", "reset session authorization", "RESET ALL", "RESET TIME ZONE"],
+  rejected: ["RESET", "RESET ROLE r", "RESET a."],
+};
+const showSetting = {
+  accepted: ["SHOW work_mem", "SHOW ALL", "show session authorization"],
+  rejected: ["SHOW", "SHOW a b"],
 };
 const alterDefaultPrivileges = {
   accepted: [
@@ -2405,6 +2412,10 @@ const postgresqlCorpus: RuleCorpus = {
     accepted: ["a", "select", `"Quoted"`],
     rejected: ["1a", `""`, "+"],
   },
+  "names.identifier": {
+    accepted: ["a", `"Quoted"`, `"select"`],
+    rejected: ["select", "left", "between", "zone", "1a"],
+  },
   "names.typeFunctionName": {
     accepted: ["a", "left", `"Quoted"`],
     rejected: ["select", "1a", "between"],
@@ -2445,7 +2456,7 @@ const postgresqlCorpus: RuleCorpus = {
   reassignOwned,
   refreshMaterializedView,
   release,
-  resetRole,
+  resetSetting,
   revokePrivileges,
   revokeRole,
   rollback,
@@ -2467,7 +2478,7 @@ const postgresqlCorpus: RuleCorpus = {
   },
   securityLabel,
   sequencePositionCopy,
-  setRole,
+  setSetting,
   setTransaction: {
     accepted: [
       "SET TRANSACTION READ ONLY",
@@ -2477,6 +2488,7 @@ const postgresqlCorpus: RuleCorpus = {
     ],
     rejected: ["SET TRANSACTION", "SET CONSTRAINTS ALL", "SET ROLE r"],
   },
+  showSetting,
   statement: {
     accepted: [
       table,
@@ -2720,7 +2732,7 @@ const postgresqlCorpus: RuleCorpus = {
   "statements.STATEMENT_REASSIGN.codec": reassignOwned,
   "statements.STATEMENT_REFRESH.codec": refreshMaterializedView,
   "statements.STATEMENT_RELEASE.codec": release,
-  "statements.STATEMENT_RESET.codec": resetRole,
+  "statements.STATEMENT_RESET.codec": resetSetting,
   "statements.STATEMENT_REVOKE.codec": sharedKey(revokePrivileges, revokeRole, [
     "REVOKE a",
     "REVOKE a FROM",
@@ -2741,7 +2753,8 @@ const postgresqlCorpus: RuleCorpus = {
     ],
     rejected: ["CREATE SCHEMA s", "SELECT a FROM t INTO b", "SELECT 1 UNION SELECT 2 INTO b"],
   },
-  "statements.STATEMENT_SET.codec": setRole,
+  "statements.STATEMENT_SET.codec": setSetting,
+  "statements.STATEMENT_SHOW.codec": showSetting,
   "statements.STATEMENT_START.codec": begin,
   "statements.STATEMENT_TRUNCATE.codec": truncate,
   "statements.STATEMENT_UPDATE.codec": update,

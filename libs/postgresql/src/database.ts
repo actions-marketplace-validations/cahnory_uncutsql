@@ -216,7 +216,7 @@ import type {
   QueryStatement,
   SequencePositionCopy,
 } from "./codecs/session-data.ts";
-import type { SetRole, SetSessionAuthorization } from "./codecs/session-role.ts";
+import type { SetRole, SetSessionAuthorization } from "./codecs/session-setting.ts";
 import type { AlterStatistics, CreateStatistics, DropStatistics } from "./codecs/statistics.ts";
 import type {
   AlterSubscription,
@@ -2453,6 +2453,11 @@ const statementIdentity = (statement: Statement): TableIdentity => {
     case "SetSessionAuthorization":
     case "ResetRole":
     case "ResetSessionAuthorization":
+    case "SetSetting":
+    case "ResetSetting":
+    case "ResetAllSettings":
+    case "ShowSetting":
+    case "ShowAllSettings":
       // Changes the session, not an object.
       return { name: "" };
     default:
@@ -14941,6 +14946,22 @@ const replayWalk = (
       );
       if (misplaced !== undefined) {
         report(statementIdentity(statement), "IncompatibleChange", misplaced);
+        locate(before, position);
+        continue;
+      }
+      // Planner decision S12 of PGS-03: replay models no setting yet.
+      if (
+        statement._tag === "SetSetting" ||
+        statement._tag === "ResetSetting" ||
+        statement._tag === "ResetAllSettings" ||
+        statement._tag === "ShowSetting" ||
+        statement._tag === "ShowAllSettings"
+      ) {
+        report(
+          statementIdentity(statement),
+          NotModelledYet,
+          `${commandTag(statement)} ${"name" in statement ? statement.name : "ALL"} is not modelled yet`,
+        );
         locate(before, position);
         continue;
       }

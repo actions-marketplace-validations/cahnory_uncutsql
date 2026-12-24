@@ -6,9 +6,9 @@ Each form of the PostgreSQL 18 grammar has example statements (probes) that the 
 
 ## Summary
 
-Coverage: **92.1%**. Of 1856 forms, 1710 are covered, 1 partial and 145 missing; 3611 of 3989 probes parse.
+Coverage: **93.1%**. Of 1856 forms, 1727 are covered, 1 partial and 128 missing; 3657 of 3989 probes parse.
 
-Modelled: **91.8%**. Of 3989 probes, 3583 are modelled, 17 refused by design, 2 not modelled yet, 9 blocked by setup and 0 defects; 378 do not parse.
+Modelled: **91.8%**. Of 3989 probes, 3583 are modelled, 17 refused by design, 44 not modelled yet, 13 blocked by setup and 0 defects; 332 do not parse.
 
 Rejection probes: the dialect refuses 1219 of 1219.
 
@@ -89,7 +89,7 @@ Model defects: none.
 | [TRUNCATE](#truncate) | 100.0% | 5 | 5 | 0 | 0 | 12 / 12 | 100.0% | 12 / 12 | 0 | 0 | 0 | 0 |
 | [COPY](#copy) | 0.0% | 33 | 0 | 0 | 33 | 0 / 73 | 0.0% | 0 / 73 | 0 | 0 | 0 | 0 |
 | [Transactions](#transactions) | 100.0% | 24 | 24 | 0 | 0 | 71 / 71 | 100.0% | 71 / 71 | 2 | 0 | 0 | 0 |
-| [Session: SET, RESET, SHOW](#session-set-reset-show) | 26.1% | 23 | 6 | 0 | 17 | 15 / 61 | 26.1% | 15 / 61 | 0 | 0 | 0 | 0 |
+| [Session: SET, RESET, SHOW](#session-set-reset-show) | 100.0% | 23 | 23 | 0 | 0 | 61 / 61 | 26.1% | 15 / 61 | 0 | 42 | 4 | 0 |
 | [Session: DISCARD, LOAD, notifications](#session-discard-load-notifications) | 0.0% | 5 | 0 | 0 | 5 | 0 / 13 | 0.0% | 0 / 13 | 0 | 0 | 0 | 0 |
 | [Prepared statements](#prepared-statements) | 50.0% | 4 | 2 | 0 | 2 | 10 / 16 | 50.0% | 10 / 16 | 0 | 0 | 0 | 0 |
 | [Cursors](#cursors) | 0.0% | 22 | 0 | 0 | 22 | 0 / 58 | 0.0% | 0 / 58 | 0 | 0 | 0 | 0 |
@@ -114,7 +114,7 @@ Model defects: none.
 | [XML functions and predicates](#xml-functions-and-predicates) | 100.0% | 19 | 19 | 0 | 0 | 42 / 42 | 100.0% | 42 / 42 | 0 | 0 | 0 | 0 |
 | [SQL/JSON](#sqljson) | 100.0% | 37 | 37 | 0 | 0 | 139 / 139 | 100.0% | 139 / 139 | 0 | 0 | 0 | 0 |
 | [Data types](#data-types) | 100.0% | 122 | 122 | 0 | 0 | 160 / 160 | 100.0% | 160 / 160 | 0 | 0 | 0 | 0 |
-| **All** | 92.1% | 1856 | 1710 | 1 | 145 | 3611 / 3989 | 91.8% | 3600 / 3989 | 17 | 2 | 9 | 0 |
+| **All** | 93.1% | 1856 | 1727 | 1 | 128 | 3657 / 3989 | 91.8% | 3600 / 3989 | 17 | 44 | 13 | 0 |
 
 ## CREATE TABLE
 
@@ -1886,78 +1886,83 @@ Model defects: none.
 
 | Form | Status | Parsed | Model | Modelled |
 | ---- | ------ | ------ | ----- | -------- |
-| [SET configuration_parameter { TO \| = } value](https://www.postgresql.org/docs/18/sql-set.html) | missing | 0 / 11 | not modelled | 0 / 11 |
-| [SET configuration_parameter { TO \| = } DEFAULT](https://www.postgresql.org/docs/18/sql-set.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [SET SESSION configuration_parameter …](https://www.postgresql.org/docs/18/sql-set.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [SET LOCAL configuration_parameter …](https://www.postgresql.org/docs/18/sql-set.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [SET [ SESSION \| LOCAL ] TIME ZONE { value \| 'value' \| LOCAL \| DEFAULT }](https://www.postgresql.org/docs/18/sql-set.html) | missing | 0 / 10 | not modelled | 0 / 10 |
-| [SET SCHEMA 'value'](https://www.postgresql.org/docs/18/sql-set.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [SET NAMES 'value'](https://www.postgresql.org/docs/18/sql-set.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [SET NAMES DEFAULT](https://www.postgresql.org/docs/18/sql-set.html) | missing | 0 / 1 | not modelled | 0 / 1 |
-| [SET SEED](https://www.postgresql.org/docs/18/sql-set.html) | missing | 0 / 2 | not modelled | 0 / 2 |
+| [SET configuration_parameter { TO \| = } value](https://www.postgresql.org/docs/18/sql-set.html) | covered | 11 / 11 | not modelled | 0 / 11 |
+| [SET configuration_parameter { TO \| = } DEFAULT](https://www.postgresql.org/docs/18/sql-set.html) | covered | 2 / 2 | not modelled | 0 / 2 |
+| [SET SESSION configuration_parameter …](https://www.postgresql.org/docs/18/sql-set.html) | covered | 2 / 2 | not modelled | 0 / 2 |
+| [SET LOCAL configuration_parameter …](https://www.postgresql.org/docs/18/sql-set.html) | covered | 2 / 2 | not modelled | 0 / 2 |
+| [SET [ SESSION \| LOCAL ] TIME ZONE { value \| 'value' \| LOCAL \| DEFAULT }](https://www.postgresql.org/docs/18/sql-set.html) | covered | 10 / 10 | not modelled | 0 / 10 |
+| [SET SCHEMA 'value'](https://www.postgresql.org/docs/18/sql-set.html) | covered | 2 / 2 | not modelled | 0 / 2 |
+| [SET NAMES 'value'](https://www.postgresql.org/docs/18/sql-set.html) | covered | 2 / 2 | not modelled | 0 / 2 |
+| [SET NAMES DEFAULT](https://www.postgresql.org/docs/18/sql-set.html) | covered | 1 / 1 | not modelled | 0 / 1 |
+| [SET SEED](https://www.postgresql.org/docs/18/sql-set.html) | covered | 2 / 2 | not modelled | 0 / 2 |
 | [SET [ SESSION \| LOCAL ] ROLE role_name](https://www.postgresql.org/docs/18/sql-set-role.html) | covered | 3 / 3 | modelled | 3 / 3 |
 | [SET [ SESSION \| LOCAL ] ROLE NONE](https://www.postgresql.org/docs/18/sql-set-role.html) | covered | 3 / 3 | modelled | 3 / 3 |
 | [RESET ROLE](https://www.postgresql.org/docs/18/sql-set-role.html) | covered | 1 / 1 | modelled | 1 / 1 |
 | [SET [ SESSION \| LOCAL ] SESSION AUTHORIZATION user_name](https://www.postgresql.org/docs/18/sql-set-session-authorization.html) | covered | 4 / 4 | modelled | 4 / 4 |
 | [SET [ SESSION \| LOCAL ] SESSION AUTHORIZATION DEFAULT](https://www.postgresql.org/docs/18/sql-set-session-authorization.html) | covered | 3 / 3 | modelled | 3 / 3 |
 | [RESET SESSION AUTHORIZATION](https://www.postgresql.org/docs/18/sql-set-session-authorization.html) | covered | 1 / 1 | modelled | 1 / 1 |
-| [RESET configuration_parameter](https://www.postgresql.org/docs/18/sql-reset.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [RESET ALL](https://www.postgresql.org/docs/18/sql-reset.html) | missing | 0 / 1 | not modelled | 0 / 1 |
-| [RESET TIME ZONE](https://www.postgresql.org/docs/18/sql-reset.html) | missing | 0 / 1 | not modelled | 0 / 1 |
-| [SHOW name](https://www.postgresql.org/docs/18/sql-show.html) | missing | 0 / 4 | not modelled | 0 / 4 |
-| [SHOW TIME ZONE](https://www.postgresql.org/docs/18/sql-set.html) | missing | 0 / 1 | not modelled | 0 / 1 |
-| [SHOW TRANSACTION ISOLATION LEVEL](https://www.postgresql.org/docs/18/sql-show.html) | missing | 0 / 1 | not modelled | 0 / 1 |
-| [SHOW SESSION AUTHORIZATION](https://www.postgresql.org/docs/18/sql-show.html) | missing | 0 / 1 | not modelled | 0 / 1 |
-| [SHOW ALL](https://www.postgresql.org/docs/18/sql-show.html) | missing | 0 / 1 | not modelled | 0 / 1 |
+| [RESET configuration_parameter](https://www.postgresql.org/docs/18/sql-reset.html) | covered | 2 / 2 | not modelled | 0 / 2 |
+| [RESET ALL](https://www.postgresql.org/docs/18/sql-reset.html) | covered | 1 / 1 | not modelled | 0 / 1 |
+| [RESET TIME ZONE](https://www.postgresql.org/docs/18/sql-reset.html) | covered | 1 / 1 | not modelled | 0 / 1 |
+| [SHOW name](https://www.postgresql.org/docs/18/sql-show.html) | covered | 4 / 4 | not modelled | 0 / 4 |
+| [SHOW TIME ZONE](https://www.postgresql.org/docs/18/sql-set.html) | covered | 1 / 1 | not modelled | 0 / 1 |
+| [SHOW TRANSACTION ISOLATION LEVEL](https://www.postgresql.org/docs/18/sql-show.html) | covered | 1 / 1 | not modelled | 0 / 1 |
+| [SHOW SESSION AUTHORIZATION](https://www.postgresql.org/docs/18/sql-show.html) | covered | 1 / 1 | not modelled | 0 / 1 |
+| [SHOW ALL](https://www.postgresql.org/docs/18/sql-show.html) | covered | 1 / 1 | not modelled | 0 / 1 |
 
-<details><summary>Probes not parsed yet</summary>
+<details><summary>Probes not modelled yet</summary>
 
-- SET configuration_parameter { TO \| = } value: `SET work_mem TO '8MB';`
-- SET configuration_parameter { TO \| = } value: `SET work_mem = '8MB';`
-- SET configuration_parameter { TO \| = } value: `SET statement_timeout TO 1000;`
-- SET configuration_parameter { TO \| = } value: `SET enable_seqscan TO off;`
-- SET configuration_parameter { TO \| = } value: `SET enable_seqscan = on;`
-- SET configuration_parameter { TO \| = } value: `SET search_path TO public, pg_catalog;`
-- SET configuration_parameter { TO \| = } value: `SET datestyle TO postgres, dmy;`
-- SET configuration_parameter { TO \| = } value: `SET search_path = "$user", public;`
-- SET configuration_parameter { TO \| = } value: `SET st.custom TO 'x';`
-- SET configuration_parameter { TO \| = } value: `SET extra_float_digits = -1;`
-- SET configuration_parameter { TO \| = } value: `SET seq_page_cost = 1.5;`
-- SET configuration_parameter { TO \| = } DEFAULT: `SET work_mem TO DEFAULT;`
-- SET configuration_parameter { TO \| = } DEFAULT: `SET work_mem = DEFAULT;`
-- SET SESSION configuration_parameter …: `SET SESSION work_mem TO '8MB';`
-- SET SESSION configuration_parameter …: `SET SESSION search_path = DEFAULT;`
-- SET LOCAL configuration_parameter …: `SET LOCAL work_mem TO '8MB';`
-- SET LOCAL configuration_parameter …: `SET LOCAL search_path = public;`
-- SET [ SESSION \| LOCAL ] TIME ZONE { value \| 'value' \| LOCAL \| DEFAULT }: `SET TIME ZONE 'Europe/Rome';`
-- SET [ SESSION \| LOCAL ] TIME ZONE { value \| 'value' \| LOCAL \| DEFAULT }: `SET TIME ZONE -7;`
-- SET [ SESSION \| LOCAL ] TIME ZONE { value \| 'value' \| LOCAL \| DEFAULT }: `SET TIME ZONE 5.5;`
-- SET [ SESSION \| LOCAL ] TIME ZONE { value \| 'value' \| LOCAL \| DEFAULT }: `SET TIME ZONE INTERVAL '-08:00' HOUR TO MINUTE;`
-- SET [ SESSION \| LOCAL ] TIME ZONE { value \| 'value' \| LOCAL \| DEFAULT }: `SET TIME ZONE INTERVAL '+02:00';`
-- SET [ SESSION \| LOCAL ] TIME ZONE { value \| 'value' \| LOCAL \| DEFAULT }: `SET TIME ZONE LOCAL;`
-- SET [ SESSION \| LOCAL ] TIME ZONE { value \| 'value' \| LOCAL \| DEFAULT }: `SET TIME ZONE DEFAULT;`
-- SET [ SESSION \| LOCAL ] TIME ZONE { value \| 'value' \| LOCAL \| DEFAULT }: `SET SESSION TIME ZONE 'UTC';`
-- SET [ SESSION \| LOCAL ] TIME ZONE { value \| 'value' \| LOCAL \| DEFAULT }: `SET LOCAL TIME ZONE 'UTC';`
-- SET [ SESSION \| LOCAL ] TIME ZONE { value \| 'value' \| LOCAL \| DEFAULT }: `SET TIME ZONE UTC;`
-- SET SCHEMA 'value': `SET SCHEMA 'public';`
-- SET SCHEMA 'value': `SET LOCAL SCHEMA 'public';`
-- SET NAMES 'value': `SET NAMES 'UTF8';`
-- SET NAMES 'value': `SET SESSION NAMES 'UTF8';`
-- SET NAMES DEFAULT: `SET NAMES DEFAULT;`
-- SET SEED: `SET seed TO 0.5;`
-- SET SEED: `SET seed = -0.25;`
-- RESET configuration_parameter: `RESET work_mem;`
-- RESET configuration_parameter: `RESET st.custom;`
-- RESET ALL: `RESET ALL;`
-- RESET TIME ZONE: `RESET TIME ZONE;`
-- SHOW name: `SHOW work_mem;`
-- SHOW name: `SHOW server_version;`
-- SHOW name: `SHOW search_path;`
-- SHOW name: `SHOW st.custom;`
-- SHOW TIME ZONE: `SHOW TIME ZONE;`
-- SHOW TRANSACTION ISOLATION LEVEL: `SHOW TRANSACTION ISOLATION LEVEL;`
-- SHOW SESSION AUTHORIZATION: `SHOW SESSION AUTHORIZATION;`
-- SHOW ALL: `SHOW ALL;`
+- SET configuration_parameter { TO \| = } value: `SET work_mem TO '8MB';` — NotModelledYet: SET work_mem is not modelled yet
+- SET configuration_parameter { TO \| = } value: `SET work_mem = '8MB';` — NotModelledYet: SET work_mem is not modelled yet
+- SET configuration_parameter { TO \| = } value: `SET statement_timeout TO 1000;` — NotModelledYet: SET statement_timeout is not modelled yet
+- SET configuration_parameter { TO \| = } value: `SET enable_seqscan TO off;` — NotModelledYet: SET enable_seqscan is not modelled yet
+- SET configuration_parameter { TO \| = } value: `SET enable_seqscan = on;` — NotModelledYet: SET enable_seqscan is not modelled yet
+- SET configuration_parameter { TO \| = } value: `SET search_path TO public, pg_catalog;` — NotModelledYet: SET search_path is not modelled yet
+- SET configuration_parameter { TO \| = } value: `SET datestyle TO postgres, dmy;` — NotModelledYet: SET datestyle is not modelled yet
+- SET configuration_parameter { TO \| = } value: `SET search_path = "$user", public;` — NotModelledYet: SET search_path is not modelled yet
+- SET configuration_parameter { TO \| = } value: `SET st.custom TO 'x';` — NotModelledYet: SET st.custom is not modelled yet
+- SET configuration_parameter { TO \| = } value: `SET extra_float_digits = -1;` — NotModelledYet: SET extra_float_digits is not modelled yet
+- SET configuration_parameter { TO \| = } value: `SET seq_page_cost = 1.5;` — NotModelledYet: SET seq_page_cost is not modelled yet
+- SET configuration_parameter { TO \| = } DEFAULT: `SET work_mem TO DEFAULT;` — NotModelledYet: SET work_mem is not modelled yet
+- SET configuration_parameter { TO \| = } DEFAULT: `SET work_mem = DEFAULT;` — NotModelledYet: SET work_mem is not modelled yet
+- SET SESSION configuration_parameter …: `SET SESSION work_mem TO '8MB';` — NotModelledYet: SET work_mem is not modelled yet
+- SET SESSION configuration_parameter …: `SET SESSION search_path = DEFAULT;` — NotModelledYet: SET search_path is not modelled yet
+- SET LOCAL configuration_parameter …: `SET LOCAL work_mem TO '8MB';` — NotModelledYet: SET work_mem is not modelled yet
+- SET LOCAL configuration_parameter …: `SET LOCAL search_path = public;` — NotModelledYet: SET search_path is not modelled yet
+- SET [ SESSION \| LOCAL ] TIME ZONE { value \| 'value' \| LOCAL \| DEFAULT }: `SET TIME ZONE 'Europe/Rome';` — NotModelledYet: SET TimeZone is not modelled yet
+- SET [ SESSION \| LOCAL ] TIME ZONE { value \| 'value' \| LOCAL \| DEFAULT }: `SET TIME ZONE -7;` — NotModelledYet: SET TimeZone is not modelled yet
+- SET [ SESSION \| LOCAL ] TIME ZONE { value \| 'value' \| LOCAL \| DEFAULT }: `SET TIME ZONE 5.5;` — NotModelledYet: SET TimeZone is not modelled yet
+- SET [ SESSION \| LOCAL ] TIME ZONE { value \| 'value' \| LOCAL \| DEFAULT }: `SET TIME ZONE INTERVAL '-08:00' HOUR TO MINUTE;` — NotModelledYet: SET TimeZone is not modelled yet
+- SET [ SESSION \| LOCAL ] TIME ZONE { value \| 'value' \| LOCAL \| DEFAULT }: `SET TIME ZONE INTERVAL '+02:00';` — NotModelledYet: SET TimeZone is not modelled yet
+- SET [ SESSION \| LOCAL ] TIME ZONE { value \| 'value' \| LOCAL \| DEFAULT }: `SET TIME ZONE LOCAL;` — NotModelledYet: SET TimeZone is not modelled yet
+- SET [ SESSION \| LOCAL ] TIME ZONE { value \| 'value' \| LOCAL \| DEFAULT }: `SET TIME ZONE DEFAULT;` — NotModelledYet: SET TimeZone is not modelled yet
+- SET [ SESSION \| LOCAL ] TIME ZONE { value \| 'value' \| LOCAL \| DEFAULT }: `SET SESSION TIME ZONE 'UTC';` — NotModelledYet: SET TimeZone is not modelled yet
+- SET [ SESSION \| LOCAL ] TIME ZONE { value \| 'value' \| LOCAL \| DEFAULT }: `SET LOCAL TIME ZONE 'UTC';` — NotModelledYet: SET TimeZone is not modelled yet
+- SET [ SESSION \| LOCAL ] TIME ZONE { value \| 'value' \| LOCAL \| DEFAULT }: `SET TIME ZONE UTC;` — NotModelledYet: SET TimeZone is not modelled yet
+- SET SCHEMA 'value': `SET SCHEMA 'public';` — NotModelledYet: SET search_path is not modelled yet
+- SET SCHEMA 'value': `SET LOCAL SCHEMA 'public';` — NotModelledYet: SET search_path is not modelled yet
+- SET NAMES 'value': `SET NAMES 'UTF8';` — NotModelledYet: SET client_encoding is not modelled yet
+- SET NAMES 'value': `SET SESSION NAMES 'UTF8';` — NotModelledYet: SET client_encoding is not modelled yet
+- SET NAMES DEFAULT: `SET NAMES DEFAULT;` — NotModelledYet: SET client_encoding is not modelled yet
+- SET SEED: `SET seed TO 0.5;` — NotModelledYet: SET seed is not modelled yet
+- SET SEED: `SET seed = -0.25;` — NotModelledYet: SET seed is not modelled yet
+- RESET configuration_parameter: `RESET work_mem;` — NotModelledYet: RESET work_mem is not modelled yet
+- RESET configuration_parameter: `RESET st.custom;` — NotModelledYet: RESET st.custom is not modelled yet
+- RESET ALL: `RESET ALL;` — NotModelledYet: RESET ALL is not modelled yet
+- RESET TIME ZONE: `RESET TIME ZONE;` — NotModelledYet: RESET TimeZone is not modelled yet
+- SHOW TIME ZONE: `SHOW TIME ZONE;` — NotModelledYet: SHOW TimeZone is not modelled yet
+- SHOW TRANSACTION ISOLATION LEVEL: `SHOW TRANSACTION ISOLATION LEVEL;` — NotModelledYet: SHOW transaction_isolation is not modelled yet
+- SHOW SESSION AUTHORIZATION: `SHOW SESSION AUTHORIZATION;` — NotModelledYet: SHOW session_authorization is not modelled yet
+- SHOW ALL: `SHOW ALL;` — NotModelledYet: SHOW ALL is not modelled yet
+
+</details>
+
+<details><summary>Probes blocked by setup</summary>
+
+- SHOW name: `SHOW work_mem;` — setup statement 1: SET st.custom is not modelled yet
+- SHOW name: `SHOW server_version;` — setup statement 1: SET st.custom is not modelled yet
+- SHOW name: `SHOW search_path;` — setup statement 1: SET st.custom is not modelled yet
+- SHOW name: `SHOW st.custom;` — setup statement 1: SET st.custom is not modelled yet
 
 </details>
 

@@ -104,7 +104,11 @@ import type {
   QueryStatement,
   SequencePositionCopy,
 } from "./session-data.ts";
-import type { ResetRoleStatement, SetRoleStatement } from "./session-role.ts";
+import type {
+  ResetSettingStatement,
+  SetSettingStatement,
+  ShowSettingStatement,
+} from "./session-setting.ts";
 import type { AlterStatistics, CreateStatistics, DropStatistics } from "./statistics.ts";
 import type { AlterSubscription, CreateSubscription, DropSubscription } from "./subscription.ts";
 import type { AlterTablespaceStatement, CreateTablespace, DropTablespace } from "./tablespace.ts";
@@ -150,8 +154,9 @@ export type Statement =
   | AlterLargeObject
   | ReassignOwned
   | DropOwned
-  | SetRoleStatement
-  | ResetRoleStatement
+  | SetSettingStatement
+  | ResetSettingStatement
+  | ShowSettingStatement
   | GrantRole
   | GrantPrivileges
   | RevokePrivileges
@@ -490,7 +495,7 @@ export interface PostgresqlStatementMembers {
   readonly STATEMENT_REFRESH: StatementMember<RefreshMaterializedView>;
   readonly STATEMENT_RELEASE: StatementMember<Release>;
   /** `RESET ROLE` and `RESET SESSION AUTHORIZATION`. */
-  readonly STATEMENT_RESET: StatementMember<ResetRoleStatement>;
+  readonly STATEMENT_RESET: StatementMember<ResetSettingStatement>;
   /** `REVOKE`, as `GRANT`. */
   readonly STATEMENT_REVOKE: StatementMember<RevokePrivileges | RevokeRole>;
   readonly STATEMENT_ROLLBACK: StatementMember<RollbackStatement>;
@@ -503,7 +508,8 @@ export interface PostgresqlStatementMembers {
    */
   readonly STATEMENT_SELECT: StatementMember<QueryStatement | SequencePositionCopy>;
   /** `SET ROLE`, `SET SESSION AUTHORIZATION` and the transaction forms of `SET`. */
-  readonly STATEMENT_SET: StatementMember<SetRoleStatement | SetTransactionStatement>;
+  readonly STATEMENT_SET: StatementMember<SetSettingStatement | SetTransactionStatement>;
+  readonly STATEMENT_SHOW: StatementMember<ShowSettingStatement>;
   readonly STATEMENT_START: StatementMember<Begin>;
   readonly STATEMENT_TRUNCATE: StatementMember<Truncate>;
   readonly STATEMENT_UPDATE: StatementMember<Update>;
@@ -860,15 +866,16 @@ export const postgresqlStatementMembers = (codecs: {
   readonly reassignOwned: Codec<ReassignOwned>;
   readonly refreshMaterializedView: Codec<RefreshMaterializedView>;
   readonly release: Codec<Release>;
-  readonly resetRole: Codec<ResetRoleStatement>;
+  readonly resetSetting: Codec<ResetSettingStatement>;
   readonly revokePrivileges: Codec<RevokePrivileges>;
   readonly revokeRole: Codec<RevokeRole>;
   readonly rollback: Codec<RollbackStatement>;
   readonly savepoint: Codec<Savepoint>;
   readonly securityLabel: Codec<SecurityLabel>;
   readonly sequencePositionCopy: Codec<SequencePositionCopy>;
-  readonly setRole: Codec<SetRoleStatement>;
+  readonly setSetting: Codec<SetSettingStatement>;
   readonly setTransaction: Codec<SetTransactionStatement>;
+  readonly showSetting: Codec<ShowSettingStatement>;
   readonly truncate: Codec<Truncate>;
   readonly update: Codec<Update>;
   readonly withClause: Codec<WithClause>;
@@ -1388,9 +1395,14 @@ export const postgresqlStatementMembers = (codecs: {
     },
     STATEMENT_RELEASE: { codec: codecs.release, modifiers: [], tags: { Release: true } },
     STATEMENT_RESET: {
-      codec: codecs.resetRole,
+      codec: codecs.resetSetting,
       modifiers: [],
-      tags: { ResetRole: true, ResetSessionAuthorization: true },
+      tags: {
+        ResetAllSettings: true,
+        ResetRole: true,
+        ResetSessionAuthorization: true,
+        ResetSetting: true,
+      },
     },
     STATEMENT_REVOKE: {
       codec: eitherRule(
@@ -1421,7 +1433,7 @@ export const postgresqlStatementMembers = (codecs: {
     STATEMENT_SET: {
       codec: eitherRule(
         codecs.setTransaction,
-        codecs.setRole,
+        codecs.setSetting,
         (value): value is SetTransactionStatement =>
           value._tag === "SetTransaction" ||
           value._tag === "SetSessionCharacteristics" ||
@@ -1433,8 +1445,14 @@ export const postgresqlStatementMembers = (codecs: {
         SetRole: true,
         SetSessionAuthorization: true,
         SetSessionCharacteristics: true,
+        SetSetting: true,
         SetTransaction: true,
       },
+    },
+    STATEMENT_SHOW: {
+      codec: codecs.showSetting,
+      modifiers: [],
+      tags: { ShowAllSettings: true, ShowSetting: true },
     },
     STATEMENT_START: begin,
     STATEMENT_TRUNCATE: { codec: codecs.truncate, modifiers: [], tags: { Truncate: true } },

@@ -5963,7 +5963,7 @@ H12. Interim state. Until the task that models a form lands, replay answers `Not
 
 ### Parse (PGP-07-2)
 
-- `codecs/session-role.ts`: `SetRole { scope?, role? }` (absent `role` is `NONE`),
+- `codecs/session-setting.ts`: `SetRole { scope?, role? }` (absent `role` is `NONE`),
   `SetSessionAuthorization { scope?, role? }` (absent is `DEFAULT`), `ResetRole` and
   `ResetSessionAuthorization`. `scope` is `LOCAL` or `SESSION` as written.
 - `codecs/owned.ts`: `ReassignOwned { roles, target }` and `DropOwned { roles, cascade? }`.
@@ -5972,8 +5972,8 @@ Kept: role specifications as written words or folded names (`PUBLIC` as `public`
 `RESTRICT`; the string form of a switched role, written back as an identifier; `'none'` and
 `"none"` of `SET ROLE`, which are `NONE`.
 
-Rejected: every other `SET` and `RESET`, as `The SET <word> statement … is not supported yet`
-(`SET role TO x` included); a reserved word or an empty string as the role of a switch.
+Rejected: a reserved word or an empty string as the role of a switch. The other `SET` and `RESET`
+forms parse since PGS-03-2 (see Session settings).
 
 The unnamed `CREATE SCHEMA AUTHORIZATION CURRENT_USER | CURRENT_ROLE | SESSION_USER` is
 `OpaqueStatement` (H4). Replay answered `NotModelledYet` and the driver refused all six statements;
@@ -6348,3 +6348,21 @@ S10. Settings of Decision 5.5. The driver does not set them, so their start valu
 S11. Transaction parameters. `default_transaction_read_only`, `default_transaction_isolation` and `default_transaction_deferrable` go through `defaultModes` of `model/transactions.ts`, as `SET SESSION CHARACTERISTICS`; `transaction_read_only`, `transaction_isolation` and `transaction_deferrable` are `SET TRANSACTION`, with its refusals. They cannot be reset (55P02 in PostgreSQL is `IncompatibleChange`).
 
 S12. Interim state. Until the task that models a setting lands, setting it to a value other than its start value is `NotModelledYet`; none is left when PGS-03 closes. The driver's allowlist does not change before PGS-08: it refuses every `SET`, `RESET` and `SHOW`.
+
+### Parse (PGS-03-2)
+
+`codecs/session-setting.ts`:
+
+- `SetSetting { local?, name, value }`: `value` is a list of `{ kind: "identifier" | "number" | "string", value }`, `"DEFAULT"`, `"FROM CURRENT"` or `{ kind: "interval", value, fields?, precision? }` (`TimeZone` only).
+- `ResetSetting { name }`, `ResetAllSettings`, `ShowSetting { name }`, `ShowAllSettings`.
+- `SetRole`, `SetSessionAuthorization`, `ResetRole`, `ResetSessionAuthorization`, also from the parameters `role` and `session_authorization` (S2). `SET role FROM CURRENT` stays a `SetSetting`.
+
+Names are folded unless quoted; `timezone`, `role` and `session_authorization` in any case give one spelling. `SET XML OPTION` is `xmloption` and `SET NAMES` alone is `DEFAULT`, as in PostgreSQL's grammar. `MINUTE` alone is an accepted interval field, as PostgreSQL's grammar accepts it.
+
+Dropped: `SESSION` (kept by the role switches), `=` (printed `TO`), a `+` sign. `SET TIME ZONE` (except an interval), `SCHEMA`, `NAMES`, `XML OPTION`, `RESET TIME ZONE` and the three `SHOW` phrases print by parameter name.
+
+Refused: `SET role` or `session_authorization` with several values or an empty name; an interval field other than `HOUR`, `HOUR TO MINUTE` or `MINUTE`; an unquoted key word as a `TIME ZONE` value. Parameter names and values are not checked yet.
+
+Replay answers `NotModelledYet` for the five setting nodes. The driver refuses all of them as `not allowed in a migration`, and the role parameters with the role-switch reason.
+
+Breaking changes: these statements no longer fail to parse (`The SET <word> statement … is not supported yet` is gone); `codecs/session-role.ts` is gone; grammar rules `setRole` and `resetRole` are `setSetting` and `resetSetting`, beside the new `showSetting`; `PostgresNames` gains `identifier`.

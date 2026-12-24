@@ -251,8 +251,12 @@ import {
   sequencePositionCopyRule,
 } from "./codecs/session-data.ts";
 import type { Insert, LockTable, Prepare, SequencePositionCopy } from "./codecs/session-data.ts";
-import { resetRoleRule, setRoleRule } from "./codecs/session-role.ts";
-import type { ResetRoleStatement, SetRoleStatement } from "./codecs/session-role.ts";
+import { resetSettingRule, setSettingRule, showSettingRule } from "./codecs/session-setting.ts";
+import type {
+  ResetSettingStatement,
+  SetSettingStatement,
+  ShowSettingStatement,
+} from "./codecs/session-setting.ts";
 import {
   alterStatisticsRule,
   createStatisticsRule,
@@ -547,8 +551,8 @@ export interface PostgresqlGrammar {
   /** `REFRESH MATERIALIZED VIEW [CONCURRENTLY] [schema.]name [WITH [NO] DATA]`. */
   readonly refreshMaterializedView: Codec<RefreshMaterializedView>;
   readonly release: Codec<Release>;
-  /** `RESET ROLE` and `RESET SESSION AUTHORIZATION`; no other `RESET`. */
-  readonly resetRole: Codec<ResetRoleStatement>;
+  /** `RESET` of a setting, of the role or of the session user. */
+  readonly resetSetting: Codec<ResetSettingStatement>;
   /** `REVOKE [… OPTION FOR] role, … FROM role_spec, … [GRANTED BY …] [CASCADE | RESTRICT]`. */
   readonly revokePrivileges: Codec<RevokePrivileges>;
   readonly revokeRole: Codec<RevokeRole>;
@@ -559,9 +563,10 @@ export interface PostgresqlGrammar {
   /** The identity position copy, `SELECT setval(…) FROM sequence`. */
   readonly securityLabel: Codec<SecurityLabel>;
   readonly sequencePositionCopy: Codec<SequencePositionCopy>;
-  /** `SET ROLE` and `SET SESSION AUTHORIZATION`; no other `SET`. */
-  readonly setRole: Codec<SetRoleStatement>;
+  /** `SET` of a setting, of the role or of the session user; no transaction form. */
+  readonly setSetting: Codec<SetSettingStatement>;
   readonly setTransaction: Codec<SetTransactionStatement>;
+  readonly showSetting: Codec<ShowSettingStatement>;
   /** One statement without terminator, dispatched on the key word after `CREATE`. */
   readonly statement: Codec<Statement>;
   /** The statement kinds, by key word. A frozen record. */
@@ -853,8 +858,9 @@ export const assemblePostgresqlGrammar = (rules: PostgresqlGrammarRules): Postgr
   const alterLargeObject = alterLargeObjectRule(names);
   const reassignOwned = reassignOwnedRule(names);
   const dropOwned = dropOwnedRule(names);
-  const setRole = setRoleRule(names);
-  const resetRole = resetRoleRule();
+  const setSetting = setSettingRule(names);
+  const resetSetting = resetSettingRule(names);
+  const showSetting = showSettingRule(names);
   const grantRole = grantRoleRule(names);
   const revokeRole = revokeRoleRule(names);
   const alterUserMapping = alterUserMappingRule(names);
@@ -1085,15 +1091,16 @@ export const assemblePostgresqlGrammar = (rules: PostgresqlGrammarRules): Postgr
       reassignOwned,
       refreshMaterializedView,
       release,
-      resetRole,
+      resetSetting,
       revokePrivileges,
       revokeRole,
       rollback,
       savepoint,
       securityLabel,
       sequencePositionCopy,
-      setRole,
+      setSetting,
       setTransaction,
+      showSetting,
       truncate,
       update: updateStatement,
       withClause,
@@ -1230,7 +1237,7 @@ export const assemblePostgresqlGrammar = (rules: PostgresqlGrammarRules): Postgr
     reassignOwned,
     refreshMaterializedView,
     release,
-    resetRole,
+    resetSetting,
     revokePrivileges,
     revokeRole,
     rollback,
@@ -1238,8 +1245,9 @@ export const assemblePostgresqlGrammar = (rules: PostgresqlGrammarRules): Postgr
     schema: schemaRule(statement),
     securityLabel,
     sequencePositionCopy,
-    setRole,
+    setSetting,
     setTransaction,
+    showSetting,
     statement,
     statements,
     tableConstraint,

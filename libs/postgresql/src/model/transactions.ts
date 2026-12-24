@@ -48,8 +48,10 @@ const takesSnapshot = (statement: Statement): boolean => {
     case "LockTable":
     case "PrepareTransaction":
     case "Release":
+    case "ResetAllSettings":
     case "ResetRole":
     case "ResetSessionAuthorization":
+    case "ResetSetting":
     case "Rollback":
     case "RollbackPrepared":
     case "Savepoint":
@@ -57,7 +59,10 @@ const takesSnapshot = (statement: Statement): boolean => {
     case "SetRole":
     case "SetSessionAuthorization":
     case "SetSessionCharacteristics":
+    case "SetSetting":
     case "SetTransaction":
+    case "ShowAllSettings":
+    case "ShowSetting":
       return false;
     default:
       return !statement._tag.startsWith("DeclareExternal");
@@ -144,8 +149,10 @@ const nonStructural: ReadonlySet<Statement["_tag"]> = new Set([
   "PrepareTransaction",
   "RefreshMaterializedView",
   "Release",
+  "ResetAllSettings",
   "ResetRole",
   "ResetSessionAuthorization",
+  "ResetSetting",
   "Rollback",
   "RollbackPrepared",
   "Savepoint",
@@ -154,7 +161,10 @@ const nonStructural: ReadonlySet<Statement["_tag"]> = new Set([
   "SetRole",
   "SetSessionAuthorization",
   "SetSessionCharacteristics",
+  "SetSetting",
   "SetTransaction",
+  "ShowAllSettings",
+  "ShowSetting",
   "Truncate",
   "Update",
 ]);

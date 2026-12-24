@@ -428,14 +428,24 @@ export type { CreateForeignTable, DropForeignTable } from "./codecs/create-forei
 export type { AlterLargeObject } from "./codecs/large-object.ts";
 export type { DropOwned, ReassignOwned } from "./codecs/owned.ts";
 export type {
+  ResetAllSettings,
   ResetRole,
   ResetRoleStatement,
   ResetSessionAuthorization,
+  ResetSetting,
+  ResetSettingStatement,
   RoleSwitchScope,
   SetRole,
   SetRoleStatement,
   SetSessionAuthorization,
-} from "./codecs/session-role.ts";
+  SetSetting,
+  SetSettingStatement,
+  SettingValue,
+  ShowAllSettings,
+  ShowSetting,
+  ShowSettingStatement,
+  TimeZoneInterval,
+} from "./codecs/session-setting.ts";
 export type {
   AllColumnPrivileges,
   ClusterPrivilegeTarget,

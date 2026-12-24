@@ -140,6 +140,7 @@ Green nodes are done, yellow nodes are in progress. The task that starts a miles
 ### PGS-03 — Session settings: `SET`, `RESET`, `SHOW`, `set_config`
 
 - [ ] Every form of `Session: SET, RESET, SHOW` not parsed yet: `SET [SESSION | LOCAL] name TO | = value | DEFAULT`, `TIME ZONE` in every spelling, `SCHEMA`, `NAMES`, `SEED`, `RESET name | ALL | TIME ZONE`, every `SHOW` (ADR 0075 Decision 5.1).
+      Parsed (PGS-03-2); replay follows in later tasks.
 - [ ] The parameter catalog generated from PostgreSQL 18.7's `pg_settings` (types, enum values, bounds, units, context), checked by a native test; `UndeclaredParameter`, `IncompatibleChange` (22023, 55P02); placeholders accepted (Decision 5.2).
 - [ ] Lifetimes: `SET` to the end of the document, `SET LOCAL` to the end of the transaction, undone by rollbacks; `DEFAULT`, `RESET` and `RESET ALL` give the start values (Decision 5.3).
 - [ ] Modelled settings of Decision 5.4: `search_path` in name resolution and creation (`UndeclaredNamespace` when no schema exists), `standard_conforming_strings = off` refused by design, `session_replication_role` in trigger, rule and foreign-key firing for fit checks and side writes (ADR 0056 Decision 8.4 amended), `row_security`, `default_tablespace` and `default_table_access_method` as table and index properties, the default transaction modes, `default_text_search_config` names.

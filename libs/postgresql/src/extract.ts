@@ -1305,6 +1305,11 @@ const assignment = (
       case "SetSessionAuthorization":
       case "ResetRole":
       case "ResetSessionAuthorization":
+      case "SetSetting":
+      case "ResetSetting":
+      case "ResetAllSettings":
+      case "ShowSetting":
+      case "ShowAllSettings":
       case "CreateTableAs":
       case "CreateTemporaryTable":
       case "Insert":

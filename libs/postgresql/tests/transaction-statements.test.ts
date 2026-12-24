@@ -164,11 +164,15 @@ test("what PostgreSQL refuses does not parse", () => {
     "SET CONSTRAINTS ALL",
     "SET CONSTRAINTS k",
     "SET LOCAL CONSTRAINTS ALL DEFERRED",
-    // Parameters, which PGS-03 reads.
-    "SET transaction = 1",
-    "SET constraints TO 1",
   ]) {
     assert.ok(Effect.runSync(Effect.isFailure(dialect.parse(`${written};`))), written);
+  }
+});
+
+test("a word of a transaction form followed by an assignment names a parameter", () => {
+  for (const name of ["transaction", "constraints"]) {
+    const [statement] = parse(`SET ${name} TO 1;`);
+    assert.ok(statement?._tag === "SetSetting" && statement.name === name, name);
   }
 });
 

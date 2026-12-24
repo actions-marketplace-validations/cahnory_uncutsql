@@ -179,6 +179,7 @@ const withSchemaNames = (statement: CreateSchema, running: RunningRole): CreateS
       };
 };
 
+// The parameters `role` and `session_authorization` parse as these nodes too.
 const switches = new Set<Statement["_tag"]>([
   "ResetRole",
   "ResetSessionAuthorization",

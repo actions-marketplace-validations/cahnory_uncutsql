@@ -463,7 +463,7 @@ To apply those migrations, also install
   transaction. Limit: in the editor, the names of
   objects (temporary tables excepted) declared in a rolled back part may stay known.
 - **Not supported yet**: other statements on a temporary table, its foreign keys, other lock modes,
-  other session statements (`SET`), and `DO` blocks, refused with "DO blocks are not supported yet: their body is PL/pgSQL, so write the
+  `SET`, `RESET` and `SHOW` of settings (parsed, refused with `NotModelledYet`), and `DO` blocks, refused with "DO blocks are not supported yet: their body is PL/pgSQL, so write the
   statements directly".
 - **`CREATE [UNIQUE] INDEX [CONCURRENTLY] [[IF NOT EXISTS] name] ON table [USING method] (…) [INCLUDE (…)] [NULLS [NOT] DISTINCT] [WITH (…)] [TABLESPACE name] [WHERE …]`**
   on columns or expressions, with `COLLATE`, an operator class with parameters
@@ -1008,7 +1008,8 @@ something or holds a privilege, `cannot drop a template database`,
 `ALTER SYSTEM`. `compact` refuses a range of migrations that holds any of these statements.
 
 **Role switches.** `SET [SESSION | LOCAL] ROLE`, `SET [SESSION | LOCAL] SESSION AUTHORIZATION` and
-their `RESET` forms are followed within each file, as PostgreSQL does: `CURRENT_USER` and
+their `RESET` forms, also written through the parameters `role` and `session_authorization`, are
+followed within each file, as PostgreSQL does: `CURRENT_USER` and
 `SESSION_USER` then name the switched role, and it owns what is created afterwards, as do the
 elements of `CREATE SCHEMA … AUTHORIZATION`. `LOCAL` lasts until `COMMIT` and has no effect outside
 `BEGIN`. The role must exist, and the current role and session user cannot be dropped or renamed.

@@ -95,10 +95,7 @@ test("other statements on temporary tables and other session statements are not 
     "UnsupportedTemporaryTable@1",
   ]);
   assert.deepEqual(codes("CREATE TEMP TABLE public.x (a integer);"), ["InvalidTemporaryTable@0"]);
-  assert.match(
-    String(Effect.runSync(Effect.flip(dialect.parse("SET search_path = public")))),
-    /is not supported yet/,
-  );
+  assert.deepEqual(codes("SET search_path = public;"), ["NotModelledYet@0"]);
 });
 
 test("the normal form folds constraint forms, derived names and order", () => {

@@ -3,29 +3,28 @@
 // `VariableSetStmt`. Noise words and synonyms are dropped from the canonical text.
 import { Effect } from "effect";
 
-import { encodeError, make, parseError } from "@uncutsql/codec";
-import type { Codec, Cursor, EncodeError, ParseError } from "@uncutsql/codec";
+import { encodeError, parseError } from "@uncutsql/codec";
+import type { Codec, EncodeError } from "@uncutsql/codec";
 
 import {
   comma,
   decodeQualifiedName,
-  dot,
   encodeQualifiedName,
-  finish,
   flag,
   isFlag,
   need,
+  needString,
   nonEmpty,
   peek,
   phrase,
-  reader,
-  tagged,
+  statementCodec,
   take,
 } from "./create-table/clauses.ts";
 import type { QualifiedName, Reader } from "./create-table/clauses.ts";
 import { rejectAt } from "./expression/members.ts";
-import { keyword, operator, stringValue } from "./lexical.ts";
+import { keyword, stringValue } from "./lexical.ts";
 import type { PostgresNames } from "./lexical.ts";
+import { assigns } from "./settings.ts";
 
 const isolationLevels = [
   "ISOLATION LEVEL READ COMMITTED",
@@ -147,9 +146,6 @@ const words = {
   work: keyword("WORK"),
 };
 
-/** What follows the name of a parameter in a generic `SET`. */
-const assignments = [words.to, operator("="), dot];
-
 /** Each mode with the reader of its words. */
 const modeReaders = modes.map((mode) => [mode, phrase(mode)] as const);
 
@@ -201,31 +197,11 @@ const encodeChain = (keyword: string, chain: unknown): Effect.Effect<string, Enc
     ? Effect.succeed(chain === true ? `${keyword} AND CHAIN` : keyword)
     : encodeError("chain is true or absent");
 
-const needString = (state: Reader) =>
-  Effect.map(need(state, stringValue), (found): string => found);
-
 const encodeString = (value: string): Effect.Effect<string, EncodeError> =>
   stringValue.encode(value);
 
 const unknownTag = (value: unknown) =>
   encodeError(`Unknown transaction statement ${String((value as { _tag?: unknown })._tag)}`);
-
-/** A codec of the statements that `body` reads, naming its syntax nodes after their tags. */
-const statementCodec = <A extends { readonly _tag: string }>(
-  body: (state: Reader, start: Cursor) => Effect.Effect<A, ParseError>,
-  encode: (value: A) => Effect.Effect<string, EncodeError>,
-): Codec<A> =>
-  tagged(
-    make<A>({
-      decode: (cursor) =>
-        Effect.gen(function* () {
-          const state = reader(cursor);
-          const value = yield* body(state, cursor);
-          return finish(state, value);
-        }),
-      encode,
-    }),
-  );
 
 /** Takes the optional `WORK` or `TRANSACTION` noise word. */
 const skipNoise = (state: Reader) =>
@@ -395,17 +371,6 @@ export const prepareTransactionRule = (): Codec<PrepareTransaction> =>
         ? Effect.map(encodeString(value.gid), (gid) => `PREPARE TRANSACTION ${gid}`)
         : unknownTag(value),
   );
-
-/** Whether a generic `SET` of the parameter named by the word just read goes on here. */
-const assigns = (state: Reader) =>
-  Effect.gen(function* () {
-    for (const codec of assignments) {
-      if (yield* peek(state, codec)) {
-        return true;
-      }
-    }
-    return false;
-  });
 
 /**
  * `SET TRANSACTION`, `SET SESSION CHARACTERISTICS` and `SET CONSTRAINTS`. Another `SET` fails

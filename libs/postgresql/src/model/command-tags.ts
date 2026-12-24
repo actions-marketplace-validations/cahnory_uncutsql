@@ -56,10 +56,16 @@ export const commandTag = (statement: Statement): string => {
       return "DROP OWNED";
     case "SetRole":
     case "SetSessionAuthorization":
+    case "SetSetting":
       return "SET";
+    case "ResetAllSettings":
     case "ResetRole":
     case "ResetSessionAuthorization":
+    case "ResetSetting":
       return "RESET";
+    case "ShowAllSettings":
+    case "ShowSetting":
+      return "SHOW";
     case "GrantPrivileges":
       return "GRANT";
     case "RevokePrivileges":

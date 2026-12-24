@@ -92,22 +92,13 @@ test("the nodes are typed; defaults are absent", () => {
   );
 });
 
-test("other forms and every other SET and RESET are refused by name", () => {
+test("malformed role switches and OWNED statements are refused", () => {
   const cases: readonly (readonly [string, RegExp])[] = [
     ["SET ROLE CURRENT_USER", /a role name or NONE/],
     ["SET ROLE", /a role name or NONE/],
     ["SET ROLE ''", /a role name or NONE/],
     ["SET ROLE DEFAULT", /a role name or NONE/],
     ["SET SESSION AUTHORIZATION CURRENT_USER", /a role name or DEFAULT/],
-    ["SET ROLE TO r", /The SET role TO statement at 1:1 is not supported yet/],
-    ["SET role = r", /The SET role TO statement/],
-    ["SET work_mem = '1MB'", /The SET WORK_MEM statement at 1:1 is not supported yet/],
-    ["SET LOCAL search_path TO public", /The SET SEARCH_PATH statement/],
-    ['SET "work_mem" TO 1', /The SET statement/],
-    ["SET TIME ZONE 'UTC'", /The SET TIME statement/],
-    ["RESET SESSION", /The RESET SESSION statement/],
-    ["RESET ALL", /The RESET ALL statement/],
-    ["RESET work_mem", /The RESET WORK_MEM statement/],
     ["REASSIGN OWNED BY a", /TO/],
     ["REASSIGN OWNED BY a TO b, c", /";" between statements/],
     ["DROP OWNED BY", /./],

@@ -152,6 +152,7 @@ import {
   serverUnavailable,
   startEmbedded,
 } from "./native/server.ts";
+import { sessionSettingTests } from "./native/session-settings.ts";
 import { setSchemaTests } from "./native/set-schema.ts";
 import { specialSyntaxTests } from "./native/special-syntax.ts";
 import { sqlJsonTests } from "./native/sql-json.ts";
@@ -2249,6 +2250,7 @@ objectPrivilegeTests(native, server);
 defaultPrivilegeTests(native, server);
 currentRoleTests(native, server);
 transactionTests(native, server);
+sessionSettingTests(native, server);
 ownedTests(native, server);
 statisticsTests(native, server);
 constraintValidityTests(native, server);

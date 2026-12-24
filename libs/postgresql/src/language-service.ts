@@ -1158,6 +1158,14 @@ const walk = (
         }
         return true;
       }
+      // Settings name no schema object.
+      case "ResetAllSettings":
+      case "ResetSetting":
+      case "SetSetting":
+      case "ShowAllSettings":
+      case "ShowSetting": {
+        return true;
+      }
       case "CreateTemporaryTable": {
         if (applies) {
           temporaries.set(value.table.name, value.onCommit === "DROP");
