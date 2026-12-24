@@ -166,7 +166,6 @@ Green nodes are done, yellow nodes are in progress. The task that starts a miles
 - [x] The cursor and prepared-statement forms join the transaction-block rules (25P01 for `DECLARE` without `WITH HOLD`).
 
 **Status:** done 2026-12-24; prepared statements, cursors and `WHERE CURRENT OF` are modelled, both report sections at 100%. See [Prepared statements and cursors in `libs/postgresql/DEVELOPMENT.md`](../../libs/postgresql/DEVELOPMENT.md#prepared-statements-and-cursors-adr-0075-decisions-6-and-7-pgs-04).
-
 **Acceptance:** the coverage report shows `Prepared statements` and `Cursors` covered and modelled, `CREATE TABLE AS` and the `WHERE CURRENT OF` forms of `UPDATE` and `DELETE` modelled. A native test compares the table `CREATE TABLE … AS EXECUTE` creates with replay's; differential tests compare the row `WHERE CURRENT OF` writes.
 **Depends on:** PGS-03
 **Design:** ADR 0075 Decisions 6 and 7; ADR 0054 Decision 7; ADR 0057 settled question 2; ADR 0075 settled question 1.
