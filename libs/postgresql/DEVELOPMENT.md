@@ -6245,6 +6245,17 @@ above 12 on each of its two runs, and this run agrees. The existing medians are 
 
 ## Transactions (ADR 0075 Decisions 3 and 4, PGS-02)
 
+### Parse (PGS-02-3)
+
+`src/codecs/transaction.ts` reads every `TransactionStmt`, the transaction forms of `SET` and `SET CONSTRAINTS`; `tests/transaction-statements.test.ts` covers them.
+
+- AST: `Begin { modes? }`, `Commit { chain? }`, `Rollback { chain? } | { to }`, `Savepoint { name }`, `Release { name }`, `SetTransaction { modes } | { snapshot }`, `SetSessionCharacteristics { local?, modes }`, `SetConstraints { constraints: "ALL" | QualifiedName[], mode }`, `PrepareTransaction`, `CommitPrepared` and `RollbackPrepared { gid }`. A mode is its canonical text, in written order.
+- Kept: mode order and repeats; `SET LOCAL SESSION CHARACTERISTICS` (`local`: on PostgreSQL 18.7 the defaults end with the transaction).
+- Dropped: `WORK`, `TRANSACTION`, `SAVEPOINT` as noise words, `AND NO CHAIN`, `SESSION` and `LOCAL` before `SET TRANSACTION`; `START TRANSACTION`, `END` and `ABORT` become `BEGIN`, `COMMIT` and `ROLLBACK`; modes are joined by `, `.
+- Refused at parse as on the engine: `SET LOCAL TRANSACTION SNAPSHOT`, `SET LOCAL CONSTRAINTS`, `ABORT TO`.
+- Interim replay: the new tags, `BEGIN` with modes and `COMMIT AND CHAIN` are `NotModelledYet`.
+- Breaking: `Begin` and `Commit` moved from `codecs/session-data.ts`; the `commit` codec also reads `COMMIT PREPARED` (type `Codec<CommitStatement>`); the parse refusals "… is not supported yet" of `SAVEPOINT`, `ROLLBACK` and of `BEGIN` and `COMMIT` options are replaced by syntax errors or replay diagnostics.
+
 ### Planner decisions (PGS-02)
 
 T1. Where the transaction state comes from. Whether a transaction is open at a statement, which savepoints exist, what a rollback undoes and which gid is held depend only on the transaction statements of the document, not on the structure. One module, `model/transactions.ts`, reads them from the statements, as `model/current-role.ts` does for the role, and every reader uses it: the replay walk, the block rules, the current role, the scans made before the walk. The rules that need the structure (a partitioned target, a slot name) stay in the walk. State is per document; each document starts with no transaction.

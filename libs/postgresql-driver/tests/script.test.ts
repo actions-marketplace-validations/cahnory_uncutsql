@@ -547,6 +547,22 @@ test("the allowlist refuses every other statement", () => {
   }
 });
 
+test("the allowlist refuses the transaction forms the parser reads (ADR 0075 Decision 3)", () => {
+  for (const statement of [
+    "SAVEPOINT a",
+    "SET TRANSACTION READ ONLY",
+    "ROLLBACK",
+    "PREPARE TRANSACTION 'gid'",
+    "COMMIT WORK",
+  ]) {
+    assert.match(
+      failure(wrap(`${statement};`)),
+      /statement 2 is not allowed in a migration/,
+      statement,
+    );
+  }
+});
+
 test("the allowlist accepts exactly the data statements the parser reads (ADR 0046 Decision 2.1)", () => {
   const accepted = [
     "INSERT INTO app.account (id) VALUES (1), (DEFAULT)",

@@ -1,4 +1,4 @@
-// The session, transaction and data statements that generated migrations write (ADR 0036). Only
+// The session and data statements that generated migrations write (ADR 0036). Only
 // the written forms are read; their variants are committed "not supported yet" errors.
 import { Effect } from "effect";
 
@@ -33,7 +33,6 @@ import {
   notYet,
   onConflictRule,
   optionalReturning,
-  rejectWords,
   targetListRule,
   valueRule,
   valuesRule,
@@ -47,16 +46,6 @@ import type { Merge } from "./merge.ts";
 import type { Query, WithClause } from "./query/types.ts";
 import { encodeWith, optionalWith } from "./query/with.ts";
 import type { TypeName } from "./type-name.ts";
-
-/** `BEGIN`. */
-export interface Begin {
-  readonly _tag: "Begin";
-}
-
-/** `COMMIT`. */
-export interface Commit {
-  readonly _tag: "Commit";
-}
 
 /** A query as a statement: `SELECT`, `VALUES`, `TABLE`, `WITH …` or a parenthesized query. */
 export interface QueryStatement {
@@ -103,45 +92,6 @@ export interface Insert extends WithClause {
   /** At least one row, each with at least one value. */
   readonly values?: readonly (readonly Value[])[];
 }
-
-/** A statement of one key word, refusing the clauses that PostgreSQL accepts after it. */
-const bare = <Tag extends "Begin" | "Commit">(
-  tag: Tag,
-  written: string,
-  clauses: readonly string[],
-): Codec<{ readonly _tag: Tag }> => {
-  const word = keyword(written);
-  return located(
-    tag,
-    make<{ readonly _tag: Tag }>({
-      decode: (cursor) =>
-        Effect.gen(function* () {
-          const state = reader(cursor);
-          if ((yield* take(state, word)) === undefined) {
-            return yield* Effect.fail(parseError(cursor, written));
-          }
-          yield* rejectWords(state, written, clauses);
-          return finish(state, { _tag: tag });
-        }),
-      encode: (value) =>
-        value._tag === tag ? Effect.succeed(written) : encodeError(`Expected ${written}`),
-    }),
-  );
-};
-
-export const beginRule = (): Codec<Begin> =>
-  bare("Begin", "BEGIN", [
-    "ATOMIC",
-    "DEFERRABLE",
-    "ISOLATION",
-    "NOT",
-    "READ",
-    "TRANSACTION",
-    "WORK",
-  ]);
-
-export const commitRule = (): Codec<Commit> =>
-  bare("Commit", "COMMIT", ["AND", "PREPARED", "TRANSACTION", "WORK"]);
 
 const words = {
   as: keyword("AS"),

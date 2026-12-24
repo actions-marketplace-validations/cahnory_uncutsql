@@ -1524,13 +1524,29 @@ const dropTable = {
   rejected: ["DROP TABLE", "DROP TABLE IF t", "DROP TABLE t CASCADE RESTRICT", "CREATE TABLE t ()"],
 };
 const begin = {
-  accepted: ["BEGIN", "begin"],
-  rejected: ["BEGIN WORK", "BEGIN ISOLATION LEVEL SERIALIZABLE", "COMMIT"],
+  accepted: [
+    "BEGIN",
+    "begin work",
+    "BEGIN TRANSACTION ISOLATION LEVEL SERIALIZABLE, READ ONLY NOT DEFERRABLE",
+    "START TRANSACTION READ WRITE",
+  ],
+  rejected: ["BEGIN ATOMIC", "BEGIN READ ONLY,", "START", "COMMIT"],
 };
 const commit = {
-  accepted: ["COMMIT", "commit"],
-  rejected: ["COMMIT WORK", "COMMIT AND CHAIN", "BEGIN"],
+  accepted: ["COMMIT", "END WORK AND CHAIN", "commit and no chain", "COMMIT PREPARED 'g'"],
+  rejected: ["COMMIT AND", "COMMIT PREPARED g", "BEGIN"],
 };
+const rollback = {
+  accepted: [
+    "ROLLBACK",
+    "ABORT TRANSACTION AND CHAIN",
+    "ROLLBACK WORK TO SAVEPOINT a",
+    "ROLLBACK PREPARED 'g'",
+  ],
+  rejected: ["ROLLBACK TO", "ABORT TO a", "COMMIT"],
+};
+const savepoint = { accepted: ["SAVEPOINT a"], rejected: ["SAVEPOINT", "RELEASE a"] };
+const release = { accepted: ["RELEASE a", "release savepoint a"], rejected: ["RELEASE", "COMMIT"] };
 const createTemporaryTable = {
   accepted: [
     "CREATE TEMPORARY TABLE t (a integer)",
@@ -2394,6 +2410,10 @@ const postgresqlCorpus: RuleCorpus = {
     rejected: ["select", "1a", "between"],
   },
   prepare,
+  prepareTransaction: {
+    accepted: ["PREPARE TRANSACTION 'g'"],
+    rejected: ["PREPARE TRANSACTION g", "PREPARE p AS SELECT 1"],
+  },
   query: {
     accepted: [
       "SELECT 1",
@@ -2424,9 +2444,12 @@ const postgresqlCorpus: RuleCorpus = {
   },
   reassignOwned,
   refreshMaterializedView,
+  release,
   resetRole,
   revokePrivileges,
   revokeRole,
+  rollback,
+  savepoint,
   schema: {
     accepted: [
       "",
@@ -2445,6 +2468,15 @@ const postgresqlCorpus: RuleCorpus = {
   securityLabel,
   sequencePositionCopy,
   setRole,
+  setTransaction: {
+    accepted: [
+      "SET TRANSACTION READ ONLY",
+      "SET TRANSACTION SNAPSHOT '1'",
+      "SET LOCAL SESSION CHARACTERISTICS AS TRANSACTION DEFERRABLE",
+      "SET CONSTRAINTS a, s.b IMMEDIATE",
+    ],
+    rejected: ["SET TRANSACTION", "SET CONSTRAINTS ALL", "SET ROLE r"],
+  },
   statement: {
     accepted: [
       table,
@@ -2671,9 +2703,11 @@ const postgresqlCorpus: RuleCorpus = {
     rejected: ["CREATE TABLE t ()", "CREATE SEQUENCE"],
   },
   "statements.SERVER.codec": createServer,
+  "statements.STATEMENT_ABORT.codec": rollback,
   "statements.STATEMENT_BEGIN.codec": begin,
   "statements.STATEMENT_COMMIT.codec": commit,
   "statements.STATEMENT_DELETE.codec": deleteStatement,
+  "statements.STATEMENT_END.codec": commit,
   "statements.STATEMENT_GRANT.codec": sharedKey(grantPrivileges, grantRole, [
     "GRANT a",
     "GRANT a TO",
@@ -2685,11 +2719,14 @@ const postgresqlCorpus: RuleCorpus = {
   "statements.STATEMENT_PREPARE.codec": prepare,
   "statements.STATEMENT_REASSIGN.codec": reassignOwned,
   "statements.STATEMENT_REFRESH.codec": refreshMaterializedView,
+  "statements.STATEMENT_RELEASE.codec": release,
   "statements.STATEMENT_RESET.codec": resetRole,
   "statements.STATEMENT_REVOKE.codec": sharedKey(revokePrivileges, revokeRole, [
     "REVOKE a",
     "REVOKE a FROM",
   ]),
+  "statements.STATEMENT_ROLLBACK.codec": rollback,
+  "statements.STATEMENT_SAVEPOINT.codec": savepoint,
   "statements.STATEMENT_SECURITY.codec": securityLabel,
   "statements.STATEMENT_SELECT.codec": {
     accepted: [
@@ -2705,6 +2742,7 @@ const postgresqlCorpus: RuleCorpus = {
     rejected: ["CREATE SCHEMA s", "SELECT a FROM t INTO b", "SELECT 1 UNION SELECT 2 INTO b"],
   },
   "statements.STATEMENT_SET.codec": setRole,
+  "statements.STATEMENT_START.codec": begin,
   "statements.STATEMENT_TRUNCATE.codec": truncate,
   "statements.STATEMENT_UPDATE.codec": update,
   "statements.STATISTICS.codec": createStatistics,

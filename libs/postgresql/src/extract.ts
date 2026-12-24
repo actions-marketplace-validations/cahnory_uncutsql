@@ -1290,6 +1290,15 @@ const assignment = (
       // Session statements and temporary tables are never in an extracted schema.
       case "Begin":
       case "Commit":
+      case "CommitPrepared":
+      case "PrepareTransaction":
+      case "Release":
+      case "Rollback":
+      case "RollbackPrepared":
+      case "Savepoint":
+      case "SetConstraints":
+      case "SetSessionCharacteristics":
+      case "SetTransaction":
       case "ReassignOwned":
       case "DropOwned":
       case "SetRole":

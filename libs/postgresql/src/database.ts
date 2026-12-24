@@ -2205,6 +2205,36 @@ const setsSearchPath = (statement: Statement): string | undefined => {
   return undefined;
 };
 
+/** The transaction form of `statement` that replay does not model yet (ADR 0075). */
+const unmodelledTransactionForm = (statement: Statement): string | undefined => {
+  switch (statement._tag) {
+    case "Begin":
+      return statement.modes === undefined ? undefined : "BEGIN with transaction modes";
+    case "Commit":
+      return statement.chain === true ? "COMMIT AND CHAIN" : undefined;
+    case "CommitPrepared":
+      return "COMMIT PREPARED";
+    case "PrepareTransaction":
+      return "PREPARE TRANSACTION";
+    case "Release":
+      return "RELEASE";
+    case "Rollback":
+      return statement.to === undefined ? "ROLLBACK" : "ROLLBACK TO";
+    case "RollbackPrepared":
+      return "ROLLBACK PREPARED";
+    case "Savepoint":
+      return "SAVEPOINT";
+    case "SetConstraints":
+      return "SET CONSTRAINTS";
+    case "SetSessionCharacteristics":
+      return "SET SESSION CHARACTERISTICS";
+    case "SetTransaction":
+      return "SET TRANSACTION";
+    default:
+      return undefined;
+  }
+};
+
 /** The object a statement's diagnostics are reported on. */
 const statementIdentity = (statement: Statement): TableIdentity => {
   switch (statement._tag) {
@@ -2301,6 +2331,15 @@ const statementIdentity = (statement: Statement): TableIdentity => {
       return relationIdentity(statement.schema, statement.name);
     case "Begin":
     case "Commit":
+    case "CommitPrepared":
+    case "PrepareTransaction":
+    case "Release":
+    case "Rollback":
+    case "RollbackPrepared":
+    case "Savepoint":
+    case "SetConstraints":
+    case "SetSessionCharacteristics":
+    case "SetTransaction":
     case "QueryStatement":
     case "AlterIndexMoveAll":
     case "AlterMaterializedViewMoveAll":
@@ -14595,6 +14634,12 @@ const replayWalk = (
       running = runningRole(statements, position);
       // Tablespace names resolve as written; a renamed system tablespace applies as the system one.
       const statement = withSystemNames(asWritten, cluster.systemTablespaces);
+      const unmodelled = unmodelledTransactionForm(statement);
+      if (unmodelled !== undefined) {
+        report(statementIdentity(statement), NotModelledYet, `${unmodelled} is not supported yet`);
+        locate(before, position);
+        continue;
+      }
       transactionRules(statement, position);
       // `$n` has a value only in a SQL-standard function body and in PREPARE.
       const stray = strayParameter(statement);

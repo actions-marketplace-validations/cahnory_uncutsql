@@ -97,8 +97,6 @@ import type { AlterRoleStatement, CreateRole, DropRole } from "./role.ts";
 import type { AlterRuleRename, CreateRule, DropRule } from "./rule.ts";
 import type { SecurityLabel } from "./security-label.ts";
 import type {
-  Begin,
-  Commit,
   Insert,
   LockTable,
   Preparable,
@@ -111,6 +109,15 @@ import type { AlterStatistics, CreateStatistics, DropStatistics } from "./statis
 import type { AlterSubscription, CreateSubscription, DropSubscription } from "./subscription.ts";
 import type { AlterTablespaceStatement, CreateTablespace, DropTablespace } from "./tablespace.ts";
 import type { AlterTextSearch, CreateTextSearch, DropTextSearch } from "./text-search.ts";
+import type {
+  Begin,
+  CommitStatement,
+  PrepareTransaction,
+  Release,
+  RollbackStatement,
+  Savepoint,
+  SetTransactionStatement,
+} from "./transaction.ts";
 import type { CreateTransform, DropTransform } from "./transform.ts";
 import { UnsupportedStatementError } from "./unsupported-statement.ts";
 
@@ -174,7 +181,7 @@ export type Statement =
   | AlterView
   | Begin
   | CommentOn
-  | Commit
+  | CommitStatement
   | CreateTextSearch
   | CreateTransform
   | CreateType
@@ -244,6 +251,11 @@ export type Statement =
   | LockTable
   | Merge
   | Prepare
+  | PrepareTransaction
+  | Release
+  | RollbackStatement
+  | Savepoint
+  | SetTransactionStatement
   | QueryStatement
   | RefreshMaterializedView
   | SecurityLabel
@@ -459,22 +471,30 @@ export interface PostgresqlStatementMembers {
   readonly SEQUENCE: StatementMember<CreateSequence>;
   readonly SERVER: StatementMember<CreateServer>;
   /** Under `STATEMENT_<WORD>`, the key of the statements that start with that word. */
+  /** `ROLLBACK`, `ABORT`, `ROLLBACK TO` and `ROLLBACK PREPARED`. */
+  readonly STATEMENT_ABORT: StatementMember<RollbackStatement>;
   readonly STATEMENT_BEGIN: StatementMember<Begin>;
-  readonly STATEMENT_COMMIT: StatementMember<Commit>;
+  /** `COMMIT`, `END` and `COMMIT PREPARED`. */
+  readonly STATEMENT_COMMIT: StatementMember<CommitStatement>;
   readonly STATEMENT_DELETE: StatementMember<Delete>;
+  readonly STATEMENT_END: StatementMember<CommitStatement>;
   /** `GRANT`: role membership, or privileges `ON` a database, tablespace or parameter. */
   readonly STATEMENT_GRANT: StatementMember<GrantPrivileges | GrantRole>;
   readonly STATEMENT_IMPORT: StatementMember<ImportForeignSchema>;
   readonly STATEMENT_INSERT: StatementMember<Insert>;
   readonly STATEMENT_LOCK: StatementMember<LockTable>;
   readonly STATEMENT_MERGE: StatementMember<Merge>;
-  readonly STATEMENT_PREPARE: StatementMember<Prepare>;
+  /** `PREPARE` and `PREPARE TRANSACTION`. */
+  readonly STATEMENT_PREPARE: StatementMember<Prepare | PrepareTransaction>;
   readonly STATEMENT_REASSIGN: StatementMember<ReassignOwned>;
   readonly STATEMENT_REFRESH: StatementMember<RefreshMaterializedView>;
+  readonly STATEMENT_RELEASE: StatementMember<Release>;
   /** `RESET ROLE` and `RESET SESSION AUTHORIZATION`. */
   readonly STATEMENT_RESET: StatementMember<ResetRoleStatement>;
   /** `REVOKE`, as `GRANT`. */
   readonly STATEMENT_REVOKE: StatementMember<RevokePrivileges | RevokeRole>;
+  readonly STATEMENT_ROLLBACK: StatementMember<RollbackStatement>;
+  readonly STATEMENT_SAVEPOINT: StatementMember<Savepoint>;
   /** `SECURITY LABEL`, read under the leading word `SECURITY`. */
   readonly STATEMENT_SECURITY: StatementMember<SecurityLabel>;
   /**
@@ -482,8 +502,9 @@ export interface PostgresqlStatementMembers {
    * position copy.
    */
   readonly STATEMENT_SELECT: StatementMember<QueryStatement | SequencePositionCopy>;
-  /** `SET ROLE` and `SET SESSION AUTHORIZATION`. */
-  readonly STATEMENT_SET: StatementMember<SetRoleStatement>;
+  /** `SET ROLE`, `SET SESSION AUTHORIZATION` and the transaction forms of `SET`. */
+  readonly STATEMENT_SET: StatementMember<SetRoleStatement | SetTransactionStatement>;
+  readonly STATEMENT_START: StatementMember<Begin>;
   readonly STATEMENT_TRUNCATE: StatementMember<Truncate>;
   readonly STATEMENT_UPDATE: StatementMember<Update>;
   readonly STATISTICS: StatementMember<CreateStatistics>;
@@ -749,7 +770,7 @@ export const postgresqlStatementMembers = (codecs: {
   readonly alterView: Codec<AlterView>;
   readonly begin: Codec<Begin>;
   readonly commentOn: Codec<CommentOn>;
-  readonly commit: Codec<Commit>;
+  readonly commit: Codec<CommitStatement>;
   readonly createAccessMethod: Codec<CreateAccessMethod>;
   readonly createAggregate: Codec<CreateAggregate>;
   readonly createCast: Codec<CreateCast>;
@@ -834,20 +855,41 @@ export const postgresqlStatementMembers = (codecs: {
   readonly lockTable: Codec<LockTable>;
   readonly merge: Codec<Merge>;
   readonly prepare: Codec<Prepare>;
+  readonly prepareTransaction: Codec<PrepareTransaction>;
   readonly queryStatement: Codec<QueryStatement>;
   readonly reassignOwned: Codec<ReassignOwned>;
   readonly refreshMaterializedView: Codec<RefreshMaterializedView>;
+  readonly release: Codec<Release>;
   readonly resetRole: Codec<ResetRoleStatement>;
   readonly revokePrivileges: Codec<RevokePrivileges>;
   readonly revokeRole: Codec<RevokeRole>;
+  readonly rollback: Codec<RollbackStatement>;
+  readonly savepoint: Codec<Savepoint>;
   readonly securityLabel: Codec<SecurityLabel>;
   readonly sequencePositionCopy: Codec<SequencePositionCopy>;
   readonly setRole: Codec<SetRoleStatement>;
+  readonly setTransaction: Codec<SetTransactionStatement>;
   readonly truncate: Codec<Truncate>;
   readonly update: Codec<Update>;
   readonly withClause: Codec<WithClause>;
 }): PostgresqlStatementMembers => {
   const roles = roleMembers(codecs);
+  // Each is the member of both words that start its statements.
+  const begin: StatementMember<Begin> = {
+    codec: codecs.begin,
+    modifiers: [],
+    tags: { Begin: true },
+  };
+  const commit: StatementMember<CommitStatement> = {
+    codec: codecs.commit,
+    modifiers: [],
+    tags: { Commit: true, CommitPrepared: true },
+  };
+  const rollback: StatementMember<RollbackStatement> = {
+    codec: codecs.rollback,
+    modifiers: [],
+    tags: { Rollback: true, RollbackPrepared: true },
+  };
   return {
     ACCESS: { codec: codecs.createAccessMethod, modifiers: [], tags: { CreateAccessMethod: true } },
     AGGREGATE: {
@@ -1303,9 +1345,11 @@ export const postgresqlStatementMembers = (codecs: {
       tags: { CreateSequence: true },
     },
     SERVER: { codec: codecs.createServer, modifiers: [], tags: { CreateServer: true } },
-    STATEMENT_BEGIN: { codec: codecs.begin, modifiers: [], tags: { Begin: true } },
-    STATEMENT_COMMIT: { codec: codecs.commit, modifiers: [], tags: { Commit: true } },
+    STATEMENT_ABORT: rollback,
+    STATEMENT_BEGIN: begin,
+    STATEMENT_COMMIT: commit,
     STATEMENT_DELETE: { codec: codecs.deleteStatement, modifiers: [], tags: { Delete: true } },
+    STATEMENT_END: commit,
     STATEMENT_GRANT: {
       codec: eitherRule(
         codecs.grantPrivileges,
@@ -1323,7 +1367,15 @@ export const postgresqlStatementMembers = (codecs: {
     STATEMENT_INSERT: { codec: codecs.insert, modifiers: [], tags: { Insert: true } },
     STATEMENT_LOCK: { codec: codecs.lockTable, modifiers: [], tags: { LockTable: true } },
     STATEMENT_MERGE: { codec: codecs.merge, modifiers: [], tags: { Merge: true } },
-    STATEMENT_PREPARE: { codec: codecs.prepare, modifiers: [], tags: { Prepare: true } },
+    STATEMENT_PREPARE: {
+      codec: eitherRule(
+        codecs.prepareTransaction,
+        codecs.prepare,
+        (value): value is PrepareTransaction => value._tag === "PrepareTransaction",
+      ),
+      modifiers: [],
+      tags: { Prepare: true, PrepareTransaction: true },
+    },
     STATEMENT_REASSIGN: {
       codec: codecs.reassignOwned,
       modifiers: [],
@@ -1334,6 +1386,7 @@ export const postgresqlStatementMembers = (codecs: {
       modifiers: [],
       tags: { RefreshMaterializedView: true },
     },
+    STATEMENT_RELEASE: { codec: codecs.release, modifiers: [], tags: { Release: true } },
     STATEMENT_RESET: {
       codec: codecs.resetRole,
       modifiers: [],
@@ -1348,6 +1401,8 @@ export const postgresqlStatementMembers = (codecs: {
       modifiers: [],
       tags: { RevokePrivileges: true, RevokeRole: true },
     },
+    STATEMENT_ROLLBACK: rollback,
+    STATEMENT_SAVEPOINT: { codec: codecs.savepoint, modifiers: [], tags: { Savepoint: true } },
     STATEMENT_SECURITY: {
       codec: codecs.securityLabel,
       modifiers: [],
@@ -1364,10 +1419,24 @@ export const postgresqlStatementMembers = (codecs: {
       tags: { QueryStatement: true, SequencePositionCopy: true },
     },
     STATEMENT_SET: {
-      codec: codecs.setRole,
+      codec: eitherRule(
+        codecs.setTransaction,
+        codecs.setRole,
+        (value): value is SetTransactionStatement =>
+          value._tag === "SetTransaction" ||
+          value._tag === "SetSessionCharacteristics" ||
+          value._tag === "SetConstraints",
+      ),
       modifiers: [],
-      tags: { SetRole: true, SetSessionAuthorization: true },
+      tags: {
+        SetConstraints: true,
+        SetRole: true,
+        SetSessionAuthorization: true,
+        SetSessionCharacteristics: true,
+        SetTransaction: true,
+      },
     },
+    STATEMENT_START: begin,
     STATEMENT_TRUNCATE: { codec: codecs.truncate, modifiers: [], tags: { Truncate: true } },
     STATEMENT_UPDATE: { codec: codecs.update, modifiers: [], tags: { Update: true } },
     STATISTICS: {

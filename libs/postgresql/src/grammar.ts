@@ -244,22 +244,13 @@ import type { PostgresqlStatementMembers, Statement } from "./codecs/schema.ts";
 import { securityLabelRule } from "./codecs/security-label.ts";
 import type { SecurityLabel } from "./codecs/security-label.ts";
 import {
-  beginRule,
-  commitRule,
   insertRule,
   lockTableRule,
   prepareRule,
   queryStatementRule,
   sequencePositionCopyRule,
 } from "./codecs/session-data.ts";
-import type {
-  Begin,
-  Commit,
-  Insert,
-  LockTable,
-  Prepare,
-  SequencePositionCopy,
-} from "./codecs/session-data.ts";
+import type { Insert, LockTable, Prepare, SequencePositionCopy } from "./codecs/session-data.ts";
 import { resetRoleRule, setRoleRule } from "./codecs/session-role.ts";
 import type { ResetRoleStatement, SetRoleStatement } from "./codecs/session-role.ts";
 import {
@@ -294,6 +285,24 @@ import {
   dropTextSearchRule,
 } from "./codecs/text-search.ts";
 import type { AlterTextSearch, CreateTextSearch, DropTextSearch } from "./codecs/text-search.ts";
+import {
+  beginRule,
+  commitRule,
+  prepareTransactionRule,
+  releaseRule,
+  rollbackRule,
+  savepointRule,
+  setTransactionRule,
+} from "./codecs/transaction.ts";
+import type {
+  Begin,
+  CommitStatement,
+  PrepareTransaction,
+  Release,
+  RollbackStatement,
+  Savepoint,
+  SetTransactionStatement,
+} from "./codecs/transaction.ts";
 import { createTransformRule, dropTransformRule } from "./codecs/transform.ts";
 import type { CreateTransform, DropTransform } from "./codecs/transform.ts";
 import { typeName as typeNameRule } from "./codecs/type-name.ts";
@@ -366,7 +375,7 @@ export interface PostgresqlGrammar {
   /** `COMMENT ON target IS string`: the syntax of ADR 0029 Decision 1. */
   readonly commentOn: Codec<CommentOn>;
   /** `COMMIT`. */
-  readonly commit: Codec<Commit>;
+  readonly commit: Codec<CommitStatement>;
   readonly createAccessMethod: Codec<CreateAccessMethod>;
   /**
    * `CREATE [OR REPLACE] FUNCTION [schema.]name (arguments) [RETURNS …] option …`: the syntax
@@ -527,6 +536,7 @@ export interface PostgresqlGrammar {
   readonly merge: Codec<Merge>;
   readonly names: PostgresNames;
   readonly prepare: Codec<Prepare>;
+  readonly prepareTransaction: Codec<PrepareTransaction>;
   /**
    * The query of ADR 0003 Decision 4, used by views and statements: SELECT cores, `VALUES`,
    * `TABLE`, joins, set operators, then `ORDER BY`, `LIMIT` and `OFFSET`. It reads expressions, whose subqueries read it back.
@@ -536,11 +546,14 @@ export interface PostgresqlGrammar {
   readonly reassignOwned: Codec<ReassignOwned>;
   /** `REFRESH MATERIALIZED VIEW [CONCURRENTLY] [schema.]name [WITH [NO] DATA]`. */
   readonly refreshMaterializedView: Codec<RefreshMaterializedView>;
+  readonly release: Codec<Release>;
   /** `RESET ROLE` and `RESET SESSION AUTHORIZATION`; no other `RESET`. */
   readonly resetRole: Codec<ResetRoleStatement>;
   /** `REVOKE [… OPTION FOR] role, … FROM role_spec, … [GRANTED BY …] [CASCADE | RESTRICT]`. */
   readonly revokePrivileges: Codec<RevokePrivileges>;
   readonly revokeRole: Codec<RevokeRole>;
+  readonly rollback: Codec<RollbackStatement>;
+  readonly savepoint: Codec<Savepoint>;
   /** A schema document: statements separated by `;`, with empty statements allowed. */
   readonly schema: Codec<readonly Statement[]>;
   /** The identity position copy, `SELECT setval(…) FROM sequence`. */
@@ -548,6 +561,7 @@ export interface PostgresqlGrammar {
   readonly sequencePositionCopy: Codec<SequencePositionCopy>;
   /** `SET ROLE` and `SET SESSION AUTHORIZATION`; no other `SET`. */
   readonly setRole: Codec<SetRoleStatement>;
+  readonly setTransaction: Codec<SetTransactionStatement>;
   /** One statement without terminator, dispatched on the key word after `CREATE`. */
   readonly statement: Codec<Statement>;
   /** The statement kinds, by key word. A frozen record. */
@@ -668,6 +682,11 @@ export const assemblePostgresqlGrammar = (rules: PostgresqlGrammarRules): Postgr
   );
   const begin = beginRule();
   const commit = commitRule();
+  const prepareTransaction = prepareTransactionRule();
+  const release = releaseRule(names);
+  const rollback = rollbackRule(names);
+  const savepoint = savepointRule(names);
+  const setTransaction = setTransactionRule(names);
   const bareLabel = bareLabelRule(lexicon);
   const returning = returningRule({
     names,
@@ -1061,15 +1080,20 @@ export const assemblePostgresqlGrammar = (rules: PostgresqlGrammarRules): Postgr
       lockTable,
       merge,
       prepare,
+      prepareTransaction,
       queryStatement,
       reassignOwned,
       refreshMaterializedView,
+      release,
       resetRole,
       revokePrivileges,
       revokeRole,
+      rollback,
+      savepoint,
       securityLabel,
       sequencePositionCopy,
       setRole,
+      setTransaction,
       truncate,
       update: updateStatement,
       withClause,
@@ -1201,16 +1225,21 @@ export const assemblePostgresqlGrammar = (rules: PostgresqlGrammarRules): Postgr
     merge,
     names,
     prepare,
+    prepareTransaction,
     query,
     reassignOwned,
     refreshMaterializedView,
+    release,
     resetRole,
     revokePrivileges,
     revokeRole,
+    rollback,
+    savepoint,
     schema: schemaRule(statement),
     securityLabel,
     sequencePositionCopy,
     setRole,
+    setTransaction,
     statement,
     statements,
     tableConstraint,
@@ -1243,8 +1272,8 @@ export const schema: Codec<readonly Statement[]> = grammar.schema;
 /** `BEGIN` of the default grammar. */
 export const begin: Codec<Begin> = grammar.begin;
 
-/** `COMMIT` of the default grammar. */
-export const commit: Codec<Commit> = grammar.commit;
+/** `COMMIT` and `COMMIT PREPARED` of the default grammar. */
+export const commit: Codec<CommitStatement> = grammar.commit;
 
 /** `CREATE TEMPORARY TABLE` of the default grammar. */
 export const createTemporaryTable: Codec<CreateTemporaryTable> = grammar.createTemporaryTable;

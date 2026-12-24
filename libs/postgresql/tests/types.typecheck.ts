@@ -64,7 +64,7 @@ import type {
   ColumnDefinition,
   ColumnOptions,
   CommentOn,
-  Commit,
+  CommitStatement,
   CompoundSelect,
   CreateAccessMethod,
   CreateAggregate,
@@ -167,19 +167,24 @@ import type {
   PostgresqlStatementMembers,
   PostgresqlTableConstraintMembers,
   Prepare,
+  PrepareTransaction,
   Query,
   QueryBody,
   QueryStatement,
   ReassignOwned,
   RefreshMaterializedView,
+  Release,
   ResetRoleStatement,
   ResultColumn,
   RevokePrivileges,
   RevokeRole,
+  RollbackStatement,
+  Savepoint,
   SecurityLabel,
   SelectCore,
   SequencePositionCopy,
   SetRoleStatement,
+  SetTransactionStatement,
   Statement,
   StatementMember,
   TableBody,
@@ -360,13 +365,18 @@ assertType<
     | DropType
     | DropView
     | Begin
-    | Commit
+    | CommitStatement
     | CreateTemporaryTable
     | CreateTableAs
     | Delete
     | Insert
     | LockTable
     | Prepare
+    | PrepareTransaction
+    | Release
+    | RollbackStatement
+    | Savepoint
+    | SetTransactionStatement
     | QueryStatement
     | RefreshMaterializedView
     | Truncate

@@ -124,7 +124,7 @@ Green nodes are done, yellow nodes are in progress. The task that starts a miles
 
 ### PGS-02 — Transactions, savepoints, two-phase commit, transaction-block rules
 
-- [ ] Every form of `Transactions`: `BEGIN` and `START TRANSACTION` with modes, `COMMIT`, `END`, `ROLLBACK`, `ABORT` with `WORK | TRANSACTION` and `AND [NO] CHAIN`, savepoints, `SET TRANSACTION`, `SET SESSION CHARACTERISTICS`, `SET CONSTRAINTS`, `PREPARE TRANSACTION`, `COMMIT PREPARED`, `ROLLBACK PREPARED` (ADR 0075 Decision 3.1).
+- [x] Every form of `Transactions`: `BEGIN` and `START TRANSACTION` with modes, `COMMIT`, `END`, `ROLLBACK`, `ABORT` with `WORK | TRANSACTION` and `AND [NO] CHAIN`, savepoints, `SET TRANSACTION`, `SET SESSION CHARACTERISTICS`, `SET CONSTRAINTS`, `PREPARE TRANSACTION`, `COMMIT PREPARED`, `ROLLBACK PREPARED` (ADR 0075 Decision 3.1). Done: all parse and print canonically; replay answers `NotModelledYet` until the items below (`libs/postgresql/DEVELOPMENT.md`, Parse (PGS-02-3)).
 - [ ] Replay per document: rollback and `ROLLBACK TO` restore the structure, temporary tables and the session state of Decision 3.3, prepared statements excepted; undone flows become structure flows without steps; `AND CHAIN` keeps the modes; `UnmatchedTransaction` (Decisions 3.2 to 3.4).
 - [ ] `READ ONLY` and `ReadOnlyTransaction`; `SET TRANSACTION` after the first statement; `SET CONSTRAINTS` names and deferrability (Decisions 3.5, 3.6).
 - [ ] Two-phase commit: held state and flows per gid, `COMMIT PREPARED` and `ROLLBACK PREPARED` of a held gid, `OpaqueStatement` otherwise (Decision 3.7).

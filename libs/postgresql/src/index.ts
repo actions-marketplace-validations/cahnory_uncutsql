@@ -296,6 +296,21 @@ export type { RefreshMaterializedView } from "./codecs/refresh-materialized-view
 export type {
   Begin,
   Commit,
+  CommitPrepared,
+  CommitStatement,
+  PrepareTransaction,
+  Release,
+  Rollback,
+  RollbackPrepared,
+  RollbackStatement,
+  Savepoint,
+  SetConstraints,
+  SetSessionCharacteristics,
+  SetTransaction,
+  SetTransactionStatement,
+  TransactionMode,
+} from "./codecs/transaction.ts";
+export type {
   Insert,
   LockTable,
   Preparable,

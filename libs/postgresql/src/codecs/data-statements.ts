@@ -3,7 +3,7 @@
 import { Effect } from "effect";
 
 import { encodeError, located, make, parseError } from "@uncutsql/codec";
-import type { Codec, ParseError } from "@uncutsql/codec";
+import type { Codec } from "@uncutsql/codec";
 
 import type { IndexTerm } from "./create-index.ts";
 import {
@@ -177,20 +177,6 @@ export interface Truncate {
 }
 
 export const notYet = (what: string): string => `supported syntax (${what} is not supported yet)`;
-
-/** A committed error at the first of `words` that follows, as "not supported yet". */
-export const rejectWords = (
-  state: Reader,
-  statement: string,
-  words: readonly string[],
-): Effect.Effect<void, ParseError> =>
-  Effect.gen(function* () {
-    for (const word of words) {
-      if (yield* peek(state, keyword(word))) {
-        return yield* rejectAt(state.cursor, notYet(`${statement} ${word}`));
-      }
-    }
-  });
 
 const words = {
   as: keyword("AS"),
