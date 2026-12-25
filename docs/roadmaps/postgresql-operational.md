@@ -195,7 +195,7 @@ Green nodes are done, yellow nodes are in progress. The task that starts a miles
 - [ ] `DISCARD` every form (`TEMP` drops temporary tables, `ALL` resets the session state), `LOAD`, `LISTEN`, `NOTIFY`, `UNLISTEN` (Decision 11). Parsed (PGS-06-2).
 - [ ] These forms join the transaction-block rules (25001 for `VACUUM`, `CLUSTER` without a table or on a partitioned table, `REINDEX SCHEMA | DATABASE | SYSTEM | CONCURRENTLY` or on a partitioned relation, `DISCARD ALL`).
 
-**Status:** in progress 2026-12-25; planner decisions M1 to M10 recorded, see [Maintenance in `libs/postgresql/DEVELOPMENT.md`](../../libs/postgresql/DEVELOPMENT.md#maintenance-discard-load-and-notifications-adr-0075-decisions-9-and-11-pgs-06).
+**Status:** in progress 2026-12-25; planner decisions M1 to M10 recorded (M9 corrected: `UNLISTEN` stops `PREPARE TRANSACTION` only after a `LISTEN`), see [Maintenance in `libs/postgresql/DEVELOPMENT.md`](../../libs/postgresql/DEVELOPMENT.md#maintenance-discard-load-and-notifications-adr-0075-decisions-9-and-11-pgs-06).
 
 **Acceptance:** the coverage report shows `Maintenance: VACUUM and ANALYZE`, `Maintenance: CLUSTER, REINDEX, CHECKPOINT` and `Session: DISCARD, LOAD, notifications` covered and modelled. Native tests compare the clustering index after `CLUSTER … USING` and the index tablespace after `REINDEX (TABLESPACE …)` with replay's.
 **Depends on:** PGS-02

@@ -128,7 +128,7 @@ ADR 0053 Decision 2 is amended:
 
 1. **`DISCARD ALL | PLANS | SEQUENCES | TEMPORARY | TEMP`.** `TEMP` drops the document's temporary tables (checked natively). `ALL` does what PostgreSQL's equivalent sequence does: closes cursors, removes prepared statements, gives every setting its start value, drops temporary tables; it refuses in a transaction block (25001). `PLANS` and `SEQUENCES` have no effect.
 2. **`LOAD 'file'`** records the file as written and has no effect.
-3. **`LISTEN`, `NOTIFY channel [, 'payload']`, `UNLISTEN channel | *`** have no effect on the structure or data. `pg_notify` stays a function call.
+3. **`LISTEN`, `NOTIFY channel [, 'payload']`, `UNLISTEN channel | *`** have no effect on the structure or data. `pg_notify` stays a function call. PostgreSQL ignores `UNLISTEN` in a session that never ran `LISTEN`, so only an `UNLISTEN` after a `LISTEN` that was not rolled back stops `PREPARE TRANSACTION`.
 
 ## Decision 12 — `DO` and `CALL`
 
@@ -286,7 +286,7 @@ Codes are those of [ADR 0036 Decision 3](0036-script-semantics.md#decision-3--pr
 | `INSENSITIVE … FOR UPDATE` or `FOR SHARE` † (7.1)                                                                                                                                                       | 42P11                      | `IncompatibleChange`                                             |
 | Backward fetch on a `NO SCROLL` cursor † (7.3)                                                                                                                                                          | 55000                      | `IncompatibleChange`                                             |
 | `PREPARE TRANSACTION` with an open `WITH HOLD` cursor † (7.2)                                                                                                                                           | 0A000                      | `IncompatibleChange`                                             |
-| `PREPARE TRANSACTION` after `LISTEN`, `UNLISTEN` or `NOTIFY` in the transaction (11.3)                                                                                                                  | 0A000                      | `IncompatibleChange`                                             |
+| `PREPARE TRANSACTION` after `LISTEN` or `NOTIFY` in the transaction, or after `UNLISTEN` once the document has run `LISTEN` (11.3)                                                                      | 0A000                      | `IncompatibleChange`                                             |
 | `NOTIFY` with a payload that is too long (11.3)                                                                                                                                                         | 22023                      | `IncompatibleChange`                                             |
 | `WHERE CURRENT OF` a cursor not positioned †, or not a simply updatable scan of the table † (7.4)                                                                                                       | 24000                      | `IncompatibleChange`                                             |
 | `WHERE CURRENT OF` a cursor declared `WITH HOLD` in an earlier transaction †, or on a view † (7.4)                                                                                                      | 24000, 0A000               | `IncompatibleChange`                                             |
