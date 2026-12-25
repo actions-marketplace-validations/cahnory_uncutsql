@@ -245,7 +245,7 @@ const readOnlyKinds: Readonly<
   DropUserMapping: "utility",
   DropView: "utility",
   Execute: "accepted",
-  // What it explains does not run; `ANALYZE` is not modelled yet.
+  // What it explains does not run; with `ANALYZE`, replay reads the statement in its place.
   Explain: "accepted",
   Fetch: "accepted",
   GrantPrivileges: "utility",
@@ -412,18 +412,25 @@ export interface ReadOnlyRefusal {
 
 /**
  * How PostgreSQL refuses `statement` in a read-only transaction, if it does. `written` is the
- * statement as the document writes it, before replay reads it as another.
+ * statement as the document writes it, before replay reads it as another. `explained` says that it
+ * runs under `EXPLAIN ANALYZE`.
  */
 export const readOnlyRefusal = (
   statement: Statement,
   written: Statement,
   isTemporary: (table: Named) => boolean,
+  explained = false,
 ): ReadOnlyRefusal | undefined => {
   const refused = (what: string) => `cannot execute ${what} in a read-only transaction`;
   if (written._tag === "SequencePositionCopy") {
     return isTemporary(written.target)
       ? undefined
       : { checkedFirst: true, message: refused("setval()") };
+  }
+  // Under `EXPLAIN ANALYZE` only the executor checks: the relation is created read-only too.
+  if (explained && (statement._tag === "CreateTableAs" || statement._tag === "CreateView")) {
+    const query = { _tag: "QueryStatement" as const, query: statement.query as Query };
+    return readOnlyRefusal(query, query, isTemporary);
   }
   // `COPY (query) TO` is refused where its query is, and as it.
   const copied = copiedStatement(statement);

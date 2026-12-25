@@ -15,6 +15,7 @@ import type {
   SetSessionAuthorization,
   SetSetting,
 } from "../codecs/session-setting.ts";
+import { isExplained } from "../documents.ts";
 import { copiedStatement } from "./copy.ts";
 import { parameterName } from "./role-settings.ts";
 import {
@@ -101,12 +102,18 @@ const isSetConfig = ({ name, schema }: FunctionCall): boolean =>
 
 /**
  * The query of a data statement whose output list surely runs once: a `SELECT` statement or the
- * query of a `CREATE TABLE … AS` that runs it.
+ * query of a `CREATE TABLE … AS` that runs it. So does a materialized view's under
+ * `EXPLAIN ANALYZE`.
  */
 const runQuery = (statement: Statement): Query | undefined => {
   const run = copiedStatement(statement);
   if (run._tag === "QueryStatement") {
     return run.query;
+  }
+  if (statement._tag === "CreateView") {
+    return isExplained(statement) && !statement.ifNotExists && statement.withData !== false
+      ? statement.query
+      : undefined;
   }
   return statement._tag === "CreateTableAs" &&
     !statement.ifNotExists &&
@@ -317,6 +324,9 @@ const effectsOf = (statement: Statement): SettingEffects => {
     case "QueryStatement":
     case "Update":
       return setConfigs(statement);
+    // In place PostgreSQL undoes the settings of a materialized view's query.
+    case "CreateView":
+      return isExplained(statement) ? setConfigs(statement) : none;
     default:
       return none;
   }

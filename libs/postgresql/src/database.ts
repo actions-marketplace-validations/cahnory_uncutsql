@@ -246,6 +246,7 @@ import type { TypeName } from "./codecs/type-name.ts";
 import {
   combineDocuments,
   expandStatements,
+  isExplained,
   preparedUse,
   runningRole,
   settleStatement,
@@ -831,7 +832,7 @@ import {
   preparedParameterTypes,
   resultChanged,
   valuesProblem,
-  withPreparedStatements,
+  withRunStatements,
 } from "./model/prepared-statements.ts";
 import type { ArgumentScope, PreparedFacts } from "./model/prepared-statements.ts";
 import { changePrivileges, isClusterPrivileges } from "./model/privilege-statements.ts";
@@ -2605,7 +2606,7 @@ export const toDatabaseSchema = (
  */
 const expandSchemaElements = (statements: readonly Statement[]): readonly Statement[] =>
   expandStatements(
-    applyRoleSwitches(withPreparedStatements(statements)),
+    applyRoleSwitches(withRunStatements(statements)),
     (statement) => {
       const plan = statement._tag === "CreateSchema" ? schemaPlan(statement) : undefined;
       return plan?.kind === "expand" ? plan.statements : undefined;
@@ -14961,8 +14962,9 @@ const replayWalk = (
       }
     };
     /**
-     * `EXPLAIN` (ADR 0075 Decision 10.1 to 10.3): the statement is checked where it stands, and
-     * nothing happens. PostgreSQL analyses it, then refuses the option combinations, then plans it.
+     * `EXPLAIN` that runs nothing (ADR 0075 Decision 10.1 to 10.3; `withRunStatements` replaces the
+     * others): the statement is checked where it stands. PostgreSQL analyses it, then refuses the
+     * option combinations, then plans it. It has no plan for `REFRESH` and looks at no name of it.
      */
     const explain = (statement: Explain, position: number) => {
       const use = preparedUse(statements, position);
@@ -14973,16 +14975,6 @@ const replayWalk = (
       const identity = statementIdentity(inner as Statement);
       const combination = explainOptionRefusal(statement.options);
       const refuseCombination = () => report(identity, "IncompatibleChange", combination as string);
-      // PostgreSQL has no plan for `REFRESH`: it runs nothing and looks at no name.
-      const planless = inner._tag === "RefreshMaterializedView";
-      if (statement.options?.analyze === true && !planless) {
-        if (combination === undefined) {
-          report(identity, NotModelledYet, "EXPLAIN ANALYZE is not supported yet");
-        } else {
-          refuseCombination();
-        }
-        return;
-      }
       // `EXECUTE` is a utility: PostgreSQL reads its prepared statement after the options.
       const executes = use !== undefined || inner._tag === "Execute";
       const reported = diagnostics.length;
@@ -15582,6 +15574,7 @@ const replayWalk = (
             statement,
             statementAt(statements, position),
             ({ name, schema }) => temporaryOf(temporaries, schema, name) !== undefined,
+            isExplained(statements[position]),
           )
         : undefined;
       if (refused !== undefined) {
@@ -16229,9 +16222,15 @@ const replayWalk = (
         case "QueryStatement":
         case "Update":
         case "Delete":
-        case "Truncate":
+        case "Truncate": {
+          const reported = diagnostics.length;
           data(statement, position);
+          // `EXPLAIN ANALYZE DECLARE` runs the query, then refuses the cursor's options.
+          if (use?.declaration !== undefined && diagnostics.length === reported) {
+            report(statementIdentity(statement), "IncompatibleChange", use.declaration);
+          }
           break;
+        }
         case "DeclareCursor":
           declare(statement, position);
           break;

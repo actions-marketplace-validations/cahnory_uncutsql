@@ -71,18 +71,18 @@ Decided 2026-12-12 (Claude, under the user's delegation for the PostgreSQL roadm
 
 ## Milestones
 
-| ID     | Owner                | Depends on             | Deliverable                                                                      | Relative effort | Status         |
-| ------ | -------------------- | ---------------------- | -------------------------------------------------------------------------------- | --------------- | -------------- |
-| PGS-01 | Docs                 | —                      | ADR 0075 accepted, speed budget, earlier roadmaps hand-over                      | Low             | ✅ Done        |
-| PGS-02 | PostgreSQL / harness | PGS-01                 | Transactions, savepoints, two-phase commit, transaction-block rules              | Medium–high     | ✅ Done        |
-| PGS-03 | PostgreSQL           | PGS-02                 | Session settings: `SET`, `RESET`, `SHOW`, `set_config`                           | Medium–high     | ✅ Done        |
-| PGS-04 | PostgreSQL / harness | PGS-03                 | Prepared statements and cursors, `WHERE CURRENT OF`, `CREATE TABLE … AS EXECUTE` | Medium–high     | ✅ Done        |
-| PGS-05 | PostgreSQL           | PGS-02                 | `COPY`                                                                           | Medium          | ✅ Done        |
-| PGS-06 | PostgreSQL           | PGS-02                 | Maintenance; `DISCARD`, `LOAD` and notifications                                 | Medium          | ✅ Done        |
-| PGS-07 | PostgreSQL           | PGS-04, PGS-05, PGS-06 | `EXPLAIN`, `LOCK`, `DO` and `CALL`                                               | Medium          | 🚧 In progress |
-| PGS-08 | Driver               | PGS-07                 | What a migration may run: allowlist, refusals, session start                     | Medium          | ⏳ Pending     |
-| PGS-09 | Driver / PostgreSQL  | PGS-08                 | Statements after the transaction: steps, progress, cleanup, resumption           | High            | ⏳ Pending     |
-| PGS-10 | Harness / all        | PGS-02..09             | Rejection probes, 100%, end state, documentation, release                        | Medium          | ⏳ Pending     |
+| ID     | Owner                | Depends on             | Deliverable                                                                      | Relative effort | Status     |
+| ------ | -------------------- | ---------------------- | -------------------------------------------------------------------------------- | --------------- | ---------- |
+| PGS-01 | Docs                 | —                      | ADR 0075 accepted, speed budget, earlier roadmaps hand-over                      | Low             | ✅ Done    |
+| PGS-02 | PostgreSQL / harness | PGS-01                 | Transactions, savepoints, two-phase commit, transaction-block rules              | Medium–high     | ✅ Done    |
+| PGS-03 | PostgreSQL           | PGS-02                 | Session settings: `SET`, `RESET`, `SHOW`, `set_config`                           | Medium–high     | ✅ Done    |
+| PGS-04 | PostgreSQL / harness | PGS-03                 | Prepared statements and cursors, `WHERE CURRENT OF`, `CREATE TABLE … AS EXECUTE` | Medium–high     | ✅ Done    |
+| PGS-05 | PostgreSQL           | PGS-02                 | `COPY`                                                                           | Medium          | ✅ Done    |
+| PGS-06 | PostgreSQL           | PGS-02                 | Maintenance; `DISCARD`, `LOAD` and notifications                                 | Medium          | ✅ Done    |
+| PGS-07 | PostgreSQL           | PGS-04, PGS-05, PGS-06 | `EXPLAIN`, `LOCK`, `DO` and `CALL`                                               | Medium          | ✅ Done    |
+| PGS-08 | Driver               | PGS-07                 | What a migration may run: allowlist, refusals, session start                     | Medium          | ⏳ Pending |
+| PGS-09 | Driver / PostgreSQL  | PGS-08                 | Statements after the transaction: steps, progress, cleanup, resumption           | High            | ⏳ Pending |
+| PGS-10 | Harness / all        | PGS-02..09             | Rejection probes, 100%, end state, documentation, release                        | Medium          | ⏳ Pending |
 
 ```mermaid
 flowchart TD
@@ -97,8 +97,7 @@ flowchart TD
     S9 --> S10[PGS-10 Rejection probes, 100%, release]
     classDef done fill:#d3f9d8,stroke:#2b8a3e,color:#1b4332
     classDef active fill:#fff3bf,stroke:#e67700,color:#5c3c00
-    class S1,S2,S3,S4,S5,S6 done
-    class S7 active
+    class S1,S2,S3,S4,S5,S6,S7 done
 ```
 
 Green nodes are done, yellow nodes are in progress. The task that starts a milestone marks it in progress, and the task that ticks its last checklist item marks it done.
@@ -205,11 +204,11 @@ Green nodes are done, yellow nodes are in progress. The task that starts a miles
 
 ### PGS-07 — `EXPLAIN`, `LOCK`, `DO` and `CALL`
 
-- [ ] `EXPLAIN` every form and option; the statement checked; option combinations refused; `$n` under `GENERIC_PLAN`; `ANALYZE` gives the statement's effect, `EXPLAIN ANALYZE DECLARE` no cursor (ADR 0075 Decision 10.1 to 10.3).
+- [x] `EXPLAIN` every form and option; the statement checked; option combinations refused; `$n` under `GENERIC_PLAN`; `ANALYZE` gives the statement's effect, `EXPLAIN ANALYZE DECLARE` no cursor (ADR 0075 Decision 10.1 to 10.3). (PGS-07-4, PGS-07-5) Done; see [`libs/postgresql/DEVELOPMENT.md`](../../libs/postgresql/DEVELOPMENT.md#explain-analyze-pgs-07-5).
 - [x] `LOCK [TABLE] [ONLY] name [*], … [IN mode MODE] [NOWAIT]`: views, descendants and partitions, cost preview per mode, 25P01 outside a transaction (Decision 10.4). (PGS-07-2) Done; limits in [`libs/postgresql/DEVELOPMENT.md`](../../libs/postgresql/DEVELOPMENT.md#lock-pgs-07-2).
 - [x] `DO` every form and `CALL` with positional, named and `OUT` arguments: names checked, then `OpaqueStatement` (Decision 12). `doRefusal` at parse goes. (PGS-07-3) Done; see [`libs/postgresql/DEVELOPMENT.md`](../../libs/postgresql/DEVELOPMENT.md#do-and-call-pgs-07-3).
 
-**Status:** 🚧 in progress; planner decisions X1 to X10 recorded in [`libs/postgresql/DEVELOPMENT.md`](../../libs/postgresql/DEVELOPMENT.md#explain-lock-do-and-call-adr-0075-decisions-10-and-12-pgs-07). `EXPLAIN` parses in every form and plain `EXPLAIN` is modelled (PGS-07-4); `ANALYZE` is left. See [`EXPLAIN`](../../libs/postgresql/DEVELOPMENT.md#explain-pgs-07-4).
+**Status:** done 2026-12-25; see [`EXPLAIN`, `LOCK`, `DO` and `CALL` in `libs/postgresql/DEVELOPMENT.md`](../../libs/postgresql/DEVELOPMENT.md#explain-lock-do-and-call-adr-0075-decisions-10-and-12-pgs-07).
 
 **Acceptance:** the coverage report shows `EXPLAIN`, the `LOCK` forms and `DO and CALL` covered and modelled, `DO` and `CALL` as refused by design. A native test compares the locks `LOCK` takes on a view and a partitioned table with replay's flows.
 **Depends on:** PGS-04, PGS-05, PGS-06

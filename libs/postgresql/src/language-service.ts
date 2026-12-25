@@ -44,7 +44,7 @@ import {
 } from "./model/extensions/catalog.ts";
 import { writtenClassExtension } from "./model/extensions/indexes.ts";
 import { defaultNamespace, relationIdentity } from "./model/identity.ts";
-import { withPreparedStatements } from "./model/prepared-statements.ts";
+import { withRunStatements } from "./model/prepared-statements.ts";
 import { schemaName } from "./model/schema-elements.ts";
 import { searched, searchPathsOf } from "./model/search-path.ts";
 import { dropsTemporaries } from "./model/temporary-tables.ts";
@@ -417,7 +417,7 @@ const walk = (
     return [schema ?? relationSchema(statement, nameOf(name)), nameOf(name)];
   };
   // The settings an `EXECUTE` changes are those of the statement it runs.
-  const effective = withPreparedStatements(statements);
+  const effective = withRunStatements(statements);
   const paths = searchPathsOf(effective, transactionsOf(effective));
   /**
    * The schema a name written without one denotes at `statement` under its `search_path`: the
@@ -1160,7 +1160,7 @@ const walk = (
   };
 
   // A rollback restores the temporary tables; the other names of an undone part stay known.
-  const transactions = transactionsOf(withPreparedStatements(statements));
+  const transactions = transactionsOf(withRunStatements(statements));
   const savedTemporaries = new Map<number, ReadonlyMap<string, boolean>>();
 
   /** The statements that declare and outline nothing; returns whether `outer` is one. */
@@ -1441,8 +1441,16 @@ const walk = (
     }
   };
 
-  for (const [position, outer] of parsed.success.sourceMap.entries()) {
-    const statementValue = statements[position]!;
+  for (const [position, sourced] of parsed.success.sourceMap.entries()) {
+    let outer = sourced;
+    let statementValue = statements[position]!;
+    // `EXPLAIN ANALYZE` creates its relation: it declares it as the statement written in place.
+    const run = effective[position]!._tag;
+    if (statementValue._tag === "Explain" && (run === "CreateTableAs" || run === "CreateView")) {
+      const node = sourced.children.find((child) => child.kind === sourced.kind) ?? sourced;
+      outer = node.children.find((child) => child.kind === run)!;
+      statementValue = statementValue.statement as Statement;
+    }
     addTypes(outer, outer.kind === "CommentOn" ? "comment" : "type", position);
     if (outer.kind === "CommentOn") {
       // The statement declares and outlines nothing. Completion in its targets is not offered.
@@ -1605,7 +1613,7 @@ const walk = (
       views.add(keyOf(written ?? createdIn(position), symbol.name));
       // FROM tables are references; their names stay unresolved too, so rename still refuses them.
       if (!completing) {
-        addRelations(node, parsed.success.value[position], position);
+        addRelations(node, statementValue, position);
       }
       report("view", identifiersIn(node, new Set([target!])));
       for (const column of identifiers(node)) {

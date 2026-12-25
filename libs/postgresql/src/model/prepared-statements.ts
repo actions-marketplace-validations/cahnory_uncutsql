@@ -1,26 +1,30 @@
 import { Result } from "effect";
 
-// The prepared statements of each document (ADR 0075 Decision 6, planner decisions E2, E3, E6 and
-// E7 of PGS-04). Which statement a name means depends only on the statements, so it is read from
-// them: `EXECUTE` is replaced by the statement it runs before replay reads the document. Each
-// document starts with none, and no rollback restores or removes one.
+// The statements that run another one: `EXECUTE` (ADR 0075 Decision 6, planner decisions E2, E3,
+// E6 and E7 of PGS-04) and `EXPLAIN ANALYZE` (Decision 10.3, planner decision X7 of PGS-07). Which
+// statement that is depends only on the statements, so it is read from them: each is replaced by the
+// statement it runs before replay reads the document. Each document starts with no prepared
+// statement, and no rollback restores or removes one.
 import type { DatabaseCast, DatabaseDomain, DatabaseFunction } from "@uncutsql/core";
 import { taggedNodes } from "@uncutsql/core/utils";
 
 import type { CreateTableAs } from "../codecs/create-table/types.ts";
+import type { Explain } from "../codecs/explain.ts";
 import type { Expression } from "../codecs/expression/types.ts";
 import type { PreparedCall } from "../codecs/prepared.ts";
 import type { Query } from "../codecs/query/types.ts";
 import type { Statement } from "../codecs/schema.ts";
 import type { Preparable, Prepare } from "../codecs/session-data.ts";
 import type { TypeName } from "../codecs/type-name.ts";
-import { statementLocation, withPreparedUses } from "../documents.ts";
+import { markExplained, statementLocation, withPreparedUses } from "../documents.ts";
 import type { PreparedUse } from "../documents.ts";
 import { assignable } from "../migration/casts.ts";
 import { callPlacementProblem } from "./call-placement.ts";
+import { cursorQuery, declarationRefusal } from "./cursors.ts";
 import { dataTypeLabel, toDataType } from "./data-type.ts";
 import type { DataType } from "./data-type.ts";
 import { throughDomains } from "./domains.ts";
+import { explainOptionRefusal } from "./explain.ts";
 import { setReturningCall } from "./policies.ts";
 import type { QueryResultColumn } from "./query-result-types.ts";
 import { isDiscardAll } from "./setting-changes.ts";
@@ -48,12 +52,22 @@ const missing = (label: string, name: string): PreparedUse => ({
 });
 
 /**
- * `statements` with each `EXECUTE`, and each `CREATE TABLE … AS EXECUTE`, of a prepared statement
- * replaced by the statement it runs. What replay needs of the statements it replaces, and the
- * refusals of the names, are kept beside the array (`preparedUse`). The same array when nothing is
- * replaced.
+ * Whether `statement` is an `EXPLAIN` that runs its statement: `ANALYZE` with options PostgreSQL
+ * accepts. It has no plan for `REFRESH MATERIALIZED VIEW`, so that runs nothing.
  */
-export const withPreparedStatements = (statements: readonly Statement[]): readonly Statement[] => {
+const runsExplained = (statement: Statement): statement is Explain =>
+  statement._tag === "Explain" &&
+  statement.options?.analyze === true &&
+  explainOptionRefusal(statement.options) === undefined &&
+  statement.statement._tag !== "RefreshMaterializedView";
+
+/**
+ * `statements` with each `EXECUTE`, and each `CREATE TABLE … AS EXECUTE`, of a prepared statement,
+ * and each `EXPLAIN ANALYZE`, replaced by the statement it runs. What replay needs of the statements
+ * it replaces, and the refusals of the names, are kept beside the array (`preparedUse`). The same
+ * array when nothing is replaced.
+ */
+export const withRunStatements = (statements: readonly Statement[]): readonly Statement[] => {
   const prepared = new Map<string, Prepared>();
   const uses: (PreparedUse | undefined)[] = [];
   const rewritten = [...statements];
@@ -77,24 +91,39 @@ export const withPreparedStatements = (statements: readonly Statement[]): readon
       },
       name: found.prepare.name,
     });
-    switch (statement._tag) {
+    const explained = runsExplained(statement);
+    let run: Statement = statement;
+    if (explained) {
+      run = statement.statement as Statement;
+      // `DECLARE` opens no cursor: its query runs.
+      if (run._tag === "DeclareCursor") {
+        const refusal = declarationRefusal(run);
+        if (refusal !== undefined) {
+          use = { declaration: `DECLARE ${run.name}: ${refusal}`, name: run.name };
+        }
+        run = cursorQuery(run);
+      }
+      rewritten[index] = run;
+      changed = true;
+    }
+    switch (run._tag) {
       case "Prepare": {
-        if (prepared.has(statement.name)) {
+        if (prepared.has(run.name)) {
           use = {
-            name: statement.name,
+            name: run.name,
             refusal: {
               code: "DuplicatePreparedStatement",
-              message: `PREPARE ${statement.name}: prepared statement "${statement.name}" already exists`,
+              message: `PREPARE ${run.name}: prepared statement "${run.name}" already exists`,
             },
           };
         } else {
-          prepared.set(statement.name, { at: location.statement, prepare: statement });
+          prepared.set(run.name, { at: location.statement, prepare: run });
         }
         break;
       }
       case "Deallocate": {
-        if (!prepared.delete(statement.name)) {
-          use = missing(`DEALLOCATE ${statement.name}`, statement.name);
+        if (!prepared.delete(run.name)) {
+          use = missing(`DEALLOCATE ${run.name}`, run.name);
         }
         break;
       }
@@ -103,25 +132,25 @@ export const withPreparedStatements = (statements: readonly Statement[]): readon
         break;
       }
       case "Discard": {
-        if (isDiscardAll(statement) && !transactions![index]!.open) {
+        if (isDiscardAll(run) && !transactions![index]!.open) {
           prepared.clear();
         }
         break;
       }
       case "Execute": {
-        const found = prepared.get(statement.name);
+        const found = prepared.get(run.name);
         if (found === undefined) {
-          use = missing(`EXECUTE ${statement.name}`, statement.name);
+          use = missing(`EXECUTE ${run.name}`, run.name);
         } else {
           rewritten[index] = found.prepare.statement;
           changed = true;
-          use = executed(found, statement.arguments);
+          use = executed(found, run.arguments);
         }
         break;
       }
       // `EXPLAIN` explains the prepared statement, and keeps the `EXECUTE`'s use.
       case "Explain": {
-        const inner = statement.statement;
+        const inner = run.statement;
         const name =
           inner._tag === "Execute"
             ? inner
@@ -144,13 +173,13 @@ export const withPreparedStatements = (statements: readonly Statement[]): readon
             : explained._tag === "QueryStatement"
               ? { ...(inner as CreateTableAs), query: explained.query }
               : inner;
-        rewritten[index] = { ...statement, statement: replaced };
+        rewritten[index] = { ...run, statement: replaced };
         changed = true;
         use = executed(found, name.arguments);
         break;
       }
       case "CreateTableAs": {
-        const { query } = statement;
+        const { query } = run;
         if (query._tag !== "ExecutePrepared") {
           break;
         }
@@ -166,17 +195,20 @@ export const withPreparedStatements = (statements: readonly Statement[]): readon
             },
           };
         } else {
-          rewritten[index] = { ...statement, query: found.prepare.statement.query };
+          rewritten[index] = { ...run, query: found.prepare.statement.query };
           changed = true;
           use = executed(found, query.arguments);
         }
         break;
       }
     }
+    if (explained) {
+      markExplained(rewritten[index]!);
+    }
     uses.push(use);
     used ||= use !== undefined;
   }
-  if (!used) {
+  if (!used && !changed) {
     return statements;
   }
   return withPreparedUses(statements, changed ? rewritten : statements, uses);

@@ -10,7 +10,7 @@ import type { Statement } from "./codecs/schema.ts";
 import { toDatabaseSchema } from "./database.ts";
 import { userMappingId } from "./model/foreign-data.ts";
 import { defaultNamespace } from "./model/identity.ts";
-import { withPreparedStatements } from "./model/prepared-statements.ts";
+import { withRunStatements } from "./model/prepared-statements.ts";
 import { readOnlyTransaction } from "./model/read-only.ts";
 import { schemaName } from "./model/schema-elements.ts";
 import {
@@ -706,7 +706,7 @@ export interface ScriptDiagnostics {
 
 export const scriptDiagnostics = (written: readonly Statement[]): ScriptDiagnostics => {
   // Names and effects are those of the statements an `EXECUTE` runs.
-  const statements = withPreparedStatements(written);
+  const statements = withRunStatements(written);
   const failed = new Set<number>();
   const shown = new Map<number, DiffDiagnostic[]>();
   const result = Effect.runSync(Effect.result(toDatabaseSchema(written)));

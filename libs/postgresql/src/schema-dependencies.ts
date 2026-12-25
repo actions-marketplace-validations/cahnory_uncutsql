@@ -20,7 +20,7 @@ import { mapUserTypes } from "./model/enums.ts";
 import { userMappingId } from "./model/foreign-data.ts";
 import { typeValue } from "./model/functions.ts";
 import { defaultNamespace, relationIdentity } from "./model/identity.ts";
-import { withPreparedStatements } from "./model/prepared-statements.ts";
+import { withRunStatements } from "./model/prepared-statements.ts";
 import { multirangeIdentity, multirangeKey } from "./model/range-types.ts";
 import { schemaName, schemaPlan } from "./model/schema-elements.ts";
 import { searchPathsOf, systemSchemas } from "./model/search-path.ts";
@@ -170,7 +170,7 @@ export const schemaDependencies = (document: readonly Statement[]): DocumentDepe
   const declared = new Set<string>();
 
   // A role switch can name the schema of an unnamed `CREATE SCHEMA AUTHORIZATION`.
-  const statements = applyRoleSwitches(withPreparedStatements(document));
+  const statements = applyRoleSwitches(withRunStatements(document));
   const paths = searchPathsOf(statements, transactionsOf(statements));
   statements.forEach((statement, index) => {
     const seen = new Set<string>();

@@ -534,11 +534,10 @@ To apply those migrations, also install
 - `DO` and `CALL` are checked (the language of `DO`; the procedure of `CALL` and its arguments), then
   refused with `OpaqueStatement`: replay cannot read a `DO` body or see a commit inside a procedure.
   Write the statements directly.
-- `EXPLAIN`, with every option, checks its statement and changes nothing; the arguments of
-  `EXPLAIN EXECUTE` run. It is refused as PostgreSQL refuses it: option combinations (`ANALYZE` with
-  `GENERIC_PLAN`; `SERIALIZE`, `WAL` or `TIMING` without `ANALYZE`), and a `CREATE TABLE … AS` or
-  materialized view over a name in use. `$n` needs `GENERIC_PLAN`. `EXPLAIN ANALYZE` is not supported
-  yet, except of `REFRESH MATERIALIZED VIEW`, which runs nothing.
+- `EXPLAIN`, with every option, is checked as PostgreSQL checks it. Without `ANALYZE` it has no
+  effect, except that the arguments of `EXPLAIN EXECUTE` run. With `ANALYZE` it has the effect of
+  its statement (`EXPLAIN ANALYZE DECLARE` runs the query and opens no cursor;
+  `REFRESH MATERIALIZED VIEW` runs nothing). The migration runner refuses `EXPLAIN` for now.
 - **Not supported yet**: other statements on a temporary table and its foreign keys.
 - **`CREATE [UNIQUE] INDEX [CONCURRENTLY] [[IF NOT EXISTS] name] ON table [USING method] (…) [INCLUDE (…)] [NULLS [NOT] DISTINCT] [WITH (…)] [TABLESPACE name] [WHERE …]`**
   on columns or expressions, with `COLLATE`, an operator class with parameters

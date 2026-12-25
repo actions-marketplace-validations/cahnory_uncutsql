@@ -33,7 +33,9 @@ export interface PreparedUse {
     /** The index of the `PREPARE` in the document. */
     readonly preparedAt: number;
   };
-  /** The name of the prepared statement. */
+  /** For `EXPLAIN ANALYZE DECLARE`: why the cursor's options are refused, after its query. */
+  readonly declaration?: string;
+  /** The name of the prepared statement, or of the cursor of `declaration`. */
   readonly name: string;
   /** Why the statement cannot use the name; the statement then stays as written. */
   readonly refusal?: { readonly code: string; readonly message: string };
@@ -45,6 +47,16 @@ export const preparedUse = (
   statements: readonly unknown[],
   index: number,
 ): PreparedUse | undefined => uses.get(statements)?.[index];
+
+const explained = new WeakSet<object>();
+
+/**
+ * `statement` runs under `EXPLAIN ANALYZE`, where PostgreSQL treats what it creates differently
+ * from the statement written in place.
+ */
+export const markExplained = (statement: object): void => void explained.add(statement);
+
+export const isExplained = (statement: unknown): boolean => explained.has(statement as object);
 
 /** The statements that replay reads in another form than the array holds, by index. */
 const settled = new WeakMap<readonly unknown[], Map<number, unknown>>();

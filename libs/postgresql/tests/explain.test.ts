@@ -193,9 +193,125 @@ test("EXPLAIN reads names on the search path and labels added in the transaction
   );
 });
 
-test("EXPLAIN ANALYZE is checked for its options, and not modelled yet", () => {
-  assert.deepEqual(codes("EXPLAIN ANALYZE SELECT a FROM t"), ["NotModelledYet"]);
+/** Declarations for the statements `EXPLAIN ANALYZE` runs: a routine that writes among them. */
+const written = `${setup}CREATE TABLE src (a integer, b text);
+CREATE FUNCTION f() RETURNS integer LANGUAGE sql AS 'DELETE FROM t RETURNING 1';
+`;
+
+test("EXPLAIN ANALYZE has the effect of its statement written in place", () => {
+  for (const statement of [
+    "INSERT INTO t VALUES (2, 'x')",
+    "UPDATE t SET b = 'x' WHERE a = 1",
+    "DELETE FROM t WHERE a = 1",
+    "MERGE INTO t USING src ON t.a = src.a WHEN MATCHED THEN UPDATE SET b = src.b WHEN NOT MATCHED THEN INSERT VALUES (src.a, src.b)",
+    "SELECT f()",
+    "EXECUTE q(1)",
+    "EXECUTE w",
+    "CREATE TABLE x AS SELECT a, b FROM t",
+    "SELECT a INTO x FROM t",
+    "CREATE TABLE x AS EXECUTE q(f())",
+    "CREATE MATERIALIZED VIEW x AS SELECT a FROM t",
+  ]) {
+    const inPlace = `${written}BEGIN;\n${statement};\nCOMMIT`;
+    const explained = `${written}BEGIN;\nEXPLAIN ANALYZE ${statement};\nCOMMIT`;
+    assert.deepEqual(schemaOf(explained), schemaOf(inPlace), statement);
+    assert.deepEqual(flowsOf(explained), flowsOf(inPlace), statement);
+  }
+});
+
+test("EXPLAIN ANALYZE DECLARE runs the query and opens no cursor", () => {
+  const query = "SELECT f() FROM t";
+  assert.deepEqual(
+    flowsOf(`${written}EXPLAIN ANALYZE DECLARE c CURSOR FOR ${query}`),
+    flowsOf(`${written}${query}`),
+  );
+  assert.deepEqual(codes("BEGIN; EXPLAIN ANALYZE DECLARE c CURSOR FOR SELECT a FROM t; FETCH c"), [
+    "UndeclaredCursor",
+  ]);
+  // The name of an open cursor is not looked up.
+  schemaOf("BEGIN; DECLARE c CURSOR FOR SELECT 1; EXPLAIN ANALYZE DECLARE c CURSOR FOR SELECT 2");
+  // The options are checked after the query.
+  assert.deepEqual(
+    diagnostics("EXPLAIN ANALYZE DECLARE c SCROLL CURSOR FOR SELECT a FROM t FOR UPDATE"),
+    [
+      {
+        code: "IncompatibleChange",
+        message: "DECLARE c: DECLARE SCROLL CURSOR ... FOR UPDATE is not supported",
+      },
+    ],
+  );
+  assert.deepEqual(
+    codes("EXPLAIN ANALYZE DECLARE c CURSOR WITH HOLD FOR SELECT nope FROM t FOR UPDATE"),
+    ["UndeclaredColumn"],
+  );
+});
+
+test("EXPLAIN ANALYZE follows PostgreSQL where it differs from the statement in place", () => {
+  // Only what the executor checks: a relation is created in a read-only transaction.
+  for (const statement of [
+    "CREATE TABLE x AS SELECT 1 AS a",
+    "SELECT 1 AS a INTO x",
+    "CREATE MATERIALIZED VIEW x AS SELECT 1 AS a",
+  ]) {
+    schemaOf(`BEGIN READ ONLY; EXPLAIN ANALYZE ${statement}; COMMIT`);
+    assert.deepEqual(codes(`BEGIN READ ONLY; ${statement}; COMMIT`), ["ReadOnlyTransaction"]);
+  }
+  for (const statement of [
+    "INSERT INTO t VALUES (2)",
+    "SELECT a FROM t FOR UPDATE",
+    "CREATE TABLE x AS SELECT a FROM t FOR UPDATE",
+  ]) {
+    assert.deepEqual(codes(`BEGIN READ ONLY; EXPLAIN ANALYZE ${statement}; COMMIT`), [
+      "ReadOnlyTransaction",
+    ]);
+  }
+  // The settings of a materialized view's query stay.
+  const path = "CREATE SCHEMA s; CREATE TABLE s.st (a integer);\n";
+  const view = "CREATE MATERIALIZED VIEW x AS SELECT set_config('search_path', 's', false)";
+  schemaOf(`${path}EXPLAIN ANALYZE ${view}; SELECT a FROM st`);
+  const inPlace = Effect.runSync(
+    Effect.flip(dialect.toDatabaseSchema(parse(`${path}${view}; SELECT a FROM st`))),
+  ) as SchemaDiffError;
+  assert.deepEqual(
+    inPlace.diagnostics.map(({ code }) => code),
+    ["UndeclaredTable"],
+  );
+  schemaOf(`${path}EXPLAIN ANALYZE SELECT set_config('search_path', 's', false); SELECT a FROM st`);
+});
+
+test("EXPLAIN ANALYZE is refused as its statement is, after its options", () => {
+  assert.deepEqual(codes("EXPLAIN ANALYZE EXECUTE nope"), ["UndeclaredPreparedStatement"]);
+  assert.deepEqual(codes("EXPLAIN ANALYZE CREATE TABLE x AS EXECUTE w"), ["WrongObjectKind"]);
+  assert.deepEqual(codes("EXPLAIN ANALYZE CREATE TABLE t AS SELECT 1"), ["RelationNameCollision"]);
   assert.deepEqual(codes("EXPLAIN (ANALYZE, GENERIC_PLAN) SELECT 1"), ["IncompatibleChange"]);
+  assert.deepEqual(codes("EXPLAIN (ANALYZE, GENERIC_PLAN) SELECT nope FROM t"), [
+    "UndeclaredColumn",
+  ]);
+  assert.deepEqual(codes("EXPLAIN ANALYZE SELECT $1"), ["IncompatibleChange"]);
+  // Nothing runs.
+  const before = schemaOf(setup);
+  assert.deepEqual(schemaOf(`${setup}EXPLAIN ANALYZE REFRESH MATERIALIZED VIEW m`), before);
+  assert.deepEqual(
+    schemaOf(`${setup}BEGIN; EXPLAIN ANALYZE CREATE TABLE x AS SELECT 1; ROLLBACK`),
+    before,
+  );
+});
+
+test("the editor declares what EXPLAIN ANALYZE creates", () => {
+  const head = "CREATE TABLE tbl (x int);\n";
+  for (const statement of [
+    "CREATE TABLE c AS SELECT x FROM tbl",
+    "CREATE MATERIALIZED VIEW c AS SELECT x FROM tbl",
+  ]) {
+    const analysis = languageService.analyze(`${head}EXPLAIN ANALYZE ${statement};`);
+    const inPlace = languageService.analyze(`${head}${statement};`);
+    assert.deepEqual(analysis.diagnostics, [], statement);
+    assert.deepEqual(
+      analysis.declarations.map(({ key }) => key),
+      inPlace.declarations.map(({ key }) => key),
+      statement,
+    );
+  }
 });
 
 test("the editor reads the names of the explained statement, and declares nothing", () => {

@@ -6742,6 +6742,21 @@ Breaking: `Do { code, language? }` and `Call { schema?, name, arguments }` are n
 
 Every form parses (`codecs/explain.ts`) and prints as X2 says; a parenthesized query is told from an option list by what follows `(`. Without `ANALYZE`, replay checks the statement (`explain` in `database.ts`, `model/explain.ts`), gives a structure flow without steps, or the flows of writing `EXECUTE` arguments, and reports no data statement. Script editor features read the explained statement and declare nothing.
 
-Limits: `EXPLAIN ANALYZE` is `NotModelledYet`, except of `REFRESH MATERIALIZED VIEW`. With refused options, a refusal replay makes while resolving names may come first where PostgreSQL gives it at planning. The driver refuses `EXPLAIN` until PGS-08.
+Limits: with refused options, a refusal replay makes while resolving names may come first where PostgreSQL gives it at planning. The driver refuses `EXPLAIN` until PGS-08.
 
 Breaking: `Explain { options?, statement }` is a new statement.
+
+### EXPLAIN ANALYZE (PGS-07-5)
+
+`withRunStatements` (`model/prepared-statements.ts`) replaces an `EXPLAIN` that runs (X7: `ANALYZE`, accepted options, not `REFRESH`) by its statement, as it replaces `EXECUTE`; every reader of that array, the editor included, sees the statement in place. `DECLARE` becomes its query, and its option refusal is kept in `preparedUse(…).declaration`.
+
+PostgreSQL differs from the statement written in place in two ways replay follows (`isExplained`, `documents.ts`), checked natively:
+
+- a read-only transaction accepts `CREATE TABLE … AS`, `SELECT … INTO` and `CREATE MATERIALIZED VIEW`; writes and row locks of their queries are still refused;
+- the `set_config` calls of a materialized view's query stay.
+
+It also skips event triggers (replay fires none) and the security restriction on a materialized view's query (not modelled).
+
+Limit: `EXPLAIN ANALYZE CREATE TABLE … AS EXECUTE` of a prepared write is `WrongObjectKind`, as in place (ADR 0075 Decision 6.5). PostgreSQL runs the write there, and creates a table only from `RETURNING` rows.
+
+Breaking: `EXPLAIN ANALYZE` no longer gives `NotModelledYet`; `withPreparedStatements` is `withRunStatements`.
