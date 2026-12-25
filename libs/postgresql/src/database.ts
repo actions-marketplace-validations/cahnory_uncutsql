@@ -420,12 +420,15 @@ import {
   copiedTable,
   copyColumnRefusal,
   copyOptionRefusal,
+  copyWhereRefusal,
+  hasInsteadOfInsert,
 } from "./model/copy.ts";
 import type { CopiedColumn } from "./model/copy.ts";
 import { currentOfRefusal, cursorScan } from "./model/current-of.ts";
 import type { CursorScan } from "./model/current-of.ts";
 import { applyRoleSwitches, createsForCurrentRole, elementRole } from "./model/current-role.ts";
 import { currentOfWrites, cursorQuery, cursorsOf, declarationRefusal } from "./model/cursors.ts";
+import { structureCosts } from "./model/data-flow-costs.ts";
 import { flowLowering } from "./model/data-flow.ts";
 import type { ReplayState } from "./model/data-flow.ts";
 import {
@@ -2056,6 +2059,7 @@ const transactionEnvelopes = (
 
 /** The statement as messages write it. */
 const dataVerbs = {
+  CopyFrom: "COPY",
   Delete: "DELETE FROM",
   Insert: "INSERT INTO",
   LockTable: "LOCK TABLE",
@@ -2078,12 +2082,25 @@ const readableCtes = <Q extends WithClause>(query: Q): Q =>
  * comparisons of conditions and the casts.
  */
 const visitDataLabels = (
-  statement: Delete | Insert | Merge | QueryStatement | Update,
+  statement: CopyFrom | Delete | Insert | Merge | QueryStatement | Update,
   identity: TableIdentity,
   table: DatabaseTable | undefined,
   tables: readonly DatabaseTable[],
   visit: VisitEnumLiteral,
 ): void => {
+  if (statement._tag === "CopyFrom") {
+    visitDataEnumLiterals(
+      {
+        assigned: [],
+        read: modelUserTypes([statement.where]),
+        target: { ...(table === undefined ? {} : { columns: table.columns }), identity },
+      },
+      tables,
+      visit,
+      { identity, place: `COPY ${identity.schema}.${identity.name}`, source: statement },
+    );
+    return;
+  }
   // A data-modifying CTE is visited as the statement it is, and read by the others as its output.
   const holder: WithClause = statement._tag === "QueryStatement" ? statement.query : statement;
   for (const part of holder.with ?? []) {
@@ -2874,6 +2891,8 @@ interface ReplayCopy {
   readonly indexes: ReadonlyMap<string, { readonly index: DatabaseIndex; readonly table: string }>;
   readonly languages: ReadonlyMap<string, DatabaseLanguage>;
   readonly namespaces: ReadonlyMap<string, DatabaseNamespace>;
+  /** The positions at which each relation got new storage, which `COPY … FREEZE` asks about. */
+  readonly newStorage: ReadonlyMap<number | string, readonly number[]>;
   readonly operatorFamilies: ReadonlyMap<string, DatabaseOperatorFamily>;
   readonly operators: ReadonlyMap<string, DatabaseOperator>;
   readonly origin: ReadonlyMap<string, number>;
@@ -14030,6 +14049,43 @@ const replayWalk = (
         dropOwnedTemporarySequences();
       }
     };
+    // The positions at which each relation got new storage, which `COPY … FREEZE` asks about
+    // (planner decision C6 of PGS-05). A permanent relation is known by the statement that created
+    // it, which follows its renames; `everyRelation` stands for those the statements do not name.
+    const newStorage = new Map<number | string, readonly number[]>(from?.newStorage);
+    const everyRelation = "*";
+    const storageId = (identity: TableIdentity): number | string =>
+      (identity.schema === temporarySchema ? undefined : origin.get(tableKey(identity))) ??
+      tableKey(identity);
+    const gaveStorage = (id: number | string, position: number) => {
+      newStorage.set(id, [...(newStorage.get(id) ?? []), position]);
+    };
+    /** Whether the relation got new storage in the subtransaction of the statement. */
+    const hasNewStorage = (identity: TableIdentity, position: number): boolean => {
+      const { since } = transactions[position]!;
+      return (
+        since !== undefined &&
+        [storageId(identity), everyRelation].some(
+          (id) => newStorage.get(id)?.some((at) => at > since && at < position) === true,
+        )
+      );
+    };
+    /** Records the relation `statement` creates, once it has applied. */
+    const creationCheck = (statement: Statement): ((position: number) => void) => {
+      const identity = statementIdentity(statement);
+      const key = tableKey(identity);
+      const temporary = { name: identity.name, schema: temporarySchema };
+      const existed = relations.has(key) || views.has(key);
+      const existedTemporary = temporaries.has(identity.name);
+      return (position) => {
+        if (!existed && (relations.has(key) || views.has(key))) {
+          gaveStorage(storageId(identity), position);
+        }
+        if (!existedTemporary && temporaries.has(identity.name)) {
+          gaveStorage(storageId(temporary), position);
+        }
+      };
+    };
     /** What the data statements read and write, told at the end of the replay. */
     const dataFacts: DataFact[] = [...(from?.dataFacts ?? [])];
     const preparedFacts = new Map<string, PreparedFacts>(from?.preparedFacts);
@@ -14045,18 +14101,20 @@ const replayWalk = (
             ? []
             : [statement];
       const columns =
-        statement._tag === "Insert"
-          ? statement.columns?.map((item) => item.column)
-          : statement._tag === "Update"
-            ? assignedColumns(statement.assignments).map((item) => item.column)
-            : statement._tag === "Merge"
-              ? [
-                  ...assignedColumns(mergeAssignments(statement)),
-                  ...statement.whens.flatMap(({ action }) =>
-                    action._tag === "MergeInsert" ? (action.columns ?? []) : [],
-                  ),
-                ].map((item) => item.column)
-              : [];
+        statement._tag === "CopyFrom"
+          ? statement.columns
+          : statement._tag === "Insert"
+            ? statement.columns?.map((item) => item.column)
+            : statement._tag === "Update"
+              ? assignedColumns(statement.assignments).map((item) => item.column)
+              : statement._tag === "Merge"
+                ? [
+                    ...assignedColumns(mergeAssignments(statement)),
+                    ...statement.whens.flatMap(({ action }) =>
+                      action._tag === "MergeInsert" ? (action.columns ?? []) : [],
+                    ),
+                  ].map((item) => item.column)
+                : [];
       for (const { name, schema } of named) {
         if (temporaryOf(temporaries, schema, name) === undefined) {
           uses.relation(relationIdentity(schema, name), columns);
@@ -14130,6 +14188,16 @@ const replayWalk = (
         position,
         statement: statementAt(statements, position),
       });
+      if (refusals.length === 0 && transactions[position]!.since !== undefined) {
+        if (facts.writes === "every table") {
+          // What a function or a trigger truncates or rewrites, the statements do not tell.
+          gaveStorage(everyRelation, position);
+        } else if (statement._tag === "Truncate") {
+          for (const table of facts.writes.tables) {
+            gaveStorage(storageId(table), position);
+          }
+        }
+      }
       if (refusals.length === 0 && runs) {
         const identity = statementIdentity(statement);
         readUnpopulated(
@@ -14250,6 +14318,129 @@ const replayWalk = (
             }));
       return { columns, identity, key, table, view };
     };
+    /** Why PostgreSQL cannot open the name `COPY` gives, which is no table, view or sequence. */
+    const unopened = (written: CopyFrom | CopyTo, identity: TableIdentity) => {
+      const key = tableKey(identity);
+      if (holderOfName(structure, identity) !== undefined || types.get(key)?.kind === "composite") {
+        refuseCopy(written, {
+          code: "WrongObjectKind",
+          message: `cannot open relation "${identity.name}"`,
+        });
+        return;
+      }
+      const typed = [written.schema, written.name].filter((part) => part !== undefined);
+      refused(identity, `COPY ${identity.schema}.${identity.name}`, {
+        code: "UndeclaredTable",
+        missing: key,
+        reason: `relation "${typed.join(".")}" does not exist`,
+      });
+    };
+    const isSequenceName = (identity: TableIdentity): boolean => {
+      const holder = holderOfName(structure, identity);
+      return holder === "a sequence" || holder === "an identity sequence";
+    };
+    /**
+     * `COPY … FROM` (ADR 0075 Decisions 8.2 and 8.4): one insert, refused in PostgreSQL's order:
+     * the relation, `WHERE`, the column list, the read-only transaction (`concluded`), the options,
+     * the kind of the relation, then `FREEZE`.
+     */
+    const copyFrom = (
+      statement: CopyFrom,
+      written: CopyFrom,
+      position: number,
+      concluded: (() => void) | undefined,
+    ) => {
+      const { name, where } = statement;
+      const { columns, identity, table, view } = copyRelation(statement.schema, name);
+      const temporary = temporaryOf(temporaries, statement.schema, name);
+      /** The kind of the relation when no row can be copied to it. */
+      let kind: "materialized view" | "sequence" | "view" | undefined;
+      if (table === undefined && view === undefined) {
+        if (!isSequenceName(identity)) {
+          unopened(written, identity);
+          return;
+        }
+        kind = "sequence";
+      } else if (view !== undefined && isMaterialized(view)) {
+        kind = "materialized view";
+      } else if (
+        temporary?.view === true ||
+        (view !== undefined && !hasInsteadOfInsert(triggers, identity))
+      ) {
+        kind = "view";
+      }
+      const reported = diagnostics.length;
+      const refusedSince = () => diagnostics.length > reported;
+      if (kind === undefined) {
+        const condition =
+          where === undefined
+            ? undefined
+            : copyWhereRefusal(where, (called) =>
+                [...functions.values()].some((fn) => fn.name === called),
+              );
+        if (condition !== undefined) {
+          refuseCopy(statement, condition);
+          return;
+        }
+        data(statement, position);
+        // `WHERE` filters the row before its generated columns are computed.
+        const { reads } = dataFacts.at(-1)!.facts;
+        if (
+          !refusedSince() &&
+          reads !== "every table" &&
+          reads.columns.some((read) =>
+            columns?.some((column) => column.generated === true && column.name === read.column),
+          )
+        ) {
+          refuseCopy(statement, {
+            code: "IncompatibleChange",
+            message: "generated columns are not supported in COPY FROM WHERE conditions",
+          });
+        }
+      }
+      const listed =
+        refusedSince() || statement.columns === undefined || columns === undefined
+          ? undefined
+          : copyColumnRefusal(statement.columns, columns, name);
+      if (listed !== undefined) {
+        refuseCopy(statement, listed);
+      }
+      if (refusedSince()) {
+        return;
+      }
+      concluded?.();
+      if (refusedSince()) {
+        return;
+      }
+      const option = copyOptionRefusal(statement, columns, name);
+      if (option !== undefined) {
+        refuseCopy(statement, option);
+      } else if (kind !== undefined) {
+        refuseCopy(statement, {
+          code: "WrongObjectKind",
+          message: `cannot copy to ${kind} "${name}"`,
+        });
+      } else if (statement.options?.freeze === true) {
+        if (table !== undefined && (isForeignTable(table) || isPartitioned(table))) {
+          const what = isForeignTable(table) ? "foreign" : "partitioned";
+          refuseCopy(statement, {
+            code: "IncompatibleChange",
+            message: `cannot perform COPY FREEZE on a ${what} table`,
+          });
+        } else if (
+          !hasNewStorage(
+            temporary === undefined ? identity : { name, schema: temporarySchema },
+            position,
+          )
+        ) {
+          refuseCopy(statement, {
+            code: "IncompatibleChange",
+            message:
+              "cannot perform COPY FREEZE because the table was not created or truncated in the current subtransaction",
+          });
+        }
+      }
+    };
     /**
      * `COPY … TO` before it runs (ADR 0075 Decisions 8.3 and 8.4): the statement it runs, or
      * `undefined` with PostgreSQL's refusal reported. `written` has the names as written.
@@ -14266,19 +14457,10 @@ const replayWalk = (
       }
       const { columns, identity, key, table, view } = copyRelation(statement.schema, name);
       if (table === undefined && view === undefined) {
-        const holder = holderOfName(structure, identity);
-        if (holder === "a sequence" || holder === "an identity sequence") {
+        if (isSequenceName(identity)) {
           return refuse("WrongObjectKind", `cannot copy from sequence "${name}"`);
         }
-        if (holder !== undefined || types.get(key)?.kind === "composite") {
-          return refuse("WrongObjectKind", `cannot open relation "${name}"`);
-        }
-        const typed = [written.schema, written.name].filter((part) => part !== undefined);
-        refused(identity, `COPY ${identity.schema}.${identity.name}`, {
-          code: "UndeclaredTable",
-          missing: key,
-          reason: `relation "${typed.join(".")}" does not exist`,
-        });
+        unopened(written, identity);
         return undefined;
       }
       const listed =
@@ -14916,6 +15098,7 @@ const replayWalk = (
           ? cursorQuery(statement)
           : copiedStatement(statement);
       if (
+        run._tag === "CopyFrom" ||
         run._tag === "Insert" ||
         run._tag === "Update" ||
         run._tag === "Delete" ||
@@ -15086,6 +15269,7 @@ const replayWalk = (
       indexes,
       languages,
       namespaces,
+      newStorage,
       operatorFamilies,
       operators,
       origin,
@@ -15383,26 +15567,6 @@ const replayWalk = (
         locate(before, position);
         continue;
       }
-      // The options of `COPY … FROM` are checked; its write is not modelled yet (planner decision
-      // C9). Reported after the transaction's refusal, changing nothing.
-      if (statement._tag === "CopyFrom") {
-        concluded?.();
-        const { columns, table, view } = copyRelation(statement.schema, statement.name);
-        const refusal =
-          table === undefined && view === undefined
-            ? undefined
-            : ((statement.columns === undefined || columns === undefined
-                ? undefined
-                : copyColumnRefusal(statement.columns, columns, statement.name)) ??
-              copyOptionRefusal(statement, columns, statement.name));
-        if (refusal === undefined) {
-          report(statementIdentity(statement), NotModelledYet, "COPY is not supported yet");
-        } else {
-          refuseCopy(statement, refusal);
-        }
-        locate(before, position);
-        continue;
-      }
       // `COPY … TO` runs as the statement it copies the rows of.
       let lowered: Statement = statement;
       if (statement._tag === "CopyTo") {
@@ -15562,6 +15726,13 @@ const replayWalk = (
               role: running.current,
             }
           : undefined;
+      // What `COPY … FREEZE` needs of this statement, which counts only in a transaction block.
+      const inBlock = transactions[position]!.since !== undefined;
+      const rewrites =
+        inBlock && (statement._tag === "AlterTable" || statement._tag === "AlterTableMoveAll")
+          ? structureCosts(statement, structure, temporaries)
+          : undefined;
+      const creating = inBlock ? creationCheck(statement) : undefined;
       switch (statement._tag) {
         case "CreateTemporaryTable":
           createTemporaryTable(statement);
@@ -15580,6 +15751,9 @@ const replayWalk = (
           break;
         case "DeclareCursor":
           declare(statement, position);
+          break;
+        case "CopyFrom":
+          copyFrom(statement, unqualified as CopyFrom, position, concluded);
           break;
         case "CopyTo":
           copyTo(statement, lowered as DataStatement, position);
@@ -16147,6 +16321,13 @@ const replayWalk = (
         // natively): the row type is that type, so the shell is no object of its own.
         if (types.get(key)?.kind === "shell" && (relations.has(key) || views.has(key))) {
           types.delete(key);
+        }
+      }
+      creating?.(position);
+      // The steps of a type change are not known here: every `ALTER COLUMN … TYPE` is a rewrite.
+      for (const item of diagnostics.length === before ? (rewrites?.([]) ?? []) : []) {
+        if (item._tag === "Rewrite") {
+          gaveStorage(storageId(item.table), position);
         }
       }
       if (

@@ -168,6 +168,12 @@ export interface TransactionPosition {
   /** Whether a later statement of the document restores the state found after this one. */
   readonly saved: boolean;
   /**
+   * The position of the `BEGIN`, `AND CHAIN` or `SAVEPOINT` that started the current subtransaction
+   * before the statement, absent outside a block. What follows it and is not rolled back is the work
+   * of that subtransaction, released savepoints included.
+   */
+  readonly since?: number;
+  /**
    * The position of the start or savepoint that a `ROLLBACK`, `ROLLBACK TO` or `RELEASE` reaches;
    * the start is a `BEGIN` or an `AND CHAIN`.
    */
@@ -288,6 +294,7 @@ export const transactionsOf = (
       open,
       readOnly: open ? modes.readOnly : defaults.readOnly,
       saved: false,
+      ...(open ? { since: frames.at(-1)!.at } : {}),
       undone: false,
     };
     found.push(at);

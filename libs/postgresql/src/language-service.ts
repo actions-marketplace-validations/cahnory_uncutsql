@@ -1208,8 +1208,22 @@ const walk = (
         }
         addRelations(node, value, statement, true);
         addCalls(node, statement);
+        // The column list and `WHERE` of `COPY … FROM` name columns of its target.
+        const resolved = new Set<SourceNode>();
+        if (value._tag === "CopyFrom") {
+          const relation = relationOf(target!, statement);
+          // The list is written before the columns of `FORCE_*`.
+          const listed = identifiers(node).slice(0, value.columns?.length ?? 0);
+          const filtered = [...descendants(node, "ColumnReference")].map((reference) =>
+            identifiers(reference).at(-1)!,
+          );
+          for (const column of [...listed, ...filtered]) {
+            addColumnUse(references, column, statement, relation);
+            resolved.add(column);
+          }
+        }
         if (!completing) {
-          report("query", identifiersIn(node, new Set()));
+          report("query", identifiersIn(node, resolved));
         }
         return true;
       }
@@ -1762,6 +1776,8 @@ const mergeTails = [
   ") WHEN MATCHED THEN DELETE;",
   ") THEN DELETE;",
 ];
+/** Tried too in a `COPY`, which is not complete before its direction. */
+const copyTails = [" FROM STDIN;", ") FROM STDIN;"];
 /** The bounds of the backward scan for the start of the statement being typed (ADR 0025). */
 const maxBoundaries = 4;
 const maxScan = 64 * 1024;
@@ -1919,7 +1935,8 @@ const complete = (
   for (const boundary of boundaries(source, start)) {
     const head = source.slice(boundary, start);
     let failedBefore = false;
-    for (const tail of /\bMERGE\b/i.test(head) ? [...tails, ...mergeTails] : tails) {
+    const more = /\bMERGE\b/i.test(head) ? mergeTails : /\bCOPY\b/i.test(head) ? copyTails : [];
+    for (const tail of [...tails, ...more]) {
       // No tail repairs a failure before the placeholder, except that an unfinished
       // `ALTER TABLE t ALTER column` is refused at its action, so `SET DEFAULT` is still tried.
       if (failedBefore && tail !== setDefaultTail) {

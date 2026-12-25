@@ -13,6 +13,7 @@ import type {
 } from "@uncutsql/core";
 import { isRecord, taggedNodes } from "@uncutsql/core/utils";
 
+import type { CopyFrom } from "../codecs/copy.ts";
 import { assignedColumns } from "../codecs/data-statements.ts";
 import type {
   ConflictTarget,
@@ -45,6 +46,7 @@ import type { Refusal, Structure } from "./alterations.ts";
 import { builtinFunctions } from "./builtin-catalog.ts";
 import { mergeSides, queryColumns, unresolvedNames } from "./column-uses.ts";
 import type { MergeSides, NameReads, ReturningReads } from "./column-uses.ts";
+import { hasInsteadOfInsert } from "./copy.ts";
 import type { DataType } from "./data-type.ts";
 import { castFunction, isCastFunction } from "./declared-casts.ts";
 import { mapReferences } from "./derived-tables.ts";
@@ -83,6 +85,7 @@ import type { ViewLevel, ViewOperation, ViewPath } from "./view-writes.ts";
 import { isMaterialized, resolveQuery, rewriteReferences, viewDefaults } from "./views.ts";
 
 export type DataStatement =
+  | CopyFrom
   | Delete
   | Insert
   | LockTable
@@ -220,6 +223,7 @@ export interface DataResolution {
 }
 
 const kinds = {
+  CopyFrom: "insert",
   Delete: "delete",
   Insert: "insert",
   LockTable: "lock",
@@ -463,7 +467,12 @@ const filledColumns = (statement: DataStatement, table: DatabaseTable): Readonly
       });
     }
   };
-  if (statement._tag === "Insert") {
+  if (statement._tag === "CopyFrom") {
+    // Without a list every column that is not generated is written: nothing is filled.
+    if (statement.columns !== undefined) {
+      inserted({ columns: statement.columns.map((column) => ({ column })) });
+    }
+  } else if (statement._tag === "Insert") {
     inserted(statement);
     defaulted(statement.onConflict?.update?.assignments);
   } else if (statement._tag === "Update") {
@@ -508,7 +517,11 @@ const runCalls = (
       : [];
   }
   const run = met.onBase ?? statement;
-  const writing = run._tag === "Insert" || run._tag === "Merge" || run._tag === "Update";
+  const writing =
+    run._tag === "CopyFrom" ||
+    run._tag === "Insert" ||
+    run._tag === "Merge" ||
+    run._tag === "Update";
   const calls: unknown[] = [statement, ...(met.followed ?? [])];
   /** The calls on the rows written to `table`: `filled` columns get their default. */
   const onRows = (
@@ -1404,6 +1417,31 @@ export const resolveDataStatement = (
       );
       break;
     }
+    case "CopyFrom": {
+      // An insert that applies no rule and no updatable view: only an `INSTEAD OF` trigger writes a
+      // view. Replay refuses the other relations and the column list before this.
+      const verb = (identity: TableIdentity) => `COPY ${labelOf(identity)}`;
+      const place = targetOf(statement, verb, true);
+      if (place.isView && hasInsteadOfInsert(state.triggers, place.identity)) {
+        viewWrite = { _tag: "Trigger", on: place.identity };
+      }
+      scope = { entries: entryOf(place, undefined) };
+      if (statement.where !== undefined) {
+        resolveNodes(place, verb(place.identity), [statement.where], scope);
+      }
+      // `WHERE` reads the new row: no row is copied from a table.
+      sourced = { columns: [], tables: [] };
+      target = place.identity;
+      reading = [...readColumns.values()].some(
+        (item) => tableKey(item.table) === tableKey(place.identity),
+      );
+      below = routed(place.identity);
+      writes = [place.identity, ...below];
+      written = (statement.columns ?? columnNames(place) ?? []).flatMap((column) =>
+        writes.map((table) => ({ column, table })),
+      );
+      break;
+    }
     case "Update":
     case "Delete": {
       const update = statement._tag === "Update";
@@ -1809,7 +1847,11 @@ export const resolveDataStatement = (
       return commands;
     };
     const done = new Set<string>();
-    const pending = [...readTables.keys(), ...(targetKey === undefined ? [] : [targetKey])];
+    // `COPY … FROM` runs no policy: PostgreSQL refuses it where one applies to the role.
+    const pending =
+      statement._tag === "CopyFrom"
+        ? []
+        : [...readTables.keys(), ...(targetKey === undefined ? [] : [targetKey])];
     while (pending.length > 0) {
       const key = pending.pop()!;
       const table = state.relations.get(key);

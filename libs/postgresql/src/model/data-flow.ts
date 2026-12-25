@@ -79,6 +79,7 @@ import { columnsHolding, typedTablesOf } from "./alter-types.ts";
 import { columnsOf, skippedAction } from "./alterations.ts";
 import { builtinAggregateNames } from "./builtin-functions.ts";
 import { mergeSides } from "./column-uses.ts";
+import { copyInsert } from "./copy.ts";
 import { carriedWrite } from "./cte-sources.ts";
 import { cursorQuery, cursorsOf } from "./cursors.ts";
 import { refreshLock, structureCosts, tableLock } from "./data-flow-costs.ts";
@@ -1887,7 +1888,11 @@ const unsecuredFlow = (
       );
     }
     const kind =
-      statement._tag === "Insert" ? "insert" : statement._tag === "Update" ? "update" : "delete";
+      statement._tag === "CopyFrom" || statement._tag === "Insert"
+        ? "insert"
+        : statement._tag === "Update"
+          ? "update"
+          : "delete";
     return writing(kind, [view.on], flow);
   }
   /** The rows a write keeps are also those the `WHERE` of each written view keeps. */
@@ -2256,6 +2261,28 @@ const unsecuredFlow = (
         sources,
         assignedColumns(statement.assignments).map((item) => item.column),
       );
+    }
+    // The insert of the listed columns, or of those that are not generated (ADR 0075 Decision 8.2).
+    case "CopyFrom": {
+      const columns =
+        statement.columns ??
+        own?.table.columns
+          .filter((column) => !constraintOf(column, "Generated"))
+          .map((column) => column.name) ??
+        [];
+      return insertingEach({
+        assignments: insertAssignments(
+          copyInsert(statement, columns),
+          own?.table,
+          resolution,
+          [],
+          state,
+          !unresolved,
+          (name) => name,
+        ),
+        rows: { shape: { _tag: "Opaque" }, sources: [] },
+        target: target!,
+      });
     }
     case "Insert": {
       const inserted = placedInsert(statement, state);
@@ -2665,6 +2692,7 @@ export const flowLowering = (statements: readonly Statement[]) => {
       return () => ({ _tag: "StructureFlow", costs, steps: [], ...location });
     }
     switch (statement._tag) {
+      case "CopyFrom":
       case "Delete":
       case "Insert":
       case "LockTable":

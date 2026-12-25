@@ -1,9 +1,16 @@
-// `COPY` in replay (ADR 0075 Decision 8, planner decisions C3 and C4 of PGS-05): the statement a
-// `COPY … TO` runs, and PostgreSQL 18's refusals of the column lists and options.
-import type { CopyStatement, CopyTo } from "../codecs/copy.ts";
+// `COPY` in replay (ADR 0075 Decision 8, planner decisions C3 to C6 of PGS-05): the statement a
+// `COPY … TO` runs, the insert a `COPY … FROM` is, and PostgreSQL 18's refusals of the column
+// lists, conditions and options.
+import { tableKey } from "@uncutsql/core";
+import type { DatabaseTrigger, TableIdentity } from "@uncutsql/core";
+import { isRecord } from "@uncutsql/core/utils";
+
+import type { CopyFrom, CopyStatement, CopyTo } from "../codecs/copy.ts";
+import { subqueryTags } from "../codecs/expression/types.ts";
 import type { Statement } from "../codecs/schema.ts";
-import type { QueryStatement } from "../codecs/session-data.ts";
+import type { Insert, QueryStatement } from "../codecs/session-data.ts";
 import { encodingName } from "./builtin-catalog.ts";
+import { setReturningCall } from "./policies.ts";
 
 /**
  * The statement `COPY (query) TO` runs, `statement` itself otherwise: what every reader of a
@@ -37,6 +44,57 @@ export const copiedTable = (
     },
   },
 });
+
+/**
+ * The `INSERT` with the columns `COPY … FROM` writes and no source: each listed column gets a value
+ * that is not known, the others their default. It is read for its values only: PostgreSQL applies no
+ * rewrite rule to `COPY` and always takes the value supplied for an identity column.
+ */
+export const copyInsert = ({ name, schema }: CopyFrom, columns: readonly string[]): Insert => ({
+  _tag: "Insert",
+  columns: columns.map((column) => ({ column })),
+  name,
+  ...(schema === undefined ? {} : { schema }),
+});
+
+/** Whether the view `identity` has an `INSTEAD OF INSERT` trigger, which `COPY … FROM` needs. */
+export const hasInsteadOfInsert = (
+  triggers: ReadonlyMap<string, DatabaseTrigger>,
+  identity: TableIdentity,
+): boolean =>
+  [...triggers.values()].some(({ definition, target }) => {
+    const { events, timing } = definition as {
+      readonly events: readonly string[];
+      readonly timing: string;
+    };
+    return (
+      tableKey(target) === tableKey(identity) &&
+      timing === "instead of" &&
+      events.includes("insert")
+    );
+  });
+
+const hasSubquery = (node: unknown): boolean =>
+  Array.isArray(node)
+    ? node.some(hasSubquery)
+    : isRecord(node) &&
+      (subqueryTags.has(node["_tag"] as string) || Object.values(node).some(hasSubquery));
+
+/**
+ * Why PostgreSQL refuses the subquery or set-returning call of a `COPY … FROM … WHERE`; aggregate and
+ * window calls are refused with those of every statement.
+ */
+export const copyWhereRefusal = (
+  where: unknown,
+  declaresFunction: (name: string) => boolean,
+): CopyRefusal | undefined => {
+  if (hasSubquery(where)) {
+    return incompatible("cannot use subquery in COPY FROM WHERE condition");
+  }
+  return setReturningCall(where, declaresFunction) === undefined
+    ? undefined
+    : incompatible("set-returning functions are not allowed in COPY FROM WHERE conditions");
+};
 
 /** A column of what is copied: of the table, or of the query's result. */
 export interface CopiedColumn {

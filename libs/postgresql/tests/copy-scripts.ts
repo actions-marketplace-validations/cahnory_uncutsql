@@ -192,6 +192,159 @@ export const queryRefusals: readonly Refused[] = [
   },
 ];
 
+/** `COPY … FROM` of no rows, which runs on PostgreSQL. */
+const copied = (relation = "t", options = "") =>
+  `COPY ${relation} FROM PROGRAM 'true'${options === "" ? "" : ` WITH (${options})`}`;
+const where = (condition: string) => `${copied()} WHERE ${condition}`;
+const triggerFunction =
+  "CREATE FUNCTION g() RETURNS trigger LANGUAGE plpgsql AS 'begin return new; end'";
+const trigger = "CREATE TRIGGER x INSTEAD OF INSERT ON v FOR EACH ROW EXECUTE FUNCTION g()";
+const view = "CREATE VIEW v AS SELECT a FROM t";
+
+/** A refusal whose message names no relation. */
+const unnamed = (statement: string, message: string): Refused => ({
+  code: "IncompatibleChange",
+  message,
+  script: [...setup, statement],
+});
+
+export const fromRefusals: readonly Refused[] = [
+  on(relations, "COPY public.v")(copied("v"), 'cannot copy to view "v"', wrongKind),
+  on(relations, "COPY public.v")(
+    "COPY v (z) FROM STDIN",
+    'column "z" of relation "v" does not exist',
+    unknown,
+  ),
+  on(relations, "COPY public.m")(copied("m"), 'cannot copy to materialized view "m"', wrongKind),
+  on(relations, "COPY public.s")(copied("s"), 'cannot copy to sequence "s"', wrongKind),
+  on(relations, "COPY public.i")(copied("i"), 'cannot open relation "i"', wrongKind),
+  on(relations, "COPY public.c")(copied("c"), 'cannot open relation "c"', wrongKind),
+  on(relations, "COPY public.n")(copied("n"), 'relation "n" does not exist', "UndeclaredTable"),
+  option(copied("t (z)"), 'column "z" of relation "t" does not exist', unknown),
+  option(copied("t (a, a)"), 'column "a" specified more than once', twice),
+  option(copied("t (g)"), 'column "g" is a generated column'),
+  option(where("g > 0"), "generated columns are not supported in COPY FROM WHERE conditions"),
+  option(
+    where("t IS NOT NULL"),
+    "generated columns are not supported in COPY FROM WHERE conditions",
+  ),
+  ...["a > (SELECT 1)", "EXISTS (SELECT 1)", "a IN (SELECT 1)"].map((condition) =>
+    option(where(condition), "cannot use subquery in COPY FROM WHERE condition"),
+  ),
+  option(
+    where("generate_series(1, 2) > 0"),
+    "set-returning functions are not allowed in COPY FROM WHERE conditions",
+  ),
+  unnamed(
+    where("count(*) > 0"),
+    "aggregate functions are not allowed in COPY FROM WHERE conditions",
+  ),
+  unnamed(
+    where("row_number() OVER () > 0"),
+    "window functions are not allowed in COPY FROM WHERE conditions",
+  ),
+  unnamed(where("$1 > 0"), "there is no parameter $1"),
+  {
+    code: "ReadOnlyTransaction",
+    message: "cannot execute COPY FROM in a read-only transaction",
+    script: [...setup, "BEGIN READ ONLY", copied("t", "QUOTE 'x'")],
+  },
+];
+
+export const fromAccepted: readonly (readonly string[])[] = [
+  [...setup, copied()],
+  [...setup, copied("t (b)", "FORMAT csv, ON_ERROR ignore, FREEZE false")],
+  [...setup, where("a > 0 AND public.t.b <> '' AND ctid IS NOT NULL AND random() < 1")],
+  [...setup, view, triggerFunction, trigger, copied("v")],
+  [...setup, "CREATE TEMPORARY TABLE x (a integer)", "BEGIN READ ONLY", copied("x"), "COMMIT"],
+  [...relations, copied("p")],
+];
+
+const freeze = (relation = "t") => copied(relation, "FREEZE");
+const created = "CREATE TABLE t (a integer, b text)";
+const after = (...statements: readonly string[]) => [created, "BEGIN", ...statements, freeze()];
+const children = "CREATE TABLE c () INHERITS (t)";
+const partitions = [
+  "CREATE TABLE p (a integer) PARTITION BY RANGE (a)",
+  "CREATE TABLE q PARTITION OF p FOR VALUES FROM (0) TO (9)",
+];
+
+const notFresh =
+  "cannot perform COPY FREEZE because the table was not created or truncated in the current subtransaction";
+const stale = (script: readonly string[], relation = "t"): Refused => ({
+  code: "IncompatibleChange",
+  message: `COPY public.${relation}: ${notFresh}`,
+  script,
+});
+
+export const freezeRefusals: readonly Refused[] = [
+  stale([created, freeze()]),
+  stale(["BEGIN", created, "SAVEPOINT s", freeze()]),
+  stale(["BEGIN", created, "SAVEPOINT s", "ROLLBACK TO s", freeze()]),
+  stale(after("SAVEPOINT s", "TRUNCATE t", "ROLLBACK TO s")),
+  stale(after("TRUNCATE t", "SAVEPOINT s")),
+  stale(after("TRUNCATE t", "COMMIT AND CHAIN")),
+  stale(after("TRUNCATE t", "COMMIT", "BEGIN")),
+  ...[
+    "ADD COLUMN c integer",
+    "ADD COLUMN c integer DEFAULT 1",
+    "ADD PRIMARY KEY (a)",
+    "SET LOGGED",
+    "SET ACCESS METHOD heap",
+  ].map((action) => stale(after(`ALTER TABLE t ${action}`))),
+  stale([created, children, "BEGIN", "TRUNCATE ONLY t", freeze("c")], "c"),
+  stale([created, triggerFunction, view, trigger, "BEGIN", freeze("v")], "v"),
+  {
+    code: "IncompatibleChange",
+    message: "COPY public.p: cannot perform COPY FREEZE on a partitioned table",
+    script: ["BEGIN", partitions[0]!, freeze("p")],
+  },
+  {
+    code: "IncompatibleChange",
+    message: "COPY public.f: cannot perform COPY FREEZE on a foreign table",
+    script: [
+      "CREATE FOREIGN DATA WRAPPER w",
+      "CREATE SERVER r FOREIGN DATA WRAPPER w",
+      "BEGIN",
+      "CREATE FOREIGN TABLE f (a integer) SERVER r",
+      freeze("f"),
+    ],
+  },
+];
+
+export const freezeAccepted: readonly (readonly string[])[] = [
+  ["BEGIN", created, freeze(), "COMMIT"],
+  ["BEGIN", "SAVEPOINT s", created, freeze()],
+  ["BEGIN", "SAVEPOINT s", created, "RELEASE s", freeze()],
+  after("TRUNCATE t"),
+  after("SAVEPOINT s", "TRUNCATE t", "RELEASE s"),
+  ...[
+    "ALTER COLUMN a TYPE bigint",
+    "ADD COLUMN c double precision DEFAULT random()",
+    "ADD COLUMN c serial",
+    "ADD COLUMN c integer GENERATED ALWAYS AS IDENTITY",
+    "ADD COLUMN c integer GENERATED ALWAYS AS (a) STORED",
+    "SET UNLOGGED",
+  ].map((action) => after(`ALTER TABLE t ${action}`)),
+  ["BEGIN", created, "ALTER TABLE t RENAME TO u", freeze("u")],
+  ["BEGIN", created, "CREATE SCHEMA s", "ALTER TABLE t SET SCHEMA s", freeze("s.t")],
+  ["BEGIN", "CREATE TABLE t AS SELECT 1 AS a", freeze()],
+  ["BEGIN", "SELECT 1 AS a INTO t", freeze()],
+  ["BEGIN", "CREATE TEMPORARY TABLE t (a integer)", freeze()],
+  ["CREATE TEMPORARY TABLE t (a integer)", "BEGIN", "TRUNCATE t", freeze()],
+  [created, children, "BEGIN", "TRUNCATE t", freeze("c")],
+  [created, children, "BEGIN", "ALTER TABLE t ALTER COLUMN a TYPE bigint", freeze("c")],
+  [
+    "CREATE TABLE p (a integer PRIMARY KEY)",
+    "CREATE TABLE t (a integer REFERENCES p)",
+    "BEGIN",
+    "TRUNCATE p CASCADE",
+    freeze(),
+  ],
+  [...partitions, "BEGIN", "TRUNCATE p", freeze("q")],
+  [created, triggerFunction, "BEGIN", view, trigger, freeze("v")],
+];
+
 /** Statements PostgreSQL runs, which replay accepts. */
 export const accepted: readonly (readonly string[])[] = [
   [...setup, "COPY t TO STDOUT"],

@@ -447,6 +447,14 @@ To apply those migrations, also install
   an open cursor reads are not detected; PostgreSQL refuses them when the migration runs. The
   migration runner does not run these statements.
 
+- **`COPY`**, every form, is read by replay, with PostgreSQL's refusals. `COPY … TO` is the query
+  it runs. `COPY … FROM` is an insert of values and rows that are not known into the table, or the
+  view with an `INSTEAD OF INSERT` trigger: listed columns get a value of their type, the others
+  their default, and no rewrite rule applies. `FREEZE` needs a table created, truncated or
+  rewritten in the current transaction or savepoint; every `ALTER COLUMN … TYPE` counts as a
+  rewrite. No file is read, and row security is not checked, so PostgreSQL may still refuse the
+  statement when it runs. The migration runner runs no `COPY`.
+
 - **Queries** (`SELECT`, with or without a select list or `FROM`; `VALUES`; `TABLE [ONLY] t`; set
   operations and parenthesized queries), in the forms of view queries below. They change nothing: the
   names they read must resolve, and in a migration they sit between `BEGIN` and `COMMIT`.
@@ -830,10 +838,8 @@ Known limit: host collations, such as the ICU and libc locales `initdb` imports 
 **Not supported yet** (rejected with a message naming the form): other forms of temporary tables
 (see **Session and data statements** above), access methods and operator classes that no extension of
 the list or declaration of yours provides (such as `rum` without `CREATE ACCESS METHOD`). Every other
-statement not listed above, such as `VACUUM`, is not supported yet. `COPY … TO` is replayed as the
-query it runs, with PostgreSQL's refusals of it and of the options of both directions;
-`COPY … FROM` is read, but refused (`NotModelledYet`): it is not supported yet. The migration
-runner runs no `COPY`. The limits of the object kinds above are in [Known limits](#known-limits).
+statement not listed above, such as `VACUUM`, is not supported yet. The limits of the object kinds
+above are in [Known limits](#known-limits).
 
 Unquoted names are folded to lower case, as PostgreSQL does. Unqualified names belong to
 `public`.

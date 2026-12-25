@@ -273,6 +273,10 @@ export const callPlacementProblem = (
         select(value);
         return;
       }
+      case "CopyFrom": {
+        labelled(value, { where: "COPY FROM WHERE conditions" }, place);
+        return;
+      }
       case "Query": {
         const body = value["body"];
         const windows =

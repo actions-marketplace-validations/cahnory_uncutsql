@@ -6602,3 +6602,19 @@ Known limits, besides C8:
 - With several faults among `HEADER match`, `ON_ERROR` and `ENCODING`, the first in that order is reported, not the first written.
 - A column list on a sequence, index or composite type is not checked: the kind is refused.
 - A system catalog as `COPY` target is reported as a missing relation, as in other data statements.
+
+### COPY … FROM (PGS-05-4)
+
+`copyFrom` in `database.ts`; same tests and scripts as PGS-05-3.
+
+- `CopyFrom` is a `DataStatement` of kind `insert`, so names, triggers, partitions, foreign keys, side writes and data facts are those of an insert. `rule-rewrite.ts` does not apply to it, and it runs no policy. Its flow takes the values of an `INSERT` with the column list and no source (`copyInsert`); rows are `Opaque`.
+- Refusals follow PostgreSQL's order: the relation, `WHERE`, the column list, the read-only transaction, the options, the kind of the relation, `FREEZE`. `WHERE` refuses subqueries, aggregate, window and set-returning calls and generated columns.
+- `FREEZE`: `TransactionPosition.since` is the start of the current subtransaction. The walk records, by position, what got new storage: a created relation, the tables of a `TRUNCATE`, those with a `Rewrite` cost of an `ALTER TABLE` (`structureCosts`). A permanent relation is known by the statement that created it, so a rename keeps the record.
+- A view with an `INSTEAD OF INSERT` trigger created in the current subtransaction takes `FREEZE`, as on PostgreSQL 18.7; an older one is refused (55000), and one without a trigger is 42809.
+- Breaking changes: `COPY … FROM` is no longer `NotModelledYet`; its late refusal reads `COPY schema.table comes after COMMIT` (was `COPY FROM`); a missing relation and a sequence, index, view or materialized view target are refused; `TransactionPosition` has `since`.
+
+Known limits, besides C8:
+
+- `FREEZE` is accepted after every `ALTER COLUMN … TYPE`, also one PostgreSQL does not rewrite for, and after a data statement whose writes are not known (a declared volatile function, an `INSTEAD OF` trigger). `CLUSTER` is not read yet: PGS-06 records it.
+- In `WHERE`, the result type is not checked (42804), a declared set-returning function is not refused, and name errors are worded as in other data statements.
+- A column list on a sequence is not checked: the kind is refused.
