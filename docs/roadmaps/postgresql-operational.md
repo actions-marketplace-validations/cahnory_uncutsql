@@ -221,7 +221,6 @@ Green nodes are done, yellow nodes are in progress. The task that starts a miles
 - [x] Native tests per refusal, and one migration per allowed family (savepoints with `ROLLBACK TO`, `SET LOCAL search_path`, `PREPARE` and `EXECUTE`, a cursor with `WHERE CURRENT OF`, `LOCK`, `EXPLAIN ANALYZE` of a write, `NOTIFY`, `ANALYZE`, `CLUSTER`, `DROP SUBSCRIPTION`), each applied and compared with replay. Done (PGS-08-4).
 
 **Status:** done 2026-12-25; planner decisions W1 to W8 are in [`libs/postgresql/DEVELOPMENT.md`](../../libs/postgresql/DEVELOPMENT.md#what-a-migration-may-run-adr-0075-decision-13-pgs-08), tests and limits in [the driver's Script protocol](../../libs/postgresql-driver/DEVELOPMENT.md#script-protocol).
-
 **Acceptance:** the driver refuses every form Decision 13.2 marks refused and runs every form it marks body; `libs/postgresql-driver/README.md` lists both with their reasons.
 **Depends on:** PGS-07
 **Design:** ADR 0075 Decision 13; ADR 0046 Decision 2.1; ADR 0053 Decision 5.2; ADR 0075 settled question 2.
