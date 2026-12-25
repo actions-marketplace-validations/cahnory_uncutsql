@@ -5,6 +5,7 @@ import { NotModelledYet, tableKey } from "@uncutsql/core";
 import type { DatabaseExternals } from "@uncutsql/core";
 import { taggedNodes } from "@uncutsql/core/utils";
 
+import type { ExplainableStatement } from "../codecs/explain.ts";
 import type { Statement } from "../codecs/schema.ts";
 import { isCatalogRowType } from "../codecs/type-name.ts";
 import { identitySequenceOf } from "../migration/names.ts";
@@ -274,6 +275,12 @@ export const inSearchPath = (
   // Its elements are statements of their own, after it; `DECLARE EXTERNAL` runs nothing.
   if (written._tag === "CreateSchema" || written._tag.startsWith("DeclareExternal")) {
     return { statement: written };
+  }
+  if (written._tag === "Explain") {
+    const found = inSearchPath(written.statement as Statement, path, scope);
+    return "code" in found
+      ? found
+      : { statement: { ...written, statement: found.statement as ExplainableStatement } };
   }
   const creation = creationSchema(path, (name) => schemaExists(scope, name));
   const statement = creation === temporarySchema ? asTemporary(written) : written;

@@ -353,6 +353,7 @@ export type {
   PreparedCall,
 } from "./codecs/prepared.ts";
 export type { Call, Do } from "./codecs/routine-calls.ts";
+export type { Explain, ExplainableStatement, ExplainOptions } from "./codecs/explain.ts";
 export type {
   Insert,
   LockTable,

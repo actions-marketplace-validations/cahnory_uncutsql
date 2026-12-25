@@ -1184,6 +1184,29 @@ const walk = (
       return { found: names.types.live(base), namespace };
     };
     switch (value._tag) {
+      // The names of the statement it explains, which declares and outlines nothing here.
+      case "Explain": {
+        const explained = value.statement as Statement;
+        const inner = node.children.find((child) => child.kind === explained._tag) ?? node;
+        if (other(inner, explained, statement)) {
+          return true;
+        }
+        const target = inner.children.find((child) => child.kind === "QualifiedName");
+        // The relation `CREATE … AS` names is not one yet.
+        if (
+          target !== undefined &&
+          explained._tag !== "CreateTableAs" &&
+          explained._tag !== "CreateView"
+        ) {
+          addTarget(references, target, statement, true);
+        }
+        addRelations(node, explained, statement, true);
+        addCalls(node, statement);
+        if (!completing) {
+          report("query", identifiersIn(node, new Set()));
+        }
+        return true;
+      }
       case "DeclareCursor":
       case "Execute":
       case "Prepare":

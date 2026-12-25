@@ -6,9 +6,9 @@ Each form of the PostgreSQL 18 grammar has example statements (probes) that the 
 
 ## Summary
 
-Coverage: **99.1%**. Of 1856 forms, 1840 are covered, 0 partial and 16 missing; 3940 of 3989 probes parse.
+Coverage: **100.0%**. Of 1856 forms, 1856 are covered, 0 partial and 0 missing; 3989 of 3989 probes parse.
 
-Modelled: **98.9%**. Of 3989 probes, 3907 are modelled, 26 refused by design, 0 not modelled yet, 7 blocked by setup and 0 defects; 49 do not parse.
+Modelled: **99.5%**. Of 3989 probes, 3940 are modelled, 26 refused by design, 16 not modelled yet, 7 blocked by setup and 0 defects; 0 do not parse.
 
 Rejection probes: the dialect refuses 1219 of 1219.
 
@@ -96,7 +96,7 @@ Model defects: none.
 | [DO and CALL](#do-and-call) | 100.0% | 4 | 4 | 0 | 0 | 9 / 9 | 100.0% | 9 / 9 | 9 | 0 | 0 | 0 |
 | [Maintenance: VACUUM and ANALYZE](#maintenance-vacuum-and-analyze) | 100.0% | 26 | 26 | 0 | 0 | 74 / 74 | 100.0% | 74 / 74 | 0 | 0 | 0 | 0 |
 | [Maintenance: CLUSTER, REINDEX, CHECKPOINT](#maintenance-cluster-reindex-checkpoint) | 100.0% | 16 | 16 | 0 | 0 | 33 / 33 | 100.0% | 33 / 33 | 0 | 0 | 0 | 0 |
-| [EXPLAIN](#explain) | 0.0% | 16 | 0 | 0 | 16 | 0 / 49 | 0.0% | 0 / 49 | 0 | 0 | 0 | 0 |
+| [EXPLAIN](#explain) | 100.0% | 16 | 16 | 0 | 0 | 49 / 49 | 63.5% | 33 / 49 | 0 | 16 | 0 | 0 |
 | [LOCK and REFRESH MATERIALIZED VIEW](#lock-and-refresh-materialized-view) | 100.0% | 8 | 8 | 0 | 0 | 24 / 24 | 100.0% | 24 / 24 | 0 | 0 | 0 | 0 |
 | [Lexical structure](#lexical-structure) | 100.0% | 46 | 46 | 0 | 0 | 131 / 131 | 100.0% | 131 / 131 | 0 | 0 | 0 | 0 |
 | [Value expressions](#value-expressions) | 100.0% | 64 | 64 | 0 | 0 | 128 / 128 | 100.0% | 128 / 128 | 0 | 0 | 0 | 0 |
@@ -114,7 +114,7 @@ Model defects: none.
 | [XML functions and predicates](#xml-functions-and-predicates) | 100.0% | 19 | 19 | 0 | 0 | 42 / 42 | 100.0% | 42 / 42 | 0 | 0 | 0 | 0 |
 | [SQL/JSON](#sqljson) | 100.0% | 37 | 37 | 0 | 0 | 139 / 139 | 100.0% | 139 / 139 | 0 | 0 | 0 | 0 |
 | [Data types](#data-types) | 100.0% | 122 | 122 | 0 | 0 | 160 / 160 | 100.0% | 160 / 160 | 0 | 0 | 0 | 0 |
-| **All** | 99.1% | 1856 | 1840 | 0 | 16 | 3940 / 3989 | 98.9% | 3933 / 3989 | 26 | 0 | 7 | 0 |
+| **All** | 100.0% | 1856 | 1856 | 0 | 0 | 3989 / 3989 | 99.5% | 3966 / 3989 | 26 | 16 | 7 | 0 |
 
 ## CREATE TABLE
 
@@ -1938,74 +1938,41 @@ Model defects: none.
 
 | Form | Status | Parsed | Model | Modelled |
 | ---- | ------ | ------ | ----- | -------- |
-| [EXPLAIN statement](https://www.postgresql.org/docs/18/sql-explain.html) | missing | 0 / 12 | not modelled | 0 / 12 |
-| [EXPLAIN [ ANALYZE ] [ VERBOSE ] statement (legacy syntax)](https://www.postgresql.org/docs/18/sql-explain.html) | missing | 0 / 3 | not modelled | 0 / 3 |
-| [EXPLAIN ANALYSE (alternative spelling)](https://www.postgresql.org/docs/18/sql-explain.html) | missing | 0 / 3 | not modelled | 0 / 3 |
-| [EXPLAIN ( option [, ...] ) statement](https://www.postgresql.org/docs/18/sql-explain.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [EXPLAIN option ANALYZE [ boolean ]](https://www.postgresql.org/docs/18/sql-explain.html) | missing | 0 / 3 | not modelled | 0 / 3 |
-| [EXPLAIN option VERBOSE [ boolean ]](https://www.postgresql.org/docs/18/sql-explain.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [EXPLAIN option COSTS [ boolean ]](https://www.postgresql.org/docs/18/sql-explain.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [EXPLAIN option SETTINGS [ boolean ]](https://www.postgresql.org/docs/18/sql-explain.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [EXPLAIN option GENERIC_PLAN [ boolean ]](https://www.postgresql.org/docs/18/sql-explain.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [EXPLAIN option BUFFERS [ boolean ]](https://www.postgresql.org/docs/18/sql-explain.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [EXPLAIN option SERIALIZE [ { NONE \| TEXT \| BINARY } ]](https://www.postgresql.org/docs/18/sql-explain.html) | missing | 0 / 4 | not modelled | 0 / 4 |
-| [EXPLAIN option WAL [ boolean ]](https://www.postgresql.org/docs/18/sql-explain.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [EXPLAIN option TIMING [ boolean ]](https://www.postgresql.org/docs/18/sql-explain.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [EXPLAIN option SUMMARY [ boolean ]](https://www.postgresql.org/docs/18/sql-explain.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [EXPLAIN option MEMORY [ boolean ]](https://www.postgresql.org/docs/18/sql-explain.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [EXPLAIN option FORMAT { TEXT \| XML \| JSON \| YAML }](https://www.postgresql.org/docs/18/sql-explain.html) | missing | 0 / 4 | not modelled | 0 / 4 |
+| [EXPLAIN statement](https://www.postgresql.org/docs/18/sql-explain.html) | covered | 12 / 12 | modelled | 12 / 12 |
+| [EXPLAIN [ ANALYZE ] [ VERBOSE ] statement (legacy syntax)](https://www.postgresql.org/docs/18/sql-explain.html) | covered | 3 / 3 | partial | 1 / 3 |
+| [EXPLAIN ANALYSE (alternative spelling)](https://www.postgresql.org/docs/18/sql-explain.html) | covered | 3 / 3 | not modelled | 0 / 3 |
+| [EXPLAIN ( option [, ...] ) statement](https://www.postgresql.org/docs/18/sql-explain.html) | covered | 2 / 2 | partial | 1 / 2 |
+| [EXPLAIN option ANALYZE [ boolean ]](https://www.postgresql.org/docs/18/sql-explain.html) | covered | 3 / 3 | partial | 1 / 3 |
+| [EXPLAIN option VERBOSE [ boolean ]](https://www.postgresql.org/docs/18/sql-explain.html) | covered | 2 / 2 | modelled | 2 / 2 |
+| [EXPLAIN option COSTS [ boolean ]](https://www.postgresql.org/docs/18/sql-explain.html) | covered | 2 / 2 | modelled | 2 / 2 |
+| [EXPLAIN option SETTINGS [ boolean ]](https://www.postgresql.org/docs/18/sql-explain.html) | covered | 2 / 2 | modelled | 2 / 2 |
+| [EXPLAIN option GENERIC_PLAN [ boolean ]](https://www.postgresql.org/docs/18/sql-explain.html) | covered | 2 / 2 | modelled | 2 / 2 |
+| [EXPLAIN option BUFFERS [ boolean ]](https://www.postgresql.org/docs/18/sql-explain.html) | covered | 2 / 2 | modelled | 2 / 2 |
+| [EXPLAIN option SERIALIZE [ { NONE \| TEXT \| BINARY } ]](https://www.postgresql.org/docs/18/sql-explain.html) | covered | 4 / 4 | not modelled | 0 / 4 |
+| [EXPLAIN option WAL [ boolean ]](https://www.postgresql.org/docs/18/sql-explain.html) | covered | 2 / 2 | not modelled | 0 / 2 |
+| [EXPLAIN option TIMING [ boolean ]](https://www.postgresql.org/docs/18/sql-explain.html) | covered | 2 / 2 | not modelled | 0 / 2 |
+| [EXPLAIN option SUMMARY [ boolean ]](https://www.postgresql.org/docs/18/sql-explain.html) | covered | 2 / 2 | modelled | 2 / 2 |
+| [EXPLAIN option MEMORY [ boolean ]](https://www.postgresql.org/docs/18/sql-explain.html) | covered | 2 / 2 | modelled | 2 / 2 |
+| [EXPLAIN option FORMAT { TEXT \| XML \| JSON \| YAML }](https://www.postgresql.org/docs/18/sql-explain.html) | covered | 4 / 4 | modelled | 4 / 4 |
 
-<details><summary>Probes not parsed yet</summary>
+<details><summary>Probes not modelled yet</summary>
 
-- EXPLAIN statement: `EXPLAIN SELECT a FROM st_t;`
-- EXPLAIN statement: `EXPLAIN VALUES (1);`
-- EXPLAIN statement: `EXPLAIN TABLE st_t;`
-- EXPLAIN statement: `EXPLAIN INSERT INTO st_t VALUES (1, 'x');`
-- EXPLAIN statement: `EXPLAIN UPDATE st_t SET b = 'z';`
-- EXPLAIN statement: `EXPLAIN DELETE FROM st_t;`
-- EXPLAIN statement: `EXPLAIN MERGE INTO st_t USING st_u ON st_t.a = st_u.a WHEN MATCHED THEN DELETE;`
-- EXPLAIN statement: `EXPLAIN WITH w AS (SELECT a FROM st_t) SELECT a FROM w;`
-- EXPLAIN statement: `EXPLAIN CREATE TABLE st_new AS SELECT a FROM st_t;`
-- EXPLAIN statement: `EXPLAIN CREATE MATERIALIZED VIEW st_mv AS SELECT a FROM st_t;`
-- EXPLAIN statement: `EXPLAIN DECLARE st_c CURSOR FOR SELECT a FROM st_t;`
-- EXPLAIN statement: `EXPLAIN EXECUTE st_q;`
-- EXPLAIN [ ANALYZE ] [ VERBOSE ] statement (legacy syntax): `EXPLAIN ANALYZE SELECT a FROM st_t;`
-- EXPLAIN [ ANALYZE ] [ VERBOSE ] statement (legacy syntax): `EXPLAIN VERBOSE SELECT a FROM st_t;`
-- EXPLAIN [ ANALYZE ] [ VERBOSE ] statement (legacy syntax): `EXPLAIN ANALYZE VERBOSE SELECT a FROM st_t;`
-- EXPLAIN ANALYSE (alternative spelling): `EXPLAIN ANALYSE SELECT a FROM st_t;`
-- EXPLAIN ANALYSE (alternative spelling): `EXPLAIN ANALYSE VERBOSE SELECT a FROM st_t;`
-- EXPLAIN ANALYSE (alternative spelling): `EXPLAIN (ANALYSE) SELECT a FROM st_t;`
-- EXPLAIN ( option [, ...] ) statement: `EXPLAIN (ANALYZE, VERBOSE, BUFFERS, FORMAT JSON) SELECT a FROM st_t;`
-- EXPLAIN ( option [, ...] ) statement: `EXPLAIN (COSTS false) SELECT a FROM st_t;`
-- EXPLAIN option ANALYZE [ boolean ]: `EXPLAIN (ANALYZE) SELECT a FROM st_t;`
-- EXPLAIN option ANALYZE [ boolean ]: `EXPLAIN (ANALYZE true) SELECT a FROM st_t;`
-- EXPLAIN option ANALYZE [ boolean ]: `EXPLAIN (ANALYZE off) SELECT a FROM st_t;`
-- EXPLAIN option VERBOSE [ boolean ]: `EXPLAIN (VERBOSE) SELECT a FROM st_t;`
-- EXPLAIN option VERBOSE [ boolean ]: `EXPLAIN (VERBOSE false) SELECT a FROM st_t;`
-- EXPLAIN option COSTS [ boolean ]: `EXPLAIN (COSTS) SELECT a FROM st_t;`
-- EXPLAIN option COSTS [ boolean ]: `EXPLAIN (COSTS off) SELECT a FROM st_t;`
-- EXPLAIN option SETTINGS [ boolean ]: `EXPLAIN (SETTINGS) SELECT a FROM st_t;`
-- EXPLAIN option SETTINGS [ boolean ]: `EXPLAIN (SETTINGS false) SELECT a FROM st_t;`
-- EXPLAIN option GENERIC_PLAN [ boolean ]: `EXPLAIN (GENERIC_PLAN) SELECT a FROM st_t WHERE a = $1;`
-- EXPLAIN option GENERIC_PLAN [ boolean ]: `EXPLAIN (GENERIC_PLAN true) SELECT a FROM st_t WHERE a = $1;`
-- EXPLAIN option BUFFERS [ boolean ]: `EXPLAIN (BUFFERS) SELECT a FROM st_t;`
-- EXPLAIN option BUFFERS [ boolean ]: `EXPLAIN (BUFFERS false) SELECT a FROM st_t;`
-- EXPLAIN option SERIALIZE [ { NONE \| TEXT \| BINARY } ]: `EXPLAIN (ANALYZE, SERIALIZE) SELECT a FROM st_t;`
-- EXPLAIN option SERIALIZE [ { NONE \| TEXT \| BINARY } ]: `EXPLAIN (ANALYZE, SERIALIZE NONE) SELECT a FROM st_t;`
-- EXPLAIN option SERIALIZE [ { NONE \| TEXT \| BINARY } ]: `EXPLAIN (ANALYZE, SERIALIZE TEXT) SELECT a FROM st_t;`
-- EXPLAIN option SERIALIZE [ { NONE \| TEXT \| BINARY } ]: `EXPLAIN (ANALYZE, SERIALIZE BINARY) SELECT a FROM st_t;`
-- EXPLAIN option WAL [ boolean ]: `EXPLAIN (ANALYZE, WAL) SELECT a FROM st_t;`
-- EXPLAIN option WAL [ boolean ]: `EXPLAIN (ANALYZE, WAL false) SELECT a FROM st_t;`
-- EXPLAIN option TIMING [ boolean ]: `EXPLAIN (ANALYZE, TIMING) SELECT a FROM st_t;`
-- EXPLAIN option TIMING [ boolean ]: `EXPLAIN (ANALYZE, TIMING off) SELECT a FROM st_t;`
-- EXPLAIN option SUMMARY [ boolean ]: `EXPLAIN (SUMMARY) SELECT a FROM st_t;`
-- EXPLAIN option SUMMARY [ boolean ]: `EXPLAIN (SUMMARY false) SELECT a FROM st_t;`
-- EXPLAIN option MEMORY [ boolean ]: `EXPLAIN (MEMORY) SELECT a FROM st_t;`
-- EXPLAIN option MEMORY [ boolean ]: `EXPLAIN (MEMORY false) SELECT a FROM st_t;`
-- EXPLAIN option FORMAT { TEXT \| XML \| JSON \| YAML }: `EXPLAIN (FORMAT TEXT) SELECT a FROM st_t;`
-- EXPLAIN option FORMAT { TEXT \| XML \| JSON \| YAML }: `EXPLAIN (FORMAT XML) SELECT a FROM st_t;`
-- EXPLAIN option FORMAT { TEXT \| XML \| JSON \| YAML }: `EXPLAIN (FORMAT JSON) SELECT a FROM st_t;`
-- EXPLAIN option FORMAT { TEXT \| XML \| JSON \| YAML }: `EXPLAIN (FORMAT YAML) SELECT a FROM st_t;`
+- EXPLAIN [ ANALYZE ] [ VERBOSE ] statement (legacy syntax): `EXPLAIN ANALYZE SELECT a FROM st_t;` — NotModelledYet: EXPLAIN ANALYZE is not supported yet
+- EXPLAIN [ ANALYZE ] [ VERBOSE ] statement (legacy syntax): `EXPLAIN ANALYZE VERBOSE SELECT a FROM st_t;` — NotModelledYet: EXPLAIN ANALYZE is not supported yet
+- EXPLAIN ANALYSE (alternative spelling): `EXPLAIN ANALYSE SELECT a FROM st_t;` — NotModelledYet: EXPLAIN ANALYZE is not supported yet
+- EXPLAIN ANALYSE (alternative spelling): `EXPLAIN ANALYSE VERBOSE SELECT a FROM st_t;` — NotModelledYet: EXPLAIN ANALYZE is not supported yet
+- EXPLAIN ANALYSE (alternative spelling): `EXPLAIN (ANALYSE) SELECT a FROM st_t;` — NotModelledYet: EXPLAIN ANALYZE is not supported yet
+- EXPLAIN ( option [, ...] ) statement: `EXPLAIN (ANALYZE, VERBOSE, BUFFERS, FORMAT JSON) SELECT a FROM st_t;` — NotModelledYet: EXPLAIN ANALYZE is not supported yet
+- EXPLAIN option ANALYZE [ boolean ]: `EXPLAIN (ANALYZE) SELECT a FROM st_t;` — NotModelledYet: EXPLAIN ANALYZE is not supported yet
+- EXPLAIN option ANALYZE [ boolean ]: `EXPLAIN (ANALYZE true) SELECT a FROM st_t;` — NotModelledYet: EXPLAIN ANALYZE is not supported yet
+- EXPLAIN option SERIALIZE [ { NONE \| TEXT \| BINARY } ]: `EXPLAIN (ANALYZE, SERIALIZE) SELECT a FROM st_t;` — NotModelledYet: EXPLAIN ANALYZE is not supported yet
+- EXPLAIN option SERIALIZE [ { NONE \| TEXT \| BINARY } ]: `EXPLAIN (ANALYZE, SERIALIZE NONE) SELECT a FROM st_t;` — NotModelledYet: EXPLAIN ANALYZE is not supported yet
+- EXPLAIN option SERIALIZE [ { NONE \| TEXT \| BINARY } ]: `EXPLAIN (ANALYZE, SERIALIZE TEXT) SELECT a FROM st_t;` — NotModelledYet: EXPLAIN ANALYZE is not supported yet
+- EXPLAIN option SERIALIZE [ { NONE \| TEXT \| BINARY } ]: `EXPLAIN (ANALYZE, SERIALIZE BINARY) SELECT a FROM st_t;` — NotModelledYet: EXPLAIN ANALYZE is not supported yet
+- EXPLAIN option WAL [ boolean ]: `EXPLAIN (ANALYZE, WAL) SELECT a FROM st_t;` — NotModelledYet: EXPLAIN ANALYZE is not supported yet
+- EXPLAIN option WAL [ boolean ]: `EXPLAIN (ANALYZE, WAL false) SELECT a FROM st_t;` — NotModelledYet: EXPLAIN ANALYZE is not supported yet
+- EXPLAIN option TIMING [ boolean ]: `EXPLAIN (ANALYZE, TIMING) SELECT a FROM st_t;` — NotModelledYet: EXPLAIN ANALYZE is not supported yet
+- EXPLAIN option TIMING [ boolean ]: `EXPLAIN (ANALYZE, TIMING off) SELECT a FROM st_t;` — NotModelledYet: EXPLAIN ANALYZE is not supported yet
 
 </details>
 

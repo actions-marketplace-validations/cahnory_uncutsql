@@ -245,6 +245,8 @@ const readOnlyKinds: Readonly<
   DropUserMapping: "utility",
   DropView: "utility",
   Execute: "accepted",
+  // What it explains does not run; `ANALYZE` is not modelled yet.
+  Explain: "accepted",
   Fetch: "accepted",
   GrantPrivileges: "utility",
   GrantRole: "utility",

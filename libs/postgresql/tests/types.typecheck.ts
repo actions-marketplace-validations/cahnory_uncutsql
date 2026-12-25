@@ -162,6 +162,7 @@ import type {
   DropUserMapping,
   DropView,
   Execute,
+  Explain,
   Expression,
   ExpressionColumn,
   Fetch,
@@ -285,6 +286,7 @@ assertType<
     | Discard
     | Do
     | Call
+    | Explain
     | Listen
     | Load
     | Notify

@@ -7,6 +7,7 @@ import { Result } from "effect";
 import type { DatabaseCast, DatabaseDomain, DatabaseFunction } from "@uncutsql/core";
 import { taggedNodes } from "@uncutsql/core/utils";
 
+import type { CreateTableAs } from "../codecs/create-table/types.ts";
 import type { Expression } from "../codecs/expression/types.ts";
 import type { PreparedCall } from "../codecs/prepared.ts";
 import type { Query } from "../codecs/query/types.ts";
@@ -116,6 +117,36 @@ export const withPreparedStatements = (statements: readonly Statement[]): readon
           changed = true;
           use = executed(found, statement.arguments);
         }
+        break;
+      }
+      // `EXPLAIN` explains the prepared statement, and keeps the `EXECUTE`'s use.
+      case "Explain": {
+        const inner = statement.statement;
+        const name =
+          inner._tag === "Execute"
+            ? inner
+            : inner._tag === "CreateTableAs" && inner.query._tag === "ExecutePrepared"
+              ? inner.query
+              : undefined;
+        if (name === undefined) {
+          break;
+        }
+        const found = prepared.get(name.name);
+        if (found === undefined) {
+          use = missing(`EXECUTE ${name.name}`, name.name);
+          break;
+        }
+        const explained = found.prepare.statement;
+        // PostgreSQL finds that `CREATE TABLE … AS` needs a `SELECT` only when it runs it.
+        const replaced =
+          inner._tag === "Execute"
+            ? explained
+            : explained._tag === "QueryStatement"
+              ? { ...(inner as CreateTableAs), query: explained.query }
+              : inner;
+        rewritten[index] = { ...statement, statement: replaced };
+        changed = true;
+        use = executed(found, name.arguments);
         break;
       }
       case "CreateTableAs": {

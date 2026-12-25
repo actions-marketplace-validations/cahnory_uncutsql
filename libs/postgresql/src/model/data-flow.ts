@@ -2764,6 +2764,17 @@ export const flowLowering = (statements: readonly Statement[]) => {
         );
         return () => flows;
       }
+      // `EXPLAIN` runs nothing but the arguments of the `EXECUTE` it explains.
+      case "Explain": {
+        const args = state.structure.executeArguments;
+        const flows =
+          args && callsVolatileDeclared(args, state.structure)
+            ? writeFlows({ _tag: "QueryStatement", query: argumentsQuery(args) }, state).map(
+                (flow) => ({ ...flow, ...location }),
+              )
+            : [];
+        return () => (flows.length > 0 ? flows : { _tag: "StructureFlow", steps: [], ...location });
+      }
       case "Fetch": {
         const declared = cursors[position]?.cursor;
         const again = declared === undefined ? [] : rerun(declared, location);

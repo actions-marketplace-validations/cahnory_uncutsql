@@ -153,6 +153,8 @@ import type {
   CreateEventTrigger,
   DropEventTrigger,
 } from "./codecs/event-trigger.ts";
+import { explainRule } from "./codecs/explain.ts";
+import type { Explain } from "./codecs/explain.ts";
 import { expressionFamily } from "./codecs/expression/expression-family.ts";
 import type { ExpressionFamily } from "./codecs/expression/expression-family.ts";
 import {
@@ -562,6 +564,8 @@ export interface PostgresqlGrammar {
   readonly dropView: Codec<DropView>;
   /** The full expression of ADR 0003 Decision 4, subqueries included. */
   readonly execute: Codec<Execute>;
+  /** `EXPLAIN [(option, …)] statement`, and the legacy `ANALYZE` and `VERBOSE` words. */
+  readonly explain: Codec<Explain>;
   readonly expression: Codec<Expression>;
   readonly fetch: Codec<Fetch>;
   readonly grantPrivileges: Codec<GrantPrivileges>;
@@ -835,6 +839,16 @@ export const assemblePostgresqlGrammar = (rules: PostgresqlGrammarRules): Postgr
   });
   const prepare = prepareRule({ names, statement: preparable, typeName: type });
   const copy = copyRule({ expression, names, statement: preparable });
+  const createView = placed(createViewRule({ names, query }));
+  const explain = explainRule({
+    createTableAs,
+    createView,
+    declareCursor,
+    execute,
+    names,
+    preparable,
+    refreshMaterializedView,
+  });
   // A `BEGIN ATOMIC` body reads the dialect's full statement rule, tied here once.
   const bodyStatement: Codec<Statement> = lazy(() => statement);
   const createAggregate = createAggregateRule({ names, typeName: type });
@@ -854,7 +868,6 @@ export const assemblePostgresqlGrammar = (rules: PostgresqlGrammarRules): Postgr
     names,
     whenExpression: withoutSubqueries(expression, "trigger WHEN conditions"),
   });
-  const createView = placed(createViewRule({ names, query }));
   const grantPrivileges = grantPrivilegesRule({ names, typeName: type });
   const createSchema = createSchemaRule({
     createIndex,
@@ -1148,6 +1161,7 @@ export const assemblePostgresqlGrammar = (rules: PostgresqlGrammarRules): Postgr
       dropUserMapping,
       dropView,
       execute,
+      explain,
       fetch,
       grantPrivileges,
       grantRole,
@@ -1309,6 +1323,7 @@ export const assemblePostgresqlGrammar = (rules: PostgresqlGrammarRules): Postgr
     dropUserMapping,
     dropView,
     execute,
+    explain,
     expression,
     fetch,
     grantPrivileges,

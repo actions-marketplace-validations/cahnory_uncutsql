@@ -166,6 +166,7 @@ import type {
   CreateEventTrigger,
   DropEventTrigger,
 } from "./codecs/event-trigger.ts";
+import type { Explain, ExplainableStatement } from "./codecs/explain.ts";
 import type { Expression } from "./codecs/expression/types.ts";
 import type {
   AlterForeignDataWrapper,
@@ -515,6 +516,7 @@ import {
   withEventTriggerState,
 } from "./model/event-triggers.ts";
 import { excludeAsIndex, excludeProblems } from "./model/exclusions.ts";
+import { examinedStatement, explainOptionRefusal } from "./model/explain.ts";
 import { dropExtensions, setExtensionSchema, updateExtension } from "./model/extension-changes.ts";
 import { moveTextSearchObject } from "./model/extension-member-moves.ts";
 import {
@@ -2296,6 +2298,8 @@ const notifyPayloadLimit = 8000;
 /** The object a statement's diagnostics are reported on. */
 const statementIdentity = (statement: Statement): TableIdentity => {
   switch (statement._tag) {
+    case "Explain":
+      return statementIdentity(statement.statement as Statement);
     case "CommentOn":
     case "SecurityLabel":
       return commentIdentity(statement);
@@ -14168,10 +14172,16 @@ const replayWalk = (
       }
     };
     /**
-     * A data statement. `runs` is false for one that does not run its query (`CREATE TABLE … AS …
-     * WITH NO DATA`), which PostgreSQL lets read a view without data.
+     * A data statement. `mode` says how far PostgreSQL takes it: `unrun` does not run its query
+     * (`CREATE TABLE … AS … WITH NO DATA`), which PostgreSQL lets read a view without data;
+     * `planned` and `analyzed` are a statement `EXPLAIN` shows, which gives no data fact, the
+     * first rewritten and checked as its plan is, the second only for its names.
      */
-    const data = (statement: DataStatement, position: number, runs = true) => {
+    const data = (
+      statement: DataStatement,
+      position: number,
+      mode: "analyzed" | "planned" | "run" | "unrun" = "run",
+    ) => {
       relate(statement);
       const resolution = resolveDataStatement(structure, temporaries, statement, (relation) =>
         uses.relation(relation),
@@ -14180,6 +14190,10 @@ const replayWalk = (
       for (const { identity, refusal, verb } of refusals) {
         refused(identity, verb, refusal);
       }
+      if (mode === "analyzed") {
+        return;
+      }
+      const executes = mode === "run" || mode === "unrun";
       const rewritten = refusals.length === 0 ? ruleRewriteRefusal(statement) : undefined;
       if (rewritten !== undefined) {
         const identity = statementIdentity(statement);
@@ -14191,8 +14205,9 @@ const replayWalk = (
           rewritten,
         );
       }
+      // A `WHERE CURRENT OF` cursor is looked up when the statement runs.
       const unwritable =
-        refusals.length === 0 && rewritten === undefined
+        executes && refusals.length === 0 && rewritten === undefined
           ? currentOfProblem(statement, position)
           : undefined;
       if (unwritable !== undefined) {
@@ -14218,6 +14233,9 @@ const replayWalk = (
           }
         }
       }
+      if (!executes) {
+        return;
+      }
       dataFacts.push({
         facts: rewrittenFacts(structure, temporaries, statement, facts),
         position,
@@ -14233,7 +14251,7 @@ const replayWalk = (
           }
         }
       }
-      if (refusals.length === 0 && runs) {
+      if (refusals.length === 0 && mode === "run") {
         const identity = statementIdentity(statement);
         readUnpopulated(
           statement._tag === "RefreshMaterializedView"
@@ -14828,19 +14846,174 @@ const replayWalk = (
     const executeProblem = (statement: Statement, position: number) => {
       const { call, name } = preparedUse(statements, position)!;
       const facts = preparedFacts.get(preparedKey(position, call!.preparedAt));
+      // `EXPLAIN CREATE TABLE … AS EXECUTE` keeps the `EXECUTE` of a statement that is no `SELECT`.
+      const run: Preparable | undefined =
+        statement._tag !== "CreateTableAs"
+          ? (statement as Preparable)
+          : statement.query._tag === "ExecutePrepared"
+            ? undefined
+            : { _tag: "QueryStatement", query: statement.query };
       const problem =
         argumentProblem(call!, name, facts?.types ?? [], argumentScope()) ??
-        resultChanged(
-          facts?.columns,
-          facts &&
-            resultColumns(
-              statement._tag === "CreateTableAs"
-                ? { _tag: "QueryStatement", query: statement.query as Query }
-                : (statement as Preparable),
-              facts.types,
-            ),
-        );
+        resultChanged(facts?.columns, facts && run && resultColumns(run, facts.types));
       return problem && { ...problem, message: `EXECUTE ${name}: ${problem.message}` };
+    };
+    /**
+     * What PostgreSQL finds when it analyses the statement of an `EXPLAIN`, or when it plans it
+     * (`mode`).
+     */
+    const explainedAnalysis = (
+      inner: ExplainableStatement,
+      position: number,
+      mode: "analyzed" | "planned",
+    ) => {
+      const identity = statementIdentity(inner as Statement);
+      switch (inner._tag) {
+        case "DeclareCursor": {
+          const reported = diagnostics.length;
+          data(cursorQuery(inner), position, mode);
+          const options = declarationRefusal(inner);
+          if (diagnostics.length === reported && options !== undefined) {
+            report(identity, "IncompatibleChange", `DECLARE ${inner.name}: ${options}`);
+          }
+          return;
+        }
+        case "CreateTableAs": {
+          const query = inner.query as Query;
+          const reported = diagnostics.length;
+          data({ _tag: "QueryStatement", query }, position, mode);
+          if (diagnostics.length === reported) {
+            for (const found of analysed(qualified(query, temporaries)).problems) {
+              report(identity, found.code, `EXPLAIN CREATE TABLE AS: ${found.message}`);
+            }
+          }
+          return;
+        }
+        case "CreateView": {
+          const label = `EXPLAIN CREATE MATERIALIZED VIEW ${identity.schema}.${identity.name}`;
+          const reported = diagnostics.length;
+          data({ _tag: "QueryStatement", query: inner.query }, position, mode);
+          if (diagnostics.length > reported) {
+            return;
+          }
+          const source = qualified(inner.query, temporaries);
+          for (const found of analysed(source).problems) {
+            report(identity, found.code, `${label}: ${found.message}`);
+          }
+          if (
+            queryRelations(resolveQuery(source)).some(
+              (relation) => relation.schema === temporarySchema,
+            )
+          ) {
+            report(
+              identity,
+              "IncompatibleChange",
+              `${label}: materialized views must not use temporary tables or views`,
+            );
+          } else if (taggedNodes(inner.query, "ParameterReference").length > 0) {
+            report(
+              identity,
+              "IncompatibleChange",
+              `${label}: materialized views may not be defined using bound parameters`,
+            );
+          }
+          return;
+        }
+        case "Execute":
+        case "RefreshMaterializedView":
+          return;
+        default:
+          data(inner, position, mode);
+      }
+    };
+    /** Why `EXPLAIN` finds the name of the relation its statement would create taken. */
+    const explainedCreation = (inner: CreateTableAs | CreateView) => {
+      const temporary =
+        inner._tag === "CreateTableAs" &&
+        (inner.persistence === "TEMP" || inner.persistence === "TEMPORARY");
+      const identity = relationIdentity(
+        inner.schema ?? (temporary ? temporarySchema : undefined),
+        inner.name,
+      );
+      const inTemporary = temporary || identity.schema === temporarySchema;
+      const kind = inner._tag === "CreateTableAs" ? "TABLE" : "MATERIALIZED VIEW";
+      if (!inTemporary && !namespaces.has(identity.schema!)) {
+        report(
+          identity,
+          "UndeclaredNamespace",
+          missingSchema(
+            inner.schema,
+            identity.schema,
+            `EXPLAIN CREATE ${kind} ${identity.schema}.${identity.name}`,
+          ),
+        );
+      } else if (
+        inner.ifNotExists !== true &&
+        (inTemporary
+          ? temporaries.has(identity.name) || temporarySequences.has(identity.name)
+          : taken(tableKey(identity)))
+      ) {
+        report(
+          identity,
+          "RelationNameCollision",
+          `EXPLAIN CREATE ${kind} ${identity.schema}.${identity.name}: relation "${identity.name}" already exists`,
+        );
+      }
+    };
+    /**
+     * `EXPLAIN` (ADR 0075 Decision 10.1 to 10.3): the statement is checked where it stands, and
+     * nothing happens. PostgreSQL analyses it, then refuses the option combinations, then plans it.
+     */
+    const explain = (statement: Explain, position: number) => {
+      const use = preparedUse(statements, position);
+      // `SELECT … INTO` is `CREATE TABLE … AS`.
+      const written = statement.statement;
+      const inner =
+        written._tag === "QueryStatement" ? (selectIntoTable(written) ?? written) : written;
+      const identity = statementIdentity(inner as Statement);
+      const combination = explainOptionRefusal(statement.options);
+      const refuseCombination = () => report(identity, "IncompatibleChange", combination as string);
+      // PostgreSQL has no plan for `REFRESH`: it runs nothing and looks at no name.
+      const planless = inner._tag === "RefreshMaterializedView";
+      if (statement.options?.analyze === true && !planless) {
+        if (combination === undefined) {
+          report(identity, NotModelledYet, "EXPLAIN ANALYZE is not supported yet");
+        } else {
+          refuseCombination();
+        }
+        return;
+      }
+      // `EXECUTE` is a utility: PostgreSQL reads its prepared statement after the options.
+      const executes = use !== undefined || inner._tag === "Execute";
+      const reported = diagnostics.length;
+      if (!executes) {
+        explainedAnalysis(inner, position, combination === undefined ? "planned" : "analyzed");
+      }
+      if (combination !== undefined) {
+        if (diagnostics.length === reported) {
+          refuseCombination();
+        }
+        return;
+      }
+      if (inner._tag === "CreateTableAs" || inner._tag === "CreateView") {
+        const checked = diagnostics.length;
+        explainedCreation(inner);
+        if (diagnostics.length > checked) {
+          return;
+        }
+      }
+      if (use?.refusal !== undefined) {
+        report(identity, use.refusal.code, use.refusal.message);
+        return;
+      }
+      if (use?.call !== undefined) {
+        const problem = executeProblem(inner as Statement, position);
+        if (problem !== undefined) {
+          report({ name: use.name }, problem.code, problem.message);
+        } else if (inner._tag !== "CreateTableAs") {
+          explainedAnalysis(inner, position, "planned");
+        }
+      }
     };
     /** The identity position copy (ADR 0047 Decision 6 (j)): it reads, and changes no structure. */
     const copyPosition = (statement: SequencePositionCopy, position: number) => {
@@ -15016,7 +15189,7 @@ const replayWalk = (
       const reported = diagnostics.length;
       const reading: QueryStatement = { _tag: "QueryStatement", query };
       if (statement.noData === true) {
-        data(reading, position, false);
+        data(reading, position, "unrun");
       } else {
         for (const { identity: at, refusal, verb } of resolveDataStatement(
           structure,
@@ -15314,11 +15487,12 @@ const replayWalk = (
       }
       // A `DECLARE` or `COPY (query) TO` uses the labels of its query; after the envelope it is
       // reported above.
+      const examined = statement._tag === "Explain" ? statement.statement : statement;
       const run = late
         ? statement
-        : statement._tag === "DeclareCursor"
-          ? cursorQuery(statement)
-          : copiedStatement(statement);
+        : examined._tag === "DeclareCursor"
+          ? cursorQuery(examined)
+          : copiedStatement(examined as Statement);
       if (
         run._tag === "CopyFrom" ||
         run._tag === "Insert" ||
@@ -15769,7 +15943,12 @@ const replayWalk = (
       // A prepared statement name that cannot be used: the statement stays as written.
       const use = preparedUse(statements, position);
       executeArguments = use?.call?.arguments;
-      if (use?.refusal !== undefined && statement._tag !== "Prepare") {
+      // `EXPLAIN` refuses its options first.
+      if (
+        use?.refusal !== undefined &&
+        statement._tag !== "Prepare" &&
+        statement._tag !== "Explain"
+      ) {
         report(statementIdentity(statement), use.refusal.code, use.refusal.message);
         locate(before, position);
         continue;
@@ -15870,8 +16049,12 @@ const replayWalk = (
         lowered = source;
       }
       // `$n` has a value only in a SQL-standard function body and in PREPARE.
+      // `EXPLAIN (GENERIC_PLAN)` plans its statement without values.
       const stray =
-        use?.call === undefined ? strayParameter(copiedStatement(statement)) : undefined;
+        use?.call === undefined &&
+        !(statement._tag === "Explain" && statement.options?.genericPlan === true)
+          ? strayParameter(examinedStatement(statement))
+          : undefined;
       if (stray !== undefined) {
         report(
           statementIdentity(statement),
@@ -15883,11 +16066,20 @@ const replayWalk = (
       }
       // Where PostgreSQL refuses an aggregate or a window call (ADR 0057 Decision 2).
       const misplaced = callPlacementProblem(
-        copiedStatement(statement),
+        examinedStatement(statement),
         [...functions.values()].filter(isAggregate),
       );
       if (misplaced !== undefined) {
         report(statementIdentity(statement), "IncompatibleChange", misplaced);
+        locate(before, position);
+        continue;
+      }
+      if (statement._tag === "Explain") {
+        // The flows read the state before the statement.
+        const applied = onStatement?.(position, statement, replayState);
+        explain(statement, position);
+        applied?.();
+        concluded?.();
         locate(before, position);
         continue;
       }

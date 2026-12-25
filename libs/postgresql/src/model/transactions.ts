@@ -248,6 +248,9 @@ const nonStructural: ReadonlySet<Statement["_tag"]> = new Set([
 
 const isStructural = (statement: Statement): boolean => {
   switch (statement._tag) {
+    // Only `ANALYZE` runs the statement.
+    case "Explain":
+      return statement.options?.analyze === true && isStructural(statement.statement as Statement);
     case "QueryStatement":
       return selectIntoTable(statement) !== undefined;
     // `CLUSTER … USING` and `REINDEX (TABLESPACE …)` change a property of the model (M6).

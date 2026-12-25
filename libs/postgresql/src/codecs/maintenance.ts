@@ -5,10 +5,9 @@
 import { Effect } from "effect";
 
 import { encodeError, parseError } from "@uncutsql/codec";
-import type { Codec, Cursor, EncodeError, ParseError } from "@uncutsql/codec";
+import type { Codec, EncodeError } from "@uncutsql/codec";
 
 import {
-  closeParen,
   columnList,
   comma,
   decodeQualifiedName,
@@ -27,13 +26,7 @@ import type { QualifiedName, Reader } from "./create-table/clauses.ts";
 import { rejectAt } from "./expression/members.ts";
 import { keyword, stringValue } from "./lexical.ts";
 import type { PostgresNames } from "./lexical.ts";
-import {
-  booleanOf,
-  takeBooleanOrString,
-  takeNumber,
-  textArgument,
-  textOf,
-} from "./utility-options.ts";
+import { booleanOf, readUtilityOptions, takeAnalyze, textOf } from "./utility-options.ts";
 import type { Argument } from "./utility-options.ts";
 
 /** The options of `VACUUM`. A written `false` is kept. */
@@ -148,8 +141,6 @@ const reindexOptions: OptionTable = [
 ];
 
 const words = {
-  analyse: keyword("ANALYSE"),
-  analyze: keyword("ANALYZE"),
   checkpoint: keyword("CHECKPOINT"),
   cluster: keyword("CLUSTER"),
   concurrently: keyword("CONCURRENTLY"),
@@ -168,25 +159,6 @@ const reindexKinds = (["INDEX", "TABLE", "SCHEMA", "DATABASE", "SYSTEM"] as cons
 );
 
 const int4Max = 2147483647;
-
-const takeAnalyze = (state: Reader) =>
-  Effect.gen(function* () {
-    return (
-      (yield* take(state, words.analyze)) !== undefined ||
-      (yield* take(state, words.analyse)) !== undefined
-    );
-  });
-
-/** PostgreSQL's `utility_option_name`. */
-const readOptionName = (names: PostgresNames, state: Reader) =>
-  Effect.gen(function* () {
-    if (yield* takeAnalyze(state)) {
-      return "analyze";
-    }
-    const found =
-      (yield* take(state, names.columnId)) ?? (yield* take(state, names.typeFunctionName));
-    return found === undefined ? yield* need(state, names.columnId) : found.value;
-  });
 
 /** The value an option holds, or why it has none, in PostgreSQL's words. */
 const valueOf = (
@@ -219,36 +191,12 @@ const valueOf = (
   }
 };
 
-/**
- * `( name [value] [, …] )` after its parenthesis, as the record of `table`: the options are checked
- * in the order written, and the last of an option written twice is held.
- */
 const readOptions = <Options>(
   names: PostgresNames,
   state: Reader,
   table: OptionTable,
   statement: string,
-): Effect.Effect<Options, ParseError> =>
-  Effect.gen(function* () {
-    const found: Record<string, boolean | number | string> = {};
-    do {
-      const at: Cursor = state.cursor;
-      const name = yield* readOptionName(names, state);
-      const text = yield* takeBooleanOrString(names, state);
-      const argument = text === undefined ? yield* takeNumber(state) : textArgument(text);
-      const entry = table.find(([written]) => written === name);
-      if (entry === undefined) {
-        return yield* rejectAt(at, `unrecognized ${statement} option "${name}"`);
-      }
-      const value = valueOf(name, entry[2], argument);
-      if ("refused" in value) {
-        return yield* rejectAt(at, value.refused);
-      }
-      found[entry[1]] = value.value;
-    } while ((yield* take(state, comma)) !== undefined);
-    yield* need(state, closeParen);
-    return found as Options;
-  });
+) => readUtilityOptions<Options, OptionKind>(names, state, statement, table, valueOf);
 
 /** One written option of the parenthesized form. */
 const encodeOption = (

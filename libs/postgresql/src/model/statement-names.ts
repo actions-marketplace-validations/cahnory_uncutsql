@@ -427,6 +427,8 @@ const statementNames: Readonly<Record<Statement["_tag"], Places>> = {
   DropUserMapping: none,
   DropView: at("relation", "views"),
   Execute: none,
+  // The explained statement is read as itself.
+  Explain: none,
   Fetch: none,
   GrantPrivileges: granted,
   GrantRole: none,

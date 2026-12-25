@@ -1685,6 +1685,19 @@ const doStatement = {
   rejected: ["DO", "DO LANGUAGE plpgsql", "DO $$ $$ $$ $$"],
 };
 
+const explain = {
+  accepted: [
+    "EXPLAIN SELECT 1",
+    "EXPLAIN ANALYZE VERBOSE DELETE FROM t",
+    "EXPLAIN (COSTS false, FORMAT json) CREATE TABLE x AS SELECT 1",
+    "EXPLAIN CREATE MATERIALIZED VIEW x AS SELECT 1",
+    "EXPLAIN DECLARE c CURSOR FOR SELECT 1",
+    "EXPLAIN EXECUTE q(1)",
+    "EXPLAIN REFRESH MATERIALIZED VIEW m",
+  ],
+  rejected: ["EXPLAIN", "EXPLAIN VACUUM", "EXPLAIN (nothing) SELECT 1"],
+};
+
 const call = {
   accepted: ["CALL p()", "CALL s.p(1, a => NULL)", "CALL p(VARIADIC ARRAY[1])"],
   rejected: ["CALL p", "CALL p(*)", "CALL p(DISTINCT 1)"],
@@ -2497,6 +2510,7 @@ const postgresqlCorpus: RuleCorpus = {
   dropUserMapping,
   dropView,
   execute,
+  explain,
   expression: {
     accepted: [
       "a AND b OR NOT c",
@@ -2845,6 +2859,7 @@ const postgresqlCorpus: RuleCorpus = {
   "statements.STATEMENT_DO.codec": doStatement,
   "statements.STATEMENT_END.codec": commit,
   "statements.STATEMENT_EXECUTE.codec": execute,
+  "statements.STATEMENT_EXPLAIN.codec": explain,
   "statements.STATEMENT_FETCH.codec": fetch,
   "statements.STATEMENT_GRANT.codec": sharedKey(grantPrivileges, grantRole, [
     "GRANT a",

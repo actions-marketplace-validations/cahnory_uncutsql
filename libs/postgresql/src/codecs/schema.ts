@@ -66,6 +66,7 @@ import type {
 } from "./drop-objects.ts";
 import type { DropTable } from "./drop-table.ts";
 import type { AlterEventTrigger, CreateEventTrigger, DropEventTrigger } from "./event-trigger.ts";
+import type { Explain } from "./explain.ts";
 import type {
   AlterForeignDataWrapperStatement,
   AlterServerStatement,
@@ -169,6 +170,7 @@ export type Statement =
   | Call
   | CloseStatement
   | Do
+  | Explain
   | Vacuum
   | Analyze
   | Cluster
@@ -519,6 +521,7 @@ export interface PostgresqlStatementMembers {
   readonly STATEMENT_DO: StatementMember<Do>;
   readonly STATEMENT_END: StatementMember<CommitStatement>;
   readonly STATEMENT_EXECUTE: StatementMember<Execute>;
+  readonly STATEMENT_EXPLAIN: StatementMember<Explain>;
   readonly STATEMENT_FETCH: StatementMember<Fetch>;
   /** `GRANT`: role membership, or privileges `ON` a database, tablespace or parameter. */
   readonly STATEMENT_GRANT: StatementMember<GrantPrivileges | GrantRole>;
@@ -909,6 +912,7 @@ export const postgresqlStatementMembers = (codecs: {
   readonly dropUserMapping: Codec<DropUserMapping>;
   readonly dropView: Codec<DropView>;
   readonly execute: Codec<Execute>;
+  readonly explain: Codec<Explain>;
   readonly fetch: Codec<Fetch>;
   readonly grantPrivileges: Codec<GrantPrivileges>;
   readonly grantRole: Codec<GrantRole>;
@@ -1449,6 +1453,7 @@ export const postgresqlStatementMembers = (codecs: {
     STATEMENT_DO: { codec: codecs.doStatement, modifiers: [], tags: { Do: true } },
     STATEMENT_END: commit,
     STATEMENT_EXECUTE: { codec: codecs.execute, modifiers: [], tags: { Execute: true } },
+    STATEMENT_EXPLAIN: { codec: codecs.explain, modifiers: [], tags: { Explain: true } },
     STATEMENT_FETCH: fetch,
     STATEMENT_GRANT: {
       codec: eitherRule(

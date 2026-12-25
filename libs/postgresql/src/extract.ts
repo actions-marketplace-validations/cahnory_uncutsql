@@ -1326,6 +1326,7 @@ const assignment = (
       case "Call":
       case "Discard":
       case "Do":
+      case "Explain":
       case "Listen":
       case "Load":
       case "Notify":
