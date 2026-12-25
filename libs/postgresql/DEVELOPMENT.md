@@ -6618,3 +6618,27 @@ Known limits, besides C8:
 - `FREEZE` is accepted after every `ALTER COLUMN … TYPE`, also one PostgreSQL does not rewrite for, and after a data statement whose writes are not known (a declared volatile function, an `INSTEAD OF` trigger). `CLUSTER` is not read yet: PGS-06 records it.
 - In `WHERE`, the result type is not checked (42804), a declared set-returning function is not refused, and name errors are worded as in other data statements.
 - A column list on a sequence is not checked: the kind is refused.
+
+## Maintenance, DISCARD, LOAD and notifications (ADR 0075 Decisions 9 and 11, PGS-06)
+
+### Planner decisions (PGS-06)
+
+M1. AST. `Vacuum { options?, tables? }`, `Analyze { options?, tables? }`, `Cluster { schema?, table?, index?, verbose? }`, `Reindex { kind: "INDEX" | "TABLE" | "SCHEMA" | "DATABASE" | "SYSTEM", schema?, name?, concurrently?, tablespace?, verbose? }`, `Checkpoint`, `Discard { target: "ALL" | "PLANS" | "SEQUENCES" | "TEMP" }`, `Load { file }`, `Listen { channel }`, `Unlisten { channel? }` (absent for `*`) and the `Notify` of the rule actions, whose codec is shared. A table of `VACUUM` and `ANALYZE` is `{ schema?, name, only?, columns? }`.
+
+M2. Options are typed records, one key per option. The legacy key words give the same record, because PostgreSQL's grammar makes the same options of them. Canonical print: the parenthesized form, options in one fixed order; `ANALYSE` is printed `ANALYZE`, `TEMPORARY` is printed `TEMP`, `CLUSTER index ON table` is printed `CLUSTER table USING index`, `CONCURRENTLY` of `REINDEX` is printed after the kind. PostgreSQL takes the last of an option written twice in these statements (checked natively by the parse task), so the record holds the last. An unknown option, or a value that is not of the option's type, has no AST and is refused at parse with PostgreSQL's message; ranges and combinations are replay's.
+
+M3. Names. `VACUUM` and `ANALYZE` accept every relation that exists: PostgreSQL skips with a warning the ones it cannot process, a view among them. A missing relation or column, and a column written twice, are refused. `REINDEX DATABASE name` and `SYSTEM name` are accepted as written.
+
+M4. Transaction block. `VACUUM`, `CLUSTER` without a table, `REINDEX SCHEMA`, `DATABASE`, `SYSTEM` and `CONCURRENTLY`, and `DISCARD ALL` are refused before anything else; `CLUSTER` and `REINDEX` of a partitioned relation after the object is found (`checkedFirst`). All are accepted in a read-only transaction, as `ClassifyUtilityCommandAsReadOnly` does.
+
+M5. Steps. `VACUUM`, `ANALYZE`, `CLUSTER` and `REINDEX` are steps for replay from PGS-06 on (planner decision T6 of PGS-02): they are accepted after `COMMIT`. The driver accepts them there with PGS-09 and in the body with PGS-08; until then it refuses them.
+
+M6. Structure. For two-phase commit (T11), `CLUSTER … USING` and `REINDEX (TABLESPACE …)` are structural, since they change a property of the model; the other statements here are not. `CLUSTER … USING` runs the checks and stores the property of `ALTER TABLE … CLUSTER ON`, and `REINDEX (TABLESPACE …)` those of `ALTER INDEX … SET TABLESPACE`, through the same helpers. `generate` writes neither statement: a migration still gets `ALTER TABLE … CLUSTER ON` and `ALTER INDEX … SET TABLESPACE`.
+
+M7. Costs. `VACUUM FULL` and `CLUSTER`: `ACCESS EXCLUSIVE` and a rewrite of each table that holds rows, the leaf partitions and children the statement reaches, and every table when it names none (for `CLUSTER`, every table with a clustering index). `REINDEX` without `CONCURRENTLY`: `SHARE` on each table, `ACCESS EXCLUSIVE` on each index, and an index build of each. `REINDEX SYSTEM` touches catalogs only: no cost item. Temporary tables cost nothing.
+
+M8. `DISCARD ALL` is, for every reader, the statements PostgreSQL documents as its equivalent: the cursors and the prepared statements of the document go, every setting takes its start value, the session user and the role are reset, the temporary objects are dropped. `DISCARD TEMP` drops the temporary tables, views and sequences; a rollback brings them back.
+
+M9. Notifications. They change nothing. `PREPARE TRANSACTION` of a transaction that ran `LISTEN`, `UNLISTEN` or `NOTIFY` is `IncompatibleChange` (0A000), as in PostgreSQL and as E8 and T11 decide for held cursors and temporary objects; what a `ROLLBACK TO` undid does not count. A payload PostgreSQL finds too long is `IncompatibleChange` (22023). A `pg_notify` call before `PREPARE TRANSACTION` is not seen: a known limit.
+
+M10. Interim state. Until the task that models a form lands, replay answers `NotModelledYet` for it; none is left when PGS-06 closes. The driver does not change before PGS-08.
