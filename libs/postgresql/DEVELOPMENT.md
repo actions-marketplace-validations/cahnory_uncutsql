@@ -6592,7 +6592,7 @@ C9. Interim state. Until the task that models a form lands, replay answers `NotM
 `model/copy.ts`; `tests/copy.test.ts` and `tests/native/copy.ts` share the scripts of `tests/copy-scripts.ts`.
 
 - The walk gives `COPY … TO` to replay and data flows as the statement it runs: `SELECT columns FROM ONLY table`, or its query. `copiedStatement` gives the query to the other readers (transaction and read-only rules, cursors, settings, call placement, `$n`). The data facts keep the `COPY` print, with the query's condition.
-- Refusals follow PostgreSQL's order: the column list, the kind of relation, the options, the query, then the `FORCE_*` columns. Their messages start with `COPY schema.table:`, or `COPY:` for a query; names inside the query are refused as in that statement.
+- Refusals follow PostgreSQL's order: the column list, the kind of relation, the options, the query, then the `FORCE_*` columns. Their messages start with `COPY schema.table:`, or `COPY:` for a query; names inside the query are refused as in that statement. A temporary view is refused as any other view.
 - `COPY … FROM` gets the column and option checks where its target is a declared table or view, then `NotModelledYet` (C9).
 - Changed messages: `COPY … TO` is no longer `NotModelledYet`.
 

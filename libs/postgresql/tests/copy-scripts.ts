@@ -20,6 +20,8 @@ const relations = [
   "CREATE FOREIGN TABLE f (a integer) SERVER r",
 ];
 
+const temporaryView = ["CREATE TEMP VIEW tv AS SELECT 1 AS a"];
+
 export interface Refused {
   readonly code: string;
   readonly message: string;
@@ -78,6 +80,16 @@ export const relationRefusals: readonly Refused[] = [
     twice,
   ),
   on(relations, "COPY public.t")("COPY t (g) TO STDOUT", 'column "g" is a generated column'),
+  on(temporaryView, "COPY pg_temp.tv")(
+    "COPY tv TO STDOUT",
+    'cannot copy from view "tv"',
+    wrongKind,
+  ),
+  on(temporaryView, "COPY pg_temp.tv")(
+    "COPY tv (z) TO STDOUT",
+    'column "z" of relation "tv" does not exist',
+    unknown,
+  ),
 ];
 
 const option = on(setup, "COPY public.t");
@@ -215,6 +227,7 @@ export const fromRefusals: readonly Refused[] = [
     'column "z" of relation "v" does not exist',
     unknown,
   ),
+  on(temporaryView, "COPY pg_temp.tv")(copied("tv"), 'cannot copy to view "tv"', wrongKind),
   on(relations, "COPY public.m")(copied("m"), 'cannot copy to materialized view "m"', wrongKind),
   on(relations, "COPY public.s")(copied("s"), 'cannot copy to sequence "s"', wrongKind),
   on(relations, "COPY public.i")(copied("i"), 'cannot open relation "i"', wrongKind),

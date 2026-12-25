@@ -14346,7 +14346,7 @@ const replayWalk = (
               generated: column.constraints.some((constraint) => constraint.kind === "Generated"),
               name: column.name,
             }));
-      return { columns, identity, key, table, view };
+      return { columns, identity, key, table, temporary, view };
     };
     /** Why PostgreSQL cannot open the name `COPY` gives, which is no table, view or sequence. */
     const unopened = (written: CopyFrom | CopyTo, identity: TableIdentity) => {
@@ -14532,8 +14532,7 @@ const replayWalk = (
       concluded: (() => void) | undefined,
     ) => {
       const { name, where } = statement;
-      const { columns, identity, table, view } = copyRelation(statement.schema, name);
-      const temporary = temporaryOf(temporaries, statement.schema, name);
+      const { columns, identity, table, temporary, view } = copyRelation(statement.schema, name);
       /** The kind of the relation when no row can be copied to it. */
       let kind: "materialized view" | "sequence" | "view" | undefined;
       if (table === undefined && view === undefined) {
@@ -14636,7 +14635,10 @@ const replayWalk = (
         const refused = copyOptionRefusal(statement, undefined);
         return refused === undefined ? query : refuse(refused.code, refused.message);
       }
-      const { columns, identity, key, table, view } = copyRelation(statement.schema, name);
+      const { columns, identity, key, table, temporary, view } = copyRelation(
+        statement.schema,
+        name,
+      );
       if (table === undefined && view === undefined) {
         if (isSequenceName(identity)) {
           return refuse("WrongObjectKind", `cannot copy from sequence "${name}"`);
@@ -14651,7 +14653,7 @@ const replayWalk = (
       if (listed !== undefined) {
         return refuse(listed.code, listed.message);
       }
-      if (view !== undefined && !isMaterialized(view)) {
+      if (temporary?.view === true || (view !== undefined && !isMaterialized(view))) {
         return refuse("WrongObjectKind", `cannot copy from view "${name}"`);
       }
       if (view !== undefined && unpopulated.has(key)) {
