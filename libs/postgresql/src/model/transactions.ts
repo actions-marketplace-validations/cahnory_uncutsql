@@ -197,6 +197,8 @@ export interface TransactionPosition {
 const nonStructural: ReadonlySet<Statement["_tag"]> = new Set([
   "Analyze",
   "Begin",
+  // `CALL` and `DO` are refused, and change nothing in replay.
+  "Call",
   "Checkpoint",
   "CloseAllCursors",
   "CloseCursor",
@@ -209,6 +211,7 @@ const nonStructural: ReadonlySet<Statement["_tag"]> = new Set([
   "DeclareCursor",
   "Delete",
   "Discard",
+  "Do",
   "Execute",
   "Fetch",
   "Insert",

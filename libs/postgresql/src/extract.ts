@@ -1323,7 +1323,9 @@ const assignment = (
       case "Analyze":
       case "Checkpoint":
       case "Cluster":
+      case "Call":
       case "Discard":
+      case "Do":
       case "Listen":
       case "Load":
       case "Notify":

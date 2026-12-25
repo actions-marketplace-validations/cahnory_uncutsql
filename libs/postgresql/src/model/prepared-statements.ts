@@ -247,18 +247,17 @@ export const argumentsQuery = (args: readonly Expression[]): Query => ({
   },
 });
 
-/** Why PostgreSQL refuses the arguments of an `EXECUTE` (planner decision E4). */
-export const argumentProblem = (
-  call: NonNullable<PreparedUse["call"]>,
-  name: string,
-  types: PreparedFacts["types"],
+const refused = (message: string) => ({ code: "IncompatibleChange", message });
+
+/**
+ * Why PostgreSQL refuses the values a utility statement takes, which read no row. `place` names
+ * one of them in PostgreSQL's words.
+ */
+export const valuesProblem = (
+  args: readonly Expression[],
+  place: "CALL argument" | "EXECUTE parameter",
   scope: ArgumentScope,
 ): { readonly code: string; readonly message: string } | undefined => {
-  const refused = (message: string) => ({ code: "IncompatibleChange", message });
-  const args = call.arguments;
-  if (args.length !== call.parameters) {
-    return refused(`wrong number of parameters for prepared statement "${name}"`);
-  }
   if (args.length === 0) {
     return undefined;
   }
@@ -267,23 +266,38 @@ export const argumentProblem = (
     return refused(`there is no parameter $${parameter["index"] as number}`);
   }
   if (taggedNodes(args, "Query").length > 0) {
-    return refused("cannot use subquery in EXECUTE parameter");
+    return refused(`cannot use subquery in ${place}`);
   }
   const [column] = taggedNodes(args, "ColumnReference");
   if (column !== undefined) {
     return refused(`column "${column["column"] as string}" does not exist`);
   }
-  const misplaced = callPlacementProblem(args, scope.aggregates, "EXECUTE parameters");
+  const misplaced = callPlacementProblem(args, scope.aggregates, `${place}s`);
   if (misplaced !== undefined) {
     return refused(misplaced);
   }
   if (setReturningCall(args, scope.declaresFunction) !== undefined) {
-    return refused("set-returning functions are not allowed in EXECUTE parameters");
+    return refused(`set-returning functions are not allowed in ${place}s`);
   }
-  const { columns, problems } = scope.analyse(argumentsQuery(args));
-  if (problems.length > 0) {
-    return problems[0];
+  return scope.analyse(argumentsQuery(args)).problems[0];
+};
+
+/** Why PostgreSQL refuses the arguments of an `EXECUTE` (planner decision E4). */
+export const argumentProblem = (
+  call: NonNullable<PreparedUse["call"]>,
+  name: string,
+  types: PreparedFacts["types"],
+  scope: ArgumentScope,
+): { readonly code: string; readonly message: string } | undefined => {
+  const args = call.arguments;
+  if (args.length !== call.parameters) {
+    return refused(`wrong number of parameters for prepared statement "${name}"`);
   }
+  const problem = valuesProblem(args, "EXECUTE parameter", scope);
+  if (problem !== undefined || args.length === 0) {
+    return problem;
+  }
+  const { columns } = scope.analyse(argumentsQuery(args));
   for (const [at, argument] of args.entries()) {
     const type = types[at];
     const given = columns?.[at]?.type;

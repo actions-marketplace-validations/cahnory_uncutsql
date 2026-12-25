@@ -280,7 +280,7 @@ test("procedure argument rules mirror PostgreSQL 18.7", () => {
   ]);
 });
 
-test("TRANSFORM needs a transform and CALL stays unparsed", () => {
+test("TRANSFORM needs a transform", () => {
   const found = problems(
     `CREATE PROCEDURE p() LANGUAGE plpgsql TRANSFORM FOR TYPE integer AS 'BEGIN END'`,
   );
@@ -288,7 +288,6 @@ test("TRANSFORM needs a transform and CALL stays unparsed", () => {
     found.map(({ code }) => code),
     ["UndeclaredTransform"],
   );
-  assert.match(failure("CALL p()"), /./);
 });
 
 test("a procedure is not a function in a query, and DROP FUNCTION refuses it", () => {

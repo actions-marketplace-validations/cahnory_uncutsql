@@ -1680,6 +1680,16 @@ const update = {
     "UPDATE t SET a = 1 WHERE CURRENT OF",
   ],
 };
+const doStatement = {
+  accepted: ["DO $$ $$", "DO LANGUAGE plpgsql 'x'", "DO E'x' LANGUAGE 'C'"],
+  rejected: ["DO", "DO LANGUAGE plpgsql", "DO $$ $$ $$ $$"],
+};
+
+const call = {
+  accepted: ["CALL p()", "CALL s.p(1, a => NULL)", "CALL p(VARIADIC ARRAY[1])"],
+  rejected: ["CALL p", "CALL p(*)", "CALL p(DISTINCT 1)"],
+};
+
 const lockTable = {
   accepted: [
     "LOCK TABLE t IN ACCESS EXCLUSIVE MODE",
@@ -2040,6 +2050,7 @@ const postgresqlCorpus: RuleCorpus = {
   alterView,
   analyze,
   begin,
+  call,
   checkpoint,
   closeCursor,
   cluster,
@@ -2452,6 +2463,7 @@ const postgresqlCorpus: RuleCorpus = {
   },
   deleteStatement,
   discard,
+  doStatement,
   dropAccessMethod,
   dropCast,
   dropCollation,
@@ -2821,6 +2833,7 @@ const postgresqlCorpus: RuleCorpus = {
   "statements.STATEMENT_ANALYSE.codec": analyze,
   "statements.STATEMENT_ANALYZE.codec": analyze,
   "statements.STATEMENT_BEGIN.codec": begin,
+  "statements.STATEMENT_CALL.codec": call,
   "statements.STATEMENT_CHECKPOINT.codec": checkpoint,
   "statements.STATEMENT_CLOSE.codec": closeCursor,
   "statements.STATEMENT_CLUSTER.codec": cluster,
@@ -2829,6 +2842,7 @@ const postgresqlCorpus: RuleCorpus = {
   "statements.STATEMENT_DEALLOCATE.codec": deallocate,
   "statements.STATEMENT_DELETE.codec": deleteStatement,
   "statements.STATEMENT_DISCARD.codec": discard,
+  "statements.STATEMENT_DO.codec": doStatement,
   "statements.STATEMENT_END.codec": commit,
   "statements.STATEMENT_EXECUTE.codec": execute,
   "statements.STATEMENT_FETCH.codec": fetch,

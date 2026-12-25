@@ -6,9 +6,9 @@ Each form of the PostgreSQL 18 grammar has example statements (probes) that the 
 
 ## Summary
 
-Coverage: **98.9%**. Of 1856 forms, 1836 are covered, 0 partial and 20 missing; 3931 of 3989 probes parse.
+Coverage: **99.1%**. Of 1856 forms, 1840 are covered, 0 partial and 16 missing; 3940 of 3989 probes parse.
 
-Modelled: **98.7%**. Of 3989 probes, 3907 are modelled, 17 refused by design, 0 not modelled yet, 7 blocked by setup and 0 defects; 58 do not parse.
+Modelled: **98.9%**. Of 3989 probes, 3907 are modelled, 26 refused by design, 0 not modelled yet, 7 blocked by setup and 0 defects; 49 do not parse.
 
 Rejection probes: the dialect refuses 1219 of 1219.
 
@@ -93,7 +93,7 @@ Model defects: none.
 | [Session: DISCARD, LOAD, notifications](#session-discard-load-notifications) | 100.0% | 5 | 5 | 0 | 0 | 13 / 13 | 100.0% | 13 / 13 | 0 | 0 | 0 | 0 |
 | [Prepared statements](#prepared-statements) | 100.0% | 4 | 4 | 0 | 0 | 16 / 16 | 100.0% | 16 / 16 | 0 | 0 | 0 | 0 |
 | [Cursors](#cursors) | 100.0% | 22 | 22 | 0 | 0 | 58 / 58 | 100.0% | 58 / 58 | 0 | 0 | 0 | 0 |
-| [DO and CALL](#do-and-call) | 0.0% | 4 | 0 | 0 | 4 | 0 / 9 | 0.0% | 0 / 9 | 0 | 0 | 0 | 0 |
+| [DO and CALL](#do-and-call) | 100.0% | 4 | 4 | 0 | 0 | 9 / 9 | 100.0% | 9 / 9 | 9 | 0 | 0 | 0 |
 | [Maintenance: VACUUM and ANALYZE](#maintenance-vacuum-and-analyze) | 100.0% | 26 | 26 | 0 | 0 | 74 / 74 | 100.0% | 74 / 74 | 0 | 0 | 0 | 0 |
 | [Maintenance: CLUSTER, REINDEX, CHECKPOINT](#maintenance-cluster-reindex-checkpoint) | 100.0% | 16 | 16 | 0 | 0 | 33 / 33 | 100.0% | 33 / 33 | 0 | 0 | 0 | 0 |
 | [EXPLAIN](#explain) | 0.0% | 16 | 0 | 0 | 16 | 0 / 49 | 0.0% | 0 / 49 | 0 | 0 | 0 | 0 |
@@ -114,7 +114,7 @@ Model defects: none.
 | [XML functions and predicates](#xml-functions-and-predicates) | 100.0% | 19 | 19 | 0 | 0 | 42 / 42 | 100.0% | 42 / 42 | 0 | 0 | 0 | 0 |
 | [SQL/JSON](#sqljson) | 100.0% | 37 | 37 | 0 | 0 | 139 / 139 | 100.0% | 139 / 139 | 0 | 0 | 0 | 0 |
 | [Data types](#data-types) | 100.0% | 122 | 122 | 0 | 0 | 160 / 160 | 100.0% | 160 / 160 | 0 | 0 | 0 | 0 |
-| **All** | 98.9% | 1856 | 1836 | 0 | 20 | 3931 / 3989 | 98.7% | 3924 / 3989 | 17 | 0 | 7 | 0 |
+| **All** | 99.1% | 1856 | 1840 | 0 | 16 | 3940 / 3989 | 98.9% | 3933 / 3989 | 26 | 0 | 7 | 0 |
 
 ## CREATE TABLE
 
@@ -1080,12 +1080,12 @@ Model defects: none.
 
 <details><summary>Probes blocked by setup</summary>
 
-- IMPORT FOREIGN SCHEMA … FROM SERVER … INTO: `IMPORT FOREIGN SCHEMA obj_remote FROM SERVER obj_pg INTO obj_local` — Expected supported syntax (DO blocks are not supported yet: their body is PL/pgSQL, so write the statements directly) at 2:3, found " $$BEGIN EXECUTE"
-- IMPORT FOREIGN SCHEMA … { LIMIT TO \| EXCEPT } ( table_name [, ...] ): `IMPORT FOREIGN SCHEMA obj_remote LIMIT TO (obj_rt) FROM SERVER obj_pg INTO obj_local` — Expected supported syntax (DO blocks are not supported yet: their body is PL/pgSQL, so write the statements directly) at 2:3, found " $$BEGIN EXECUTE"
-- IMPORT FOREIGN SCHEMA … { LIMIT TO \| EXCEPT } ( table_name [, ...] ): `IMPORT FOREIGN SCHEMA obj_remote LIMIT TO (obj_rt, obj_rt2) FROM SERVER obj_pg INTO obj_local` — Expected supported syntax (DO blocks are not supported yet: their body is PL/pgSQL, so write the statements directly) at 2:3, found " $$BEGIN EXECUTE"
-- IMPORT FOREIGN SCHEMA … { LIMIT TO \| EXCEPT } ( table_name [, ...] ): `IMPORT FOREIGN SCHEMA obj_remote EXCEPT (obj_rt) FROM SERVER obj_pg INTO obj_local` — Expected supported syntax (DO blocks are not supported yet: their body is PL/pgSQL, so write the statements directly) at 2:3, found " $$BEGIN EXECUTE"
-- IMPORT FOREIGN SCHEMA … OPTIONS ( option 'value' [, ...] ): `IMPORT FOREIGN SCHEMA obj_remote FROM SERVER obj_pg INTO obj_local OPTIONS (import_default 'true')` — Expected supported syntax (DO blocks are not supported yet: their body is PL/pgSQL, so write the statements directly) at 2:3, found " $$BEGIN EXECUTE"
-- IMPORT FOREIGN SCHEMA … OPTIONS ( option 'value' [, ...] ): `IMPORT FOREIGN SCHEMA obj_remote FROM SERVER obj_pg INTO obj_local OPTIONS (import_default 'true', import_not_null 'false')` — Expected supported syntax (DO blocks are not supported yet: their body is PL/pgSQL, so write the statements directly) at 2:3, found " $$BEGIN EXECUTE"
+- IMPORT FOREIGN SCHEMA … FROM SERVER … INTO: `IMPORT FOREIGN SCHEMA obj_remote FROM SERVER obj_pg INTO obj_local` — setup statement 2: DO: the body is code in another language, which replay does not read; write the statements directly
+- IMPORT FOREIGN SCHEMA … { LIMIT TO \| EXCEPT } ( table_name [, ...] ): `IMPORT FOREIGN SCHEMA obj_remote LIMIT TO (obj_rt) FROM SERVER obj_pg INTO obj_local` — setup statement 2: DO: the body is code in another language, which replay does not read; write the statements directly
+- IMPORT FOREIGN SCHEMA … { LIMIT TO \| EXCEPT } ( table_name [, ...] ): `IMPORT FOREIGN SCHEMA obj_remote LIMIT TO (obj_rt, obj_rt2) FROM SERVER obj_pg INTO obj_local` — setup statement 2: DO: the body is code in another language, which replay does not read; write the statements directly
+- IMPORT FOREIGN SCHEMA … { LIMIT TO \| EXCEPT } ( table_name [, ...] ): `IMPORT FOREIGN SCHEMA obj_remote EXCEPT (obj_rt) FROM SERVER obj_pg INTO obj_local` — setup statement 2: DO: the body is code in another language, which replay does not read; write the statements directly
+- IMPORT FOREIGN SCHEMA … OPTIONS ( option 'value' [, ...] ): `IMPORT FOREIGN SCHEMA obj_remote FROM SERVER obj_pg INTO obj_local OPTIONS (import_default 'true')` — setup statement 2: DO: the body is code in another language, which replay does not read; write the statements directly
+- IMPORT FOREIGN SCHEMA … OPTIONS ( option 'value' [, ...] ): `IMPORT FOREIGN SCHEMA obj_remote FROM SERVER obj_pg INTO obj_local OPTIONS (import_default 'true', import_not_null 'false')` — setup statement 2: DO: the body is code in another language, which replay does not read; write the statements directly
 
 </details>
 
@@ -1863,22 +1863,22 @@ Model defects: none.
 
 | Form | Status | Parsed | Model | Modelled |
 | ---- | ------ | ------ | ----- | -------- |
-| [DO code](https://www.postgresql.org/docs/18/sql-do.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [DO LANGUAGE lang_name code](https://www.postgresql.org/docs/18/sql-do.html) | missing | 0 / 1 | not modelled | 0 / 1 |
-| [DO code LANGUAGE lang_name](https://www.postgresql.org/docs/18/sql-do.html) | missing | 0 / 1 | not modelled | 0 / 1 |
-| [CALL name ( [ argument ] [, ...] )](https://www.postgresql.org/docs/18/sql-call.html) | missing | 0 / 5 | not modelled | 0 / 5 |
+| [DO code](https://www.postgresql.org/docs/18/sql-do.html) | covered | 2 / 2 | modelled | 2 / 2 |
+| [DO LANGUAGE lang_name code](https://www.postgresql.org/docs/18/sql-do.html) | covered | 1 / 1 | modelled | 1 / 1 |
+| [DO code LANGUAGE lang_name](https://www.postgresql.org/docs/18/sql-do.html) | covered | 1 / 1 | modelled | 1 / 1 |
+| [CALL name ( [ argument ] [, ...] )](https://www.postgresql.org/docs/18/sql-call.html) | covered | 5 / 5 | modelled | 5 / 5 |
 
-<details><summary>Probes not parsed yet</summary>
+<details><summary>Refused by design</summary>
 
-- DO code: `DO $$BEGIN PERFORM 1; END$$;`
-- DO code: `DO 'BEGIN NULL; END';`
-- DO LANGUAGE lang_name code: `DO LANGUAGE plpgsql $$BEGIN NULL; END$$;`
-- DO code LANGUAGE lang_name: `DO $$BEGIN NULL; END$$ LANGUAGE plpgsql;`
-- CALL name ( [ argument ] [, ...] ): `CALL st_p();`
-- CALL name ( [ argument ] [, ...] ): `CALL st_p2(1);`
-- CALL name ( [ argument ] [, ...] ): `CALL public.st_p2(1);`
-- CALL name ( [ argument ] [, ...] ): `CALL st_p2(x => 1);`
-- CALL name ( [ argument ] [, ...] ): `CALL st_p3(1, NULL);`
+- DO code: `DO $$BEGIN PERFORM 1; END$$;` — OpaqueStatement: DO: the body is code in another language, which replay does not read; write the statements directly
+- DO code: `DO 'BEGIN NULL; END';` — OpaqueStatement: DO: the body is code in another language, which replay does not read; write the statements directly
+- DO LANGUAGE lang_name code: `DO LANGUAGE plpgsql $$BEGIN NULL; END$$;` — OpaqueStatement: DO: the body is code in another language, which replay does not read; write the statements directly
+- DO code LANGUAGE lang_name: `DO $$BEGIN NULL; END$$ LANGUAGE plpgsql;` — OpaqueStatement: DO: the body is code in another language, which replay does not read; write the statements directly
+- CALL name ( [ argument ] [, ...] ): `CALL st_p();` — OpaqueStatement: CALL public.st_p: a procedure may commit or roll back inside, which replay cannot see; write the statements directly
+- CALL name ( [ argument ] [, ...] ): `CALL st_p2(1);` — OpaqueStatement: CALL public.st_p2: a procedure may commit or roll back inside, which replay cannot see; write the statements directly
+- CALL name ( [ argument ] [, ...] ): `CALL public.st_p2(1);` — OpaqueStatement: CALL public.st_p2: a procedure may commit or roll back inside, which replay cannot see; write the statements directly
+- CALL name ( [ argument ] [, ...] ): `CALL st_p2(x => 1);` — OpaqueStatement: CALL public.st_p2: a procedure may commit or roll back inside, which replay cannot see; write the statements directly
+- CALL name ( [ argument ] [, ...] ): `CALL st_p3(1, NULL);` — OpaqueStatement: CALL public.st_p3: a procedure may commit or roll back inside, which replay cannot see; write the statements directly
 
 </details>
 

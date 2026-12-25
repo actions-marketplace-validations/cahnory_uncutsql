@@ -18,7 +18,7 @@ Ranked by schemas blocked, then occurrences, then name. Environment forms are li
 
 | Rank | Form                              | Schemas | Occurrences |
 | ---- | --------------------------------- | ------- | ----------- |
-| 1    | `DO`                              | 4       | 115         |
+| 1    | `model: OpaqueStatement`          | 4       | 115         |
 | 2    | `model: UndeclaredType`           | 2       | 17          |
 | 3    | `model: StatementAfterCommit`     | 1       | 36          |
 | 4    | `model: UndeclaredOperatorClass`  | 1       | 14          |
@@ -44,7 +44,7 @@ Ranked by schemas blocked, then occurrences, then name. Environment forms are li
 
 | Rank | Form                              | Schemas | Occurrences |
 | ---- | --------------------------------- | ------- | ----------- |
-| 1    | `DO`                              | 4       | 115         |
+| 1    | `model: OpaqueStatement`          | 4       | 115         |
 | 2    | `model: UndeclaredType`           | 4       | 37          |
 | 3    | `model: UndeclaredRole`           | 2       | 143         |
 | 4    | `model: StatementAfterCommit`     | 1       | 36          |
@@ -70,16 +70,16 @@ Session and ownership forms (`SET`, `set_config`, `OWNER TO`, `GRANT`, `REVOKE`,
 | ------------------- | ------- | ----------- | ------------ | ----------- | ---------- | -------- | -------- | -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
 | atuin-server        | ddl     | application | MIT          | 14          | 35         | 0        | yes      | valid on 18.7                                                                                      | round-trips on 18.7                                           |
 | danbooru            | pg_dump | rails       | BSD-2-Clause | unspecified | 844        | 0        | yes      | valid on 18.7                                                                                      | omissions on 18.7: 36 unsupported, 363 dependent              |
-| dittofeed           | ddl     | drizzle     | MIT          | 15          | 193        | 80       | no       | valid on 18.7                                                                                      | round-trips on 18.7                                           |
+| dittofeed           | ddl     | drizzle     | MIT          | 15          | 193        | 0        | no       | valid on 18.7                                                                                      | round-trips on 18.7                                           |
 | feedbin             | pg_dump | rails       | MIT          | unspecified | 345        | 0        | yes      | valid on 18.7                                                                                      | omissions on 18.7: 1 unsupported                              |
 | graphile-starter    | pg_dump | other       | MIT          | 13.4        | 289        | 0        | no       | valid on 18.7                                                                                      | omissions on 18.7: 15 unsupported, 23 unmanaged, 30 dependent |
-| harbor              | ddl     | application | Apache-2.0   | 15          | 420        | 28       | no       | invalid on 18.7: harbor/0030_2.0.0_schema.up.sql:22:1: relation "schema_migrations" does not exist | not checked                                                   |
+| harbor              | ddl     | application | Apache-2.0   | 15          | 420        | 0        | no       | invalid on 18.7: harbor/0030_2.0.0_schema.up.sql:22:1: relation "schema_migrations" does not exist | not checked                                                   |
 | hatchet             | ddl     | application | MIT          | 15          | 637        | 0        | no       | valid on 18.7                                                                                      | omissions on 18.7: 181 unsupported, 5 dependent               |
 | hoppscotch          | ddl     | prisma      | MIT          | 15          | 125        | 0        | yes      | valid on 18.7                                                                                      | round-trips on 18.7                                           |
-| nextjs-saas-starter | ddl     | drizzle     | MIT          | 16          | 11         | 6        | no       | valid on 18.7                                                                                      | round-trips on 18.7                                           |
+| nextjs-saas-starter | ddl     | drizzle     | MIT          | 16          | 11         | 0        | no       | valid on 18.7                                                                                      | round-trips on 18.7                                           |
 | pagila              | pg_dump | other       | PostgreSQL   | 12.11       | 388        | 0        | no       | unverified on 18.7: extension "vector" not available on the server                                 | not checked                                                   |
 | supabase-postgres   | pg_dump | other       | PostgreSQL   | 17.12       | 80         | 2        | no       | unverified on 18.7: extension "supabase_vault" not available on the server                         | not checked                                                   |
 | temporal            | ddl     | application | MIT          | 12          | 43         | 0        | yes      | valid on 18.7                                                                                      | round-trips on 18.7                                           |
-| temporal-visibility | ddl     | application | MIT          | 12          | 79         | 1        | no       | valid on 18.7                                                                                      | omissions on 18.7: 1 unsupported, 76 dependent                |
+| temporal-visibility | ddl     | application | MIT          | 12          | 79         | 0        | no       | valid on 18.7                                                                                      | omissions on 18.7: 1 unsupported, 76 dependent                |
 | umami               | ddl     | prisma      | MIT          | 15          | 216        | 0        | yes      | valid on 18.7                                                                                      | omissions on 18.7: 5 unsupported                              |
 | vercel-ai-chatbot   | ddl     | drizzle     | Apache-2.0   | unspecified | 7          | 0        | yes      | valid on 18.7                                                                                      | round-trips on 18.7                                           |

@@ -206,6 +206,8 @@ const label = (fn: DatabaseFunction): string =>
 const plural = (count: number | undefined): string =>
   count === undefined ? "(*)" : `${count} argument${count === 1 ? "" : "s"}`;
 
+export { plural as argumentsWithPlural, label as overloadLabel };
+
 const returnsOf = (fn: DatabaseFunction): Record_ => {
   const returns: unknown = fn.definition["returns"];
   return isRecord(returns) ? returns : {};

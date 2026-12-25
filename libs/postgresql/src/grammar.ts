@@ -246,6 +246,8 @@ import { refreshMaterializedViewRule } from "./codecs/refresh-materialized-view.
 import type { RefreshMaterializedView } from "./codecs/refresh-materialized-view.ts";
 import { alterRoleRule, createRoleRule, dropRoleRule } from "./codecs/role.ts";
 import type { AlterRoleStatement, CreateRole, DropRole } from "./codecs/role.ts";
+import { callRule, doRule } from "./codecs/routine-calls.ts";
+import type { Call, Do } from "./codecs/routine-calls.ts";
 import { alterRuleRule, createRuleRule, dropRuleRule } from "./codecs/rule.ts";
 import type { AlterRuleRename, CreateRule, DropRule } from "./codecs/rule.ts";
 import {
@@ -393,6 +395,7 @@ export interface PostgresqlGrammar {
   readonly analyze: Codec<Analyze>;
   /** `BEGIN`. */
   readonly begin: Codec<Begin>;
+  readonly call: Codec<Call>;
   readonly checkpoint: Codec<Checkpoint>;
   /** One column constraint, with its optional `CONSTRAINT name`. */
   readonly closeCursor: Codec<CloseStatement>;
@@ -501,6 +504,7 @@ export interface PostgresqlGrammar {
   /** `DELETE FROM [ONLY] [schema.]name [[AS] alias] [USING item] [WHERE condition]`. */
   readonly deleteStatement: Codec<Delete>;
   readonly discard: Codec<Discard>;
+  readonly doStatement: Codec<Do>;
   readonly dropAccessMethod: Codec<DropAccessMethod>;
   /** `DROP CAST [IF EXISTS] (source AS target) [CASCADE | RESTRICT]`. */
   readonly dropCast: Codec<DropCast>;
@@ -815,6 +819,8 @@ export const assemblePostgresqlGrammar = (rules: PostgresqlGrammarRules): Postgr
   const unlisten = unlistenRule(names);
   const vacuum = vacuumRule(names);
   const checkpoint = checkpointRule();
+  const call = callRule(primary);
+  const doStatement = doRule(names);
   const discard = discardRule();
   const load = loadRule();
   const sequencePositionCopy = sequencePositionCopyRule({ expression, names });
@@ -1053,6 +1059,7 @@ export const assemblePostgresqlGrammar = (rules: PostgresqlGrammarRules): Postgr
       alterView,
       analyze,
       begin,
+      call,
       checkpoint,
       closeCursor,
       cluster,
@@ -1107,6 +1114,7 @@ export const assemblePostgresqlGrammar = (rules: PostgresqlGrammarRules): Postgr
       declareExternalType,
       deleteStatement,
       discard,
+      doStatement,
       dropAccessMethod,
       dropCast,
       dropCollation,
@@ -1208,6 +1216,7 @@ export const assemblePostgresqlGrammar = (rules: PostgresqlGrammarRules): Postgr
     alterView,
     analyze,
     begin,
+    call,
     checkpoint,
     closeCursor,
     cluster,
@@ -1266,6 +1275,7 @@ export const assemblePostgresqlGrammar = (rules: PostgresqlGrammarRules): Postgr
     defaultExpression,
     deleteStatement,
     discard,
+    doStatement,
     dropAccessMethod,
     dropCast,
     dropCollation,

@@ -1,5 +1,5 @@
 // The data statements of migrations (ADR 0046 Decision 1, ADR 0054 Decision 5.1): UPDATE, DELETE,
-// TRUNCATE, the SET, VALUES and ON CONFLICT parts of INSERT, RETURNING, and the refusal of DO.
+// TRUNCATE, the SET, VALUES and ON CONFLICT parts of INSERT, and RETURNING.
 import { Effect } from "effect";
 
 import { encodeError, located, make, parseError } from "@uncutsql/codec";
@@ -857,7 +857,3 @@ export const truncateRule = (names: PostgresNames): Codec<Truncate> =>
         }),
     }),
   );
-
-/** The message of the `DO` refusal. */
-export const doRefusal =
-  "supported syntax (DO blocks are not supported yet: their body is PL/pgSQL, so write the statements directly)";

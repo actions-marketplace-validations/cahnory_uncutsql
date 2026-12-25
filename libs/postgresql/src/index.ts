@@ -352,6 +352,7 @@ export type {
   Execute,
   PreparedCall,
 } from "./codecs/prepared.ts";
+export type { Call, Do } from "./codecs/routine-calls.ts";
 export type {
   Insert,
   LockTable,

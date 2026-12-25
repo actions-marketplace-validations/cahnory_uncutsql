@@ -209,6 +209,7 @@ import { resultCount } from "./codecs/query/result-count.ts";
 import { isCteWrite } from "./codecs/query/types.ts";
 import type { Query, WithClause } from "./codecs/query/types.ts";
 import type { RefreshMaterializedView } from "./codecs/refresh-materialized-view.ts";
+import type { Call, Do } from "./codecs/routine-calls.ts";
 import type { AlterRuleRename, CreateRule, DropRule, RuleAction } from "./codecs/rule.ts";
 import type { Statement } from "./codecs/schema.ts";
 import type { SecurityLabel } from "./codecs/security-label.ts";
@@ -827,9 +828,10 @@ import {
   preparedColumns,
   preparedParameterTypes,
   resultChanged,
+  valuesProblem,
   withPreparedStatements,
 } from "./model/prepared-statements.ts";
-import type { PreparedFacts } from "./model/prepared-statements.ts";
+import type { ArgumentScope, PreparedFacts } from "./model/prepared-statements.ts";
 import { changePrivileges, isClusterPrivileges } from "./model/privilege-statements.ts";
 import { privilegeVerb, targetObjects } from "./model/privilege-targets.ts";
 import {
@@ -876,6 +878,7 @@ import {
   withoutOwner,
 } from "./model/roles.ts";
 import type { RoleHolders } from "./model/roles.ts";
+import { callProblem, doProblem } from "./model/routine-calls.ts";
 import {
   transformId,
   transformText,
@@ -2538,6 +2541,7 @@ const statementIdentity = (statement: Statement): TableIdentity => {
         : { name: statement.name ?? "" };
     case "Checkpoint":
     case "Discard":
+    case "Do":
     case "Listen":
     case "Load":
     case "Notify":
@@ -14780,19 +14784,52 @@ const replayWalk = (
       const location = statementLocation(statements, position);
       return `${location.document ?? 0}:${at ?? location.statement}`;
     };
+    /** What the values of an `EXECUTE` or a `CALL` are checked against. */
+    const argumentScope = (): ArgumentScope => {
+      const schema = modelUserTypes<DatabaseSchema>(declaredSchema());
+      return {
+        aggregates: [...functions.values()].filter(isAggregate),
+        analyse: (query) => analysed(query),
+        casts: schema.casts,
+        declaresFunction: (called) => [...functions.values()].some((fn) => fn.name === called),
+        domains: schema.domains,
+      };
+    };
+    /**
+     * `DO` and `CALL` (ADR 0075 Decision 12): the names are checked, then the statement is refused,
+     * with no effect.
+     */
+    const routineCall = (statement: Call | Do) => {
+      const identity = statementIdentity(statement);
+      let problem: { readonly code: string; readonly message: string } | undefined;
+      let subject = "DO";
+      let reason = "the body is code in another language, which replay does not read";
+      if (statement._tag === "Do") {
+        problem = doProblem(statement, languageScope());
+      } else {
+        subject = `CALL ${identity.schema}.${identity.name}`;
+        reason = "a procedure may commit or roll back inside, which replay cannot see";
+        const values = valuesProblem(statement.arguments, "CALL argument", argumentScope());
+        problem =
+          values === undefined
+            ? callProblem(statement, {
+                extensions: extensionScope,
+                routines: [...callScope.earlier()],
+                used: (fn) => uses.function(fn),
+              })
+            : { code: values.code, message: `${subject}: ${values.message}` };
+      }
+      if (problem !== undefined) {
+        report(identity, problem.code, problem.message);
+      }
+      report(identity, OpaqueStatement, `${subject}: ${reason}; write the statements directly`);
+    };
     /** Why the `EXECUTE` at `position` cannot run `statement`, its prepared statement. */
     const executeProblem = (statement: Statement, position: number) => {
       const { call, name } = preparedUse(statements, position)!;
       const facts = preparedFacts.get(preparedKey(position, call!.preparedAt));
-      const schema = modelUserTypes<DatabaseSchema>(declaredSchema());
       const problem =
-        argumentProblem(call!, name, facts?.types ?? [], {
-          aggregates: [...functions.values()].filter(isAggregate),
-          analyse: (query) => analysed(query),
-          casts: schema.casts,
-          declaresFunction: (called) => [...functions.values()].some((fn) => fn.name === called),
-          domains: schema.domains,
-        }) ??
+        argumentProblem(call!, name, facts?.types ?? [], argumentScope()) ??
         resultChanged(
           facts?.columns,
           facts &&
@@ -15778,6 +15815,12 @@ const replayWalk = (
           }
           applied?.();
         }
+        locate(before, position);
+        continue;
+      }
+      if (statement._tag === "Call" || statement._tag === "Do") {
+        routineCall(statement);
+        concluded?.();
         locate(before, position);
         continue;
       }

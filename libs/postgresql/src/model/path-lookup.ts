@@ -5,6 +5,7 @@ import type { DatabaseCollation, DatabaseExtension } from "@uncutsql/core";
 import { isRecord } from "@uncutsql/core/utils";
 
 import type { AggregateSignature } from "../codecs/create-aggregate.ts";
+import type { Expression } from "../codecs/expression/types.ts";
 import type { Structure } from "./alterations.ts";
 import {
   builtinConversions,
@@ -21,9 +22,10 @@ import { extensionSchema } from "./extensions/declarations.ts";
 import type { ExtensionEntry } from "./extensions/entry.ts";
 import { acceptsExtensionCall } from "./extensions/functions.ts";
 import { accepts, argumentCount } from "./function-calls.ts";
-import { aggregateInputs, typeValue } from "./functions.ts";
+import { aggregateInputs, isProcedure, typeValue } from "./functions.ts";
 import { operatorClassNames } from "./operator-classes.ts";
 import { operatorOperands } from "./operators.ts";
+import { takesArguments } from "./routine-calls.ts";
 import type { NameKind } from "./statement-names.ts";
 import { resolutionLabel, resolutionType } from "./type-resolution.ts";
 
@@ -39,8 +41,11 @@ export interface LookupScope {
 
 /** What a use of a routine or an operator says about the one it needs. */
 type Use =
-  /** A call, or an operator in an expression, by its number of arguments. */
-  | { readonly count: number }
+  /**
+   * A call, or an operator in an expression, by its number of arguments; `called` holds those of
+   * a `CALL`, which the `OUT` parameters of a procedure take too.
+   */
+  | { readonly called?: readonly Expression[]; readonly count: number }
   /** A reference by the input types, as a signature writes them. */
   | { readonly types: readonly string[] }
   /** Only the name is written. */
@@ -81,6 +86,10 @@ const useOf = (kind: NameKind, node: Readonly<Record<string, unknown>> | undefin
   }
   if (tag === "FunctionCall") {
     return { count: argumentCount(node) ?? 0 };
+  }
+  if (tag === "Call") {
+    const called = node["arguments"] as readonly Expression[];
+    return { called, count: called.length };
   }
   if (isRecord(node["signature"])) {
     const found = aggregateInputs(node["signature"] as unknown as AggregateSignature);
@@ -129,7 +138,15 @@ const functionsIn = (
   return [
     ...[...structure.functions.values(), ...structure.declaredExternalFunctions]
       .filter((fn) => fn.identity.schema === schema && fn.name === name)
-      .map((fn) => candidate(fn.signature.map(modelKey), use, accepts(fn, count))),
+      .map((fn) =>
+        candidate(
+          fn.signature.map(modelKey),
+          use,
+          use !== undefined && "count" in use && use.called !== undefined && isProcedure(fn)
+            ? takesArguments(fn, use.called)
+            : accepts(fn, count),
+        ),
+      ),
     ...(extended ? extensionsIn(scope, schema) : []).flatMap((entry) =>
       entry.functions
         .filter((fn) => fn.name === name)

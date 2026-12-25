@@ -1236,6 +1236,9 @@ const walk = (
       case "Deallocate":
       case "DeallocateAll":
       case "Fetch":
+      // A procedure name is no schema object here, and a `DO` body is another language.
+      case "Call":
+      case "Do":
       case "Listen":
       case "Load":
       case "Notify":

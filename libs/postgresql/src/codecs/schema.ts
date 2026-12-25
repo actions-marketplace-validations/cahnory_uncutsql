@@ -39,7 +39,6 @@ import type { AlterType, CreateType } from "./create-type.ts";
 import { createViewModifiers } from "./create-view.ts";
 import type { CreateView } from "./create-view.ts";
 import type { CloseStatement, DeclareCursor, Fetch } from "./cursor.ts";
-import { doRefusal } from "./data-statements.ts";
 import type { Delete, Truncate, Update } from "./data-statements.ts";
 import type { AlterDatabaseStatement, CreateDatabase, DropDatabase } from "./database.ts";
 import type {
@@ -98,6 +97,7 @@ import type { AlterPublication, CreatePublication, DropPublication } from "./pub
 import type { WithClause } from "./query/types.ts";
 import type { RefreshMaterializedView } from "./refresh-materialized-view.ts";
 import type { AlterRoleStatement, CreateRole, DropRole } from "./role.ts";
+import type { Call, Do } from "./routine-calls.ts";
 import type { AlterRuleRename, CreateRule, DropRule } from "./rule.ts";
 import type { SecurityLabel } from "./security-label.ts";
 import type { Discard, Listen, Load, Notify, Unlisten } from "./session-commands.ts";
@@ -166,7 +166,9 @@ export type Statement =
   | DeallocateStatement
   | DeclareCursor
   | Fetch
+  | Call
   | CloseStatement
+  | Do
   | Vacuum
   | Analyze
   | Cluster
@@ -504,6 +506,7 @@ export interface PostgresqlStatementMembers {
   readonly STATEMENT_ANALYSE: StatementMember<Analyze>;
   readonly STATEMENT_ANALYZE: StatementMember<Analyze>;
   readonly STATEMENT_BEGIN: StatementMember<Begin>;
+  readonly STATEMENT_CALL: StatementMember<Call>;
   readonly STATEMENT_CHECKPOINT: StatementMember<Checkpoint>;
   readonly STATEMENT_CLOSE: StatementMember<CloseStatement>;
   readonly STATEMENT_CLUSTER: StatementMember<Cluster>;
@@ -513,6 +516,7 @@ export interface PostgresqlStatementMembers {
   readonly STATEMENT_DEALLOCATE: StatementMember<DeallocateStatement>;
   readonly STATEMENT_DELETE: StatementMember<Delete>;
   readonly STATEMENT_DISCARD: StatementMember<Discard>;
+  readonly STATEMENT_DO: StatementMember<Do>;
   readonly STATEMENT_END: StatementMember<CommitStatement>;
   readonly STATEMENT_EXECUTE: StatementMember<Execute>;
   readonly STATEMENT_FETCH: StatementMember<Fetch>;
@@ -816,6 +820,7 @@ export const postgresqlStatementMembers = (codecs: {
   readonly alterView: Codec<AlterView>;
   readonly analyze: Codec<Analyze>;
   readonly begin: Codec<Begin>;
+  readonly call: Codec<Call>;
   readonly checkpoint: Codec<Checkpoint>;
   readonly closeCursor: Codec<CloseStatement>;
   readonly cluster: Codec<Cluster>;
@@ -870,6 +875,7 @@ export const postgresqlStatementMembers = (codecs: {
   readonly declareExternalType: Codec<DeclareExternalType>;
   readonly deleteStatement: Codec<Delete>;
   readonly discard: Codec<Discard>;
+  readonly doStatement: Codec<Do>;
   readonly dropAccessMethod: Codec<DropAccessMethod>;
   readonly dropCast: Codec<DropCast>;
   readonly dropCollation: Codec<DropCollation>;
@@ -1423,6 +1429,7 @@ export const postgresqlStatementMembers = (codecs: {
     STATEMENT_ANALYSE: analyze,
     STATEMENT_ANALYZE: analyze,
     STATEMENT_BEGIN: begin,
+    STATEMENT_CALL: { codec: codecs.call, modifiers: [], tags: { Call: true } },
     STATEMENT_CHECKPOINT: { codec: codecs.checkpoint, modifiers: [], tags: { Checkpoint: true } },
     STATEMENT_CLOSE: {
       codec: codecs.closeCursor,
@@ -1439,6 +1446,7 @@ export const postgresqlStatementMembers = (codecs: {
     },
     STATEMENT_DELETE: { codec: codecs.deleteStatement, modifiers: [], tags: { Delete: true } },
     STATEMENT_DISCARD: { codec: codecs.discard, modifiers: [], tags: { Discard: true } },
+    STATEMENT_DO: { codec: codecs.doStatement, modifiers: [], tags: { Do: true } },
     STATEMENT_END: commit,
     STATEMENT_EXECUTE: { codec: codecs.execute, modifiers: [], tags: { Execute: true } },
     STATEMENT_FETCH: fetch,
@@ -1777,9 +1785,6 @@ export const statementRule = (members: PostgresqlStatementMembers): Codec<Statem
           const expected = alterKeys.length > 0 ? "CREATE or ALTER" : "CREATE";
           if (create === undefined) {
             return yield* Effect.fail(parseError(start, expected));
-          }
-          if (create.word === "do") {
-            return yield* Effect.fail(parseError(create.next, doRefusal, true));
           }
           const object =
             create.word === "drop" ? word((yield* trivia.decode(create.next)).next) : undefined;

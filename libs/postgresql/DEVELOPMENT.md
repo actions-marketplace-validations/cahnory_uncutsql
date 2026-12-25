@@ -6729,3 +6729,11 @@ Every form of `LOCK` parses and replays (X1 to X4). `model/locks.ts` gives the l
 Limits: the query of a temporary view is not kept, so what it reads is not listed; an `INHERITS` child that is temporary, of a permanent or temporary parent, is not listed either (it costs nothing).
 
 Breaking: the AST is `LockTable { tables, mode, nowait? }`. The "not supported yet" refusals of `LOCK` are gone, and a relation that cannot be locked is refused with `cannot lock relation "…"`.
+
+### DO and CALL (PGS-07-3)
+
+Every form parses (`codecs/routine-calls.ts`); replay runs the checks of X10 (`model/routine-calls.ts`), reports the first that fails, then always `OpaqueStatement`, with no effect and no flow. `CALL` counts the `OUT` parameters of a procedure, here and when `search_path` chooses it; its values are checked as those of `EXECUTE`. Both run in a read-only transaction and count as a query. The driver is unchanged.
+
+Limits: procedures are chosen by name, arity and argument names, not by argument types; a `DO` in a language that an extension outside the catalog may provide is not checked.
+
+Breaking: `Do { code, language? }` and `Call { schema?, name, arguments }` are new statements; the parse refusal of `DO` is gone.

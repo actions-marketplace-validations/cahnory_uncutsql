@@ -61,6 +61,7 @@ import type {
   AlterView,
   Analyze,
   Begin,
+  Call,
   Checkpoint,
   CloseStatement,
   Cluster,
@@ -126,6 +127,7 @@ import type {
   Delete,
   DerivedTable,
   Discard,
+  Do,
   DropAccessMethod,
   DropCast,
   DropCollation,
@@ -281,6 +283,8 @@ assertType<
     | Checkpoint
     | Cluster
     | Discard
+    | Do
+    | Call
     | Listen
     | Load
     | Notify

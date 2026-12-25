@@ -531,9 +531,10 @@ To apply those migrations, also install
     or more is refused, and so is `PREPARE TRANSACTION` after `LISTEN` or `NOTIFY`, or after
     `UNLISTEN` when the script ran a `LISTEN` before it that was not rolled back. A `pg_notify`
     call or a rule's `NOTIFY` is not seen there.
-- **Not supported yet**: other statements on a temporary table, its foreign keys,
-  and `DO` blocks, refused with "DO blocks are not supported yet: their body is PL/pgSQL, so write the
-  statements directly".
+- `DO` and `CALL` are checked (the language of `DO`; the procedure of `CALL` and its arguments), then
+  refused with `OpaqueStatement`: replay cannot read a `DO` body or see a commit inside a procedure.
+  Write the statements directly.
+- **Not supported yet**: other statements on a temporary table and its foreign keys.
 - **`CREATE [UNIQUE] INDEX [CONCURRENTLY] [[IF NOT EXISTS] name] ON table [USING method] (…) [INCLUDE (…)] [NULLS [NOT] DISTINCT] [WITH (…)] [TABLESPACE name] [WHERE …]`**
   on columns or expressions, with `COLLATE`, an operator class with parameters
   (`(col opclass (param = value))`), `ASC | DESC` and `NULLS FIRST | LAST`. Without a name the
