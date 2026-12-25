@@ -374,7 +374,7 @@ for (const clause of ["CONCURRENTLY", "FINALIZE"]) {
       assert.ok(error instanceof PostgresExecutionError, String(error));
       assert.match(
         error.message,
-        new RegExp(`statement 6 is not allowed in a migration: ${detach}`),
+        new RegExp(`statement 6 is not allowed in a migration: .*: ${detach}`),
       );
       const found = await client.query("SELECT to_regclass('public.ap') AS found");
       assert.equal(found.rows[0].found, null);

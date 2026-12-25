@@ -175,8 +175,8 @@ native("apply runs the database and tablespace forms, and a refused form leaves 
       ];
       const table = "CREATE TABLE public.account (id integer)";
       for (const [refused, reason] of [
-        [`CREATE DATABASE ${database}_new`, /CREATE DATABASE cannot run/],
-        ["ALTER SYSTEM SET work_mem = '8MB'", /ALTER SYSTEM cannot run/],
+        [`CREATE DATABASE ${database}_new`, /CREATE DATABASE changes a cluster object/],
+        ["ALTER SYSTEM SET work_mem = '8MB'", /ALTER SYSTEM changes a cluster object/],
       ] as const) {
         await assert.rejects(
           Effect.runPromise(

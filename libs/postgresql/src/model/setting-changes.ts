@@ -227,7 +227,8 @@ const setConfig = (call: FunctionCall, sure: boolean): Partial<SettingEffects> =
     if (sure && "code" in found) {
       return { refusals: [found] };
     }
-    return "code" in found ? {} : { changes: [{ local: false, name, value: null }] };
+    // Only a constant `true` surely ends with the transaction.
+    return "code" in found ? {} : { changes: [{ local: local === true, name, value: null }] };
   }
   const refusal = settingRefusal(written, value);
   const refusals = refusal === undefined ? [] : [refusal];

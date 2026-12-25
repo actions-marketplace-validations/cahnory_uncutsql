@@ -8,7 +8,7 @@ import { Effect, Result } from "effect";
 import { document } from "@uncutsql/codec";
 
 import { combineDocuments } from "../src/documents.ts";
-import { dialect, grammar, schema } from "../src/index.ts";
+import { dialect, grammar, schema, settingEffects } from "../src/index.ts";
 import { commandTag } from "../src/model/command-tags.ts";
 import { sessionSettingsOf } from "../src/model/session-settings.ts";
 import { trivia } from "../src/tokens.ts";
@@ -372,4 +372,15 @@ test("set_config of role and session_authorization switches the role", () => {
   }
   assert.notEqual(owners("SET ROLE r"), owners("SET ROLE NONE"));
   assert.equal(diagnostics("SELECT set_config('role', 'q', false)")[0]?.[0], "UndeclaredRole");
+});
+
+test("a set_config that may not run once stays local only for a constant true is_local", () => {
+  for (const [isLocal, local] of [
+    ["true", true],
+    ["false", false],
+    ["v", false],
+  ] as const) {
+    const [statement] = parse(`SELECT set_config('app.x', v, ${isLocal}) FROM t`);
+    assert.deepEqual(settingEffects(statement!).changes, [{ local, name: "app.x", value: null }]);
+  }
 });

@@ -1,15 +1,11 @@
-// The script protocol of ADR 0004 Decision 3: split, envelope, allowlist and reserved names. This
+// The script protocol of ADR 0004 Decision 3: split, envelope, body classifier and reserved names. This
 // targets trusted, checksummed, generated migrations; it is not a sandbox for arbitrary SQL.
 import { Effect, Result } from "effect";
 
 import { dialect } from "@uncutsql/postgresql";
-import type {
-  AlterSubscriptionParameters,
-  AlterSubscriptionPublications,
-  CreateSubscription,
-} from "@uncutsql/postgresql";
 import { skipPostgresTrivia } from "@uncutsql/postgresql/tokens";
 
+import { bodyRefusal } from "./body.ts";
 import { PostgresExecutionError } from "./error.ts";
 import { historySchema } from "./inspect.ts";
 import type { ObjectName, StepTarget } from "./progress.ts";
@@ -241,430 +237,11 @@ const guardIndex = (tokens: readonly Token[]): number | undefined => {
   return undefined;
 };
 
-/**
- * The `COMMENT ON` target kinds of one word; {@link commentWords} are the multi-word ones. Every kind
- * `generate` writes is here, and `ROLE`, `DATABASE` and `TABLESPACE` (ADR 0074 Decision 11.1);
- * `LARGE OBJECT` is not.
- */
-const commentKinds: ReadonlySet<string> = new Set([
-  "aggregate",
-  "cast",
-  "collation",
-  "column",
-  "constraint",
-  "conversion",
-  "database",
-  "domain",
-  "extension",
-  "function",
-  "index",
-  "language",
-  "operator",
-  "policy",
-  "procedure",
-  "publication",
-  "role",
-  "routine",
-  "rule",
-  "schema",
-  "sequence",
-  "server",
-  "statistics",
-  "subscription",
-  "table",
-  "tablespace",
-  "transform",
-  "trigger",
-  "type",
-  "view",
-]);
-
-/**
- * The kinds `SECURITY LABEL ON` accepts that replay models (ADR 0073 Decision 13): the one-word
- * kinds of {@link commentKinds} that can be labelled, `ROLE`, `DATABASE` and `TABLESPACE` included.
- * `LARGE OBJECT` is not here: replay refuses it with `OpaqueStatement`.
- */
-const labelKinds: ReadonlySet<string> = new Set([
-  "aggregate",
-  "column",
-  "database",
-  "domain",
-  "function",
-  "language",
-  "procedure",
-  "publication",
-  "role",
-  "routine",
-  "schema",
-  "sequence",
-  "subscription",
-  "table",
-  "tablespace",
-  "type",
-  "view",
-]);
-
-/** The multi-word `SECURITY LABEL ON` target kinds, as their lowercase words. */
-const labelWords: readonly (readonly string[])[] = [
-  ["event", "trigger"],
-  ["foreign", "table"],
-  ["materialized", "view"],
-  // ADR 0073 Decision 13: `PROCEDURAL LANGUAGE` is `LANGUAGE`, which replay models.
-  ["procedural", "language"],
-];
-
-/** The multi-word `COMMENT ON` target kinds, as their lowercase words (`generate` writes each). */
-const commentWords: readonly (readonly string[])[] = [
-  ["access", "method"],
-  ["event", "trigger"],
-  ["foreign", "data", "wrapper"],
-  ["foreign", "table"],
-  ["materialized", "view"],
-  ["operator", "class"],
-  ["operator", "family"],
-  ["procedural", "language"],
-  ["text", "search", "configuration"],
-  ["text", "search", "dictionary"],
-  ["text", "search", "parser"],
-  ["text", "search", "template"],
-];
-
 const isSymbol = (token: Token | undefined, value: string) =>
   token?.kind === "symbol" && token.value === value;
 
-/** `CREATE`, `ALTER` or `DROP` `ROLE | USER | GROUP`, `USER MAPPING` included. */
-const isRoleStatement = (tokens: readonly Token[]): boolean =>
-  ["role", "user", "group"].includes(wordAt(tokens, 1) ?? "");
-
-/**
- * Whether the leading key words are allowed (Decision 3, step 3). The allowlist only checks those
- * key words: finalize's parse is the full check of the rest of the statement.
- */
-const allowed = (tokens: readonly Token[]): boolean => {
-  if (isSymbol(tokens[0], "(")) {
-    return true;
-  }
-  const [first, second, third, fourth] = [0, 1, 2, 3].map((index) => wordAt(tokens, index));
-  switch (first) {
-    case "create":
-      return (
-        isRoleStatement(tokens) ||
-        // ADR 0026 Decision 6: extensions are created, updated and dropped.
-        second === "extension" ||
-        second === "schema" ||
-        second === "sequence" ||
-        second === "table" ||
-        // ADR 0046 Decision 2.1: the persistence prefixes of `CREATE TABLE` in PostgreSQL's grammar,
-        // which sequences share (PGO-13-3): a temporary sequence is outside the structure.
-        ((second === "temporary" || second === "temp" || second === "unlogged") &&
-          third === "table") ||
-        (second === "unlogged" && third === "sequence") ||
-        ((second === "temporary" || second === "temp") && third === "sequence") ||
-        ((second === "global" || second === "local") &&
-          (third === "temporary" || third === "temp") &&
-          (fourth === "table" || fourth === "sequence")) ||
-        // ADR 0028 Decision 4: enum types are created, altered and dropped.
-        second === "type" ||
-        // ADR 0046 Decision 2.1: domains and collations, as the dialect parses them.
-        second === "domain" ||
-        second === "collation" ||
-        // ADR 0061 Decision 14.2: extended statistics are created, altered and dropped.
-        second === "statistics" ||
-        // ADR 0061 Decision 3: `OR REPLACE`, the persistence prefixes (as for tables) and `RECURSIVE`.
-        createsView(tokens) ||
-        // PGO-13-3: aggregates, rules and event triggers are created, altered and dropped.
-        second === "aggregate" ||
-        second === "rule" ||
-        second === "policy" ||
-        (second === "event" && third === "trigger") ||
-        createsReplaceable(tokens) ||
-        // ADR 0073 Decision 6.1: `CREATE [OR REPLACE] [TRUSTED] [PROCEDURAL] LANGUAGE`.
-        createsLanguage(tokens) ||
-        // ADR 0073 Decision 6.3: `CREATE ACCESS METHOD`.
-        (second === "access" && third === "method") ||
-        // ADR 0073 Decisions 3.1 and 4.1: `CREATE OPERATOR [CLASS | FAMILY]`.
-        isOperatorStatement(tokens) ||
-        // ADR 0073 Decision 5.1: `CREATE CAST`.
-        second === "cast" ||
-        // ADR 0073 Decision 5.4: `CREATE [DEFAULT] CONVERSION`.
-        second === "conversion" ||
-        (second === "default" && third === "conversion") ||
-        // ADR 0073 Decision 7: `CREATE TEXT SEARCH PARSER | TEMPLATE | DICTIONARY | CONFIGURATION`.
-        isTextSearchStatement(tokens) ||
-        // ADR 0073 Decision 8: `CREATE FOREIGN DATA WRAPPER | SERVER | USER MAPPING`.
-        isForeignDataStatement(tokens) ||
-        // ADR 0073 Decision 9: `CREATE FOREIGN TABLE`.
-        isForeignTableStatement(tokens) ||
-        // ADR 0073 Decisions 11 and 12: `CREATE PUBLICATION` and `CREATE SUBSCRIPTION` (the forms
-        // that need a slot are refused by `transactionRefusal`).
-        second === "publication" ||
-        second === "subscription" ||
-        (second === "materialized" && third === "view") ||
-        (second === "index" && third !== "concurrently") ||
-        (second === "unique" && third === "index" && fourth !== "concurrently")
-      );
-    case "drop":
-      return (
-        isRoleStatement(tokens) ||
-        // ADR 0074 Decision 11.1.
-        second === "owned" ||
-        second === "extension" ||
-        second === "schema" ||
-        second === "sequence" ||
-        second === "table" ||
-        second === "type" ||
-        second === "domain" ||
-        second === "collation" ||
-        second === "view" ||
-        second === "function" ||
-        second === "procedure" ||
-        second === "routine" ||
-        second === "trigger" ||
-        second === "aggregate" ||
-        second === "rule" ||
-        second === "policy" ||
-        (second === "event" && third === "trigger") ||
-        second === "statistics" ||
-        second === "language" ||
-        (second === "procedural" && third === "language") ||
-        (second === "access" && third === "method") ||
-        second === "conversion" ||
-        isOperatorStatement(tokens) ||
-        isTextSearchStatement(tokens) ||
-        isForeignDataStatement(tokens) ||
-        isForeignTableStatement(tokens) ||
-        // ADR 0073 Decision 11: `DROP PUBLICATION`; `DROP SUBSCRIPTION` is refused by
-        // `transactionRefusal`.
-        second === "publication" ||
-        second === "subscription" ||
-        // ADR 0073 Decision 5.1: `DROP CAST`.
-        second === "cast" ||
-        second === "transform" ||
-        (second === "materialized" && third === "view") ||
-        (second === "index" && third !== "concurrently")
-      );
-    case "alter":
-      return (
-        isRoleStatement(tokens) ||
-        // ADR 0074 Decision 11.1 (`SET TABLESPACE` is refused by `transactionRefusal`).
-        (second === "default" && third === "privileges") ||
-        second === "database" ||
-        second === "tablespace" ||
-        second === "extension" ||
-        second === "schema" ||
-        // ADR 0056 Decision 2.4: changed index properties.
-        second === "index" ||
-        // ADR 0061 Decision 10.1: `ALTER TRIGGER … RENAME TO` and `[NO] DEPENDS ON EXTENSION`.
-        second === "trigger" ||
-        // PGO-13-3: aggregates, rules, policies and event triggers.
-        second === "aggregate" ||
-        second === "rule" ||
-        second === "policy" ||
-        (second === "event" && third === "trigger") ||
-        (second === "table" && !detachesConcurrently(tokens)) ||
-        second === "sequence" ||
-        second === "type" ||
-        second === "domain" ||
-        second === "collation" ||
-        // ADR 0061 Decision 3.5: every form of `ALTER VIEW`.
-        second === "view" ||
-        // ADR 0061 Decision 5: every form of `ALTER MATERIALIZED VIEW`, `ALL IN TABLESPACE` included.
-        (second === "materialized" && third === "view") ||
-        // ADR 0061 Decision 7: `ALTER FUNCTION`, `ALTER PROCEDURE` and `ALTER ROUTINE`.
-        second === "function" ||
-        second === "procedure" ||
-        second === "routine" ||
-        // ADR 0061 Decision 14.2: `ALTER STATISTICS … SET STATISTICS`, `OWNER TO`, `RENAME TO`, `SET SCHEMA`.
-        second === "statistics" ||
-        // ADR 0073 Decision 6.1: `ALTER [PROCEDURAL] LANGUAGE`.
-        second === "language" ||
-        (second === "procedural" && third === "language") ||
-        // ADR 0073 Decision 5.4: `ALTER CONVERSION`.
-        second === "conversion" ||
-        // ADR 0073 Decisions 3.1 and 4.2: `ALTER OPERATOR [CLASS | FAMILY]`.
-        isOperatorStatement(tokens) ||
-        // ADR 0073 Decision 7: `ALTER TEXT SEARCH …`.
-        isTextSearchStatement(tokens) ||
-        // ADR 0073 Decision 8: `ALTER FOREIGN DATA WRAPPER | SERVER | USER MAPPING`.
-        isForeignDataStatement(tokens) ||
-        // ADR 0073 Decision 9: `ALTER FOREIGN TABLE`.
-        isForeignTableStatement(tokens) ||
-        // ADR 0073 Decisions 11 and 12: `ALTER PUBLICATION`, every form, and `ALTER SUBSCRIPTION`
-        // (the forms that need the publisher are refused by `transactionRefusal`).
-        second === "publication" ||
-        second === "subscription"
-      );
-    // ADR 0061 Decision 5.5: `REFRESH MATERIALIZED VIEW [CONCURRENTLY]` runs in the transaction.
-    case "refresh":
-      return second === "materialized" && third === "view";
-    case "lock":
-      return second === "table";
-    // ADR 0046 Decision 2.1: every data form the dialect parses: `SELECT … INTO`, data-modifying
-    // `WITH`, `RETURNING`, `MERGE` and every `TRUNCATE` form.
-    case "insert":
-      return second === "into";
-    case "update":
-      return true;
-    case "delete":
-      return second === "from";
-    case "merge":
-      return second === "into";
-    case "truncate":
-      return tokens.length > 1;
-    case "select":
-    case "table":
-    case "values":
-    case "with":
-      return true;
-    // ADR 0074 Decision 11.1: `finalize`'s parse is the full check of the form.
-    case "reassign":
-      return second === "owned";
-    case "grant":
-    case "revoke":
-      return true;
-    case "comment":
-      // ADR 0029 Decision 3 and ADR 0061 Decision 14.1: the target kinds of its Decision 1 and the
-      // kinds `generate` writes. Of the shared objects, not large objects.
-      return (
-        second === "on" &&
-        (commentKinds.has(third ?? "") ||
-          commentWords.some((words) =>
-            words.every((word, index) => wordAt(tokens, 2 + index) === word),
-          ))
-      );
-    case "security": {
-      // ADR 0073 Decision 13: `SECURITY LABEL [FOR provider] ON kind …`; of the shared objects,
-      // not large objects.
-      const on = third === "for" ? 4 : 2;
-      return (
-        second === "label" &&
-        wordAt(tokens, on) === "on" &&
-        (labelKinds.has(wordAt(tokens, on + 1) ?? "") ||
-          labelWords.some((words) =>
-            words.every((word, index) => wordAt(tokens, on + 1 + index) === word),
-          ))
-      );
-    }
-    default:
-      return false;
-  }
-};
-
-/**
- * Whether the statement is `CREATE [OR REPLACE] [[GLOBAL | LOCAL] TEMP | TEMPORARY] [RECURSIVE]
- * VIEW`: the prefixes are PostgreSQL's, and a temporary view is outside the structure as a
- * temporary table is. `finalize`'s parse is the full check of the rest.
- */
-const createsView = (tokens: readonly Token[]): boolean => {
-  const words = [1, 2, 3, 4, 5, 6].map((index) => wordAt(tokens, index));
-  let at = 0;
-  const skip = (...options: readonly (readonly string[])[]) => {
-    for (const option of options) {
-      if (option.every((word, index) => words[at + index] === word)) {
-        at += option.length;
-        return;
-      }
-    }
-  };
-  skip(["or", "replace"]);
-  skip(["global"], ["local"]);
-  skip(["temporary"], ["temp"]);
-  skip(["recursive"]);
-  return words[at] === "view";
-};
-
-/**
- * Whether the statement is `CREATE [OR REPLACE] AGGREGATE | RULE | [CONSTRAINT] TRIGGER | FUNCTION |
- * PROCEDURE`, the kinds PostgreSQL takes `OR REPLACE` for (PGO-08-1 models it for triggers). The
- * prefix is read as {@link afterOrReplace} reads it, as `createsView` does for views.
- */
-const createsReplaceable = (tokens: readonly Token[]): boolean => {
-  const at = afterOrReplace(tokens);
-  const kind = wordAt(tokens, at);
-  return (
-    kind === "aggregate" ||
-    kind === "rule" ||
-    kind === "trigger" ||
-    kind === "function" ||
-    kind === "procedure" ||
-    // ADR 0073 Decision 6.4: `CREATE [OR REPLACE] TRANSFORM`.
-    kind === "transform" ||
-    (kind === "constraint" && wordAt(tokens, at + 1) === "trigger")
-  );
-};
-
-/**
- * Whether the statement is `CREATE`, `ALTER` or `DROP OPERATOR`, `OPERATOR CLASS` or `OPERATOR
- * FAMILY` (ADR 0073 Decisions 3.1, 4.1 and 4.2).
- */
-const isOperatorStatement = (tokens: readonly Token[]): boolean => wordAt(tokens, 1) === "operator";
-
-/**
- * Whether the statement is `CREATE`, `ALTER` or `DROP` of a foreign data wrapper, a server or a user
- * mapping (ADR 0073 Decision 8).
- */
-const isForeignDataStatement = (tokens: readonly Token[]): boolean =>
-  (wordAt(tokens, 1) === "foreign" &&
-    wordAt(tokens, 2) === "data" &&
-    wordAt(tokens, 3) === "wrapper") ||
-  wordAt(tokens, 1) === "server" ||
-  (wordAt(tokens, 1) === "user" && wordAt(tokens, 2) === "mapping");
-
-/**
- * Whether the statement is `CREATE`, `ALTER` or `DROP FOREIGN TABLE` (ADR 0073 Decision 9);
- * `IMPORT FOREIGN SCHEMA` is not allowed.
- */
-const isForeignTableStatement = (tokens: readonly Token[]): boolean =>
-  wordAt(tokens, 1) === "foreign" && wordAt(tokens, 2) === "table";
-
-/**
- * Whether the statement is `CREATE`, `ALTER` or `DROP TEXT SEARCH` of a parser, template, dictionary
- * or configuration (ADR 0073 Decision 7).
- */
-const isTextSearchStatement = (tokens: readonly Token[]): boolean => {
-  const kind = wordAt(tokens, 3);
-  return (
-    wordAt(tokens, 1) === "text" &&
-    wordAt(tokens, 2) === "search" &&
-    (kind === "parser" || kind === "template" || kind === "dictionary" || kind === "configuration")
-  );
-};
-
-/** Whether the statement is `CREATE [OR REPLACE] [TRUSTED] [PROCEDURAL] LANGUAGE` (ADR 0073 Decision 6.1). */
-const createsLanguage = (tokens: readonly Token[]): boolean => {
-  let at = afterOrReplace(tokens);
-  if (wordAt(tokens, at) === "trusted") {
-    at += 1;
-  }
-  if (wordAt(tokens, at) === "procedural") {
-    at += 1;
-  }
-  return wordAt(tokens, at) === "language";
-};
-
 const isIdentifier = (token: Token | undefined) =>
   token?.kind === "word" || token?.kind === "quoted";
-
-/**
- * Whether the statement is `ALTER TABLE … DETACH PARTITION name CONCURRENTLY` or `… FINALIZE`
- * (ADR 0056 Decisions 5.6 and 5.11): PostgreSQL cannot run them in a transaction block. A quoted
- * identifier is never the keyword, and a partition named `finalize` is followed by no keyword.
- */
-const detachesConcurrently = (tokens: readonly Token[]): boolean => {
-  for (const [index, token] of tokens.entries()) {
-    if (
-      token.kind === "word" &&
-      token.value === "detach" &&
-      wordAt(tokens, index + 1) === "partition" &&
-      isIdentifier(tokens[index + 2])
-    ) {
-      const next = isSymbol(tokens[index + 3], ".") ? index + 5 : index + 3;
-      const mode = wordAt(tokens, next);
-      return mode === "concurrently" || mode === "finalize";
-    }
-  }
-  return false;
-};
 
 /**
  * Whether the statement may follow `COMMIT` (ADR 0030 Decision 4): exactly `CREATE [UNIQUE] INDEX
@@ -935,119 +512,40 @@ const touchesHistorySchema = (tokens: readonly Token[]): boolean => {
   );
 };
 
-/** The one reason of the four role switches, after the name of the form. */
-const roleSwitch = (form: string): string =>
-  `${form} changes the role of the later statements, and a migration runs as one role`;
-
-/**
- * Why the statement `parsed` cannot run in the migration transaction, or `undefined`: the
- * subscription forms of ADR 0073 Decision 12.5 and the database, tablespace and server forms of
- * ADR 0074 Decisions 8.5 and 9.2, which PostgreSQL does not run in a transaction block, and the
- * role switches of ADR 0074 Decision 12.1, which would change the role of the later statements. The
- * options are read from the parsed statement.
- */
-const transactionRefusal = (parsed: { readonly _tag: string }): string | undefined => {
-  switch (parsed._tag) {
-    case "SetRole":
-      return roleSwitch("SET ROLE");
-    case "ResetRole":
-      return roleSwitch("RESET ROLE");
-    case "SetSessionAuthorization":
-      return roleSwitch("SET SESSION AUTHORIZATION");
-    case "ResetSessionAuthorization":
-      return roleSwitch("RESET SESSION AUTHORIZATION");
-    case "CreateDatabase":
-      return "CREATE DATABASE cannot run in a transaction block";
-    case "DropDatabase":
-      return "DROP DATABASE cannot run in a transaction block";
-    case "AlterDatabaseTablespace":
-      return "ALTER DATABASE ... SET TABLESPACE cannot run in a transaction block";
-    case "CreateTablespace":
-      return "CREATE TABLESPACE cannot run in a transaction block";
-    case "DropTablespace":
-      return "DROP TABLESPACE cannot run in a transaction block";
-    case "AlterSystem":
-      return "ALTER SYSTEM cannot run in a transaction block, and it changes the server for every database";
-    case "CreateSubscription": {
-      const { parameters } = parsed as CreateSubscription;
-      return parameters?.connect === false || parameters?.createSlot === false
-        ? undefined
-        : "CREATE SUBSCRIPTION creates a replication slot: write connect = false or create_slot = false";
-    }
-    case "AlterSubscriptionRefresh":
-      return "ALTER SUBSCRIPTION ... REFRESH PUBLICATION needs the publisher";
-    case "AlterSubscriptionPublications":
-      return (parsed as AlterSubscriptionPublications).refresh === false
-        ? undefined
-        : "ALTER SUBSCRIPTION ... SET | ADD | DROP PUBLICATION refreshes the publication: write refresh = false";
-    case "AlterSubscriptionParameters": {
-      const { parameters } = parsed as AlterSubscriptionParameters;
-      return parameters.failover !== undefined
-        ? "ALTER SUBSCRIPTION ... SET (failover) changes the slot"
-        : parameters.twoPhase === false
-          ? "ALTER SUBSCRIPTION ... SET (two_phase = false) changes the slot"
-          : undefined;
-    }
-    case "DropSubscription":
-      return "DROP SUBSCRIPTION may drop a replication slot, which PostgreSQL refuses in a transaction block";
-    default:
-      return undefined;
-  }
-};
-
-/** The objects whose `CREATE`, `ALTER` or `DROP` has a form {@link transactionRefusal} refuses. */
-const refusableObjects: ReadonlySet<string> = new Set(["database", "subscription", "tablespace"]);
-
-/**
- * Refuses a form {@link transactionRefusal} names: one PostgreSQL does not run in a transaction
- * block, or a role switch.
- */
-const checkTransactionForm = (
-  statement: Statement,
-): Effect.Effect<void, PostgresExecutionError> => {
-  const [first, second] = [0, 1].map((index) => wordAt(statement.tokens, index));
-  const refusable =
-    first === "set" || first === "reset"
-      ? true
-      : first === "create" || first === "drop"
-        ? refusableObjects.has(second ?? "")
-        : first === "alter" && (second === "system" || refusableObjects.has(second ?? ""));
-  if (!refusable) {
-    return Effect.void;
-  }
-  // A statement that does not parse is left to the allowlist and to the parse that runs it.
-  return Effect.flatMap(
-    Effect.match(dialect.parse(`${statement.sql};`), {
-      onFailure: () => undefined,
-      onSuccess: (parsed) => parsed.map(transactionRefusal).find((reason) => reason !== undefined),
-    }),
-    (reason) =>
-      reason === undefined
-        ? Effect.void
-        : Effect.fail(
-            invalid(
-              `statement ${statement.number} is not allowed in a migration: ${reason}: ${excerpt(statement.sql)}`,
-            ),
-          ),
-  );
-};
-
-const checkStatement = (statement: Statement): Effect.Effect<void, PostgresExecutionError> => {
-  const guard = guardIndex(statement.tokens);
-  return Effect.andThen(
-    checkNames(statement, guard),
-    Effect.andThen(
-      checkTransactionForm(statement),
-      guard === undefined && (!allowed(statement.tokens) || touchesHistorySchema(statement.tokens))
-        ? Effect.fail(
-            invalid(
-              `statement ${statement.number} is not allowed in a migration: ${excerpt(statement.sql)}`,
-            ),
-          )
-        : Effect.void,
+/** A statement the body may not run, with why. */
+const refused = (statement: Statement, reason: string) =>
+  Effect.fail(
+    invalid(
+      `statement ${statement.number} is not allowed in a migration: ${reason}: ${excerpt(statement.sql)}`,
     ),
   );
-};
+
+// The parser's message is not printed: it may quote a password.
+const unreadable = "the PostgreSQL dialect cannot read it";
+
+/** Why the parsed statement may not run in the body, or `undefined` (`./body.ts`). */
+const parsedRefusal = (statement: Statement): Effect.Effect<string | undefined> =>
+  Effect.match(dialect.parse(`${statement.sql};`), {
+    onFailure: () => unreadable,
+    onSuccess: ([parsed, ...rest]) =>
+      parsed === undefined || rest.length > 0 ? unreadable : bodyRefusal(parsed),
+  });
+
+const checkStatement = (statement: Statement): Effect.Effect<void, PostgresExecutionError> =>
+  Effect.gen(function* () {
+    const guard = guardIndex(statement.tokens);
+    yield* checkNames(statement, guard);
+    const reason = yield* parsedRefusal(statement);
+    if (reason !== undefined) {
+      return yield* refused(statement, reason);
+    }
+    if (guard === undefined && touchesHistorySchema(statement.tokens)) {
+      return yield* refused(
+        statement,
+        `the driver keeps its tables in the schema ${historySchema}`,
+      );
+    }
+  });
 
 const isExactly = (statement: Statement | undefined, keyword: string) =>
   statement?.tokens.length === 1 && wordAt(statement.tokens, 0) === keyword;
