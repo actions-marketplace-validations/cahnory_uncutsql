@@ -64,8 +64,34 @@ const sameCodes: readonly (readonly string[])[] = [
   ],
 ];
 
+/** Set up before `BEGIN`: `l_a_idx` is the index `LIKE … INCLUDING INDEXES` copies. */
+const maintenanceSetup = [
+  "CREATE TABLE s (a integer)",
+  "CREATE INDEX i ON s (a)",
+  "CREATE TEMPORARY TABLE w (a integer PRIMARY KEY)",
+  "CREATE TEMPORARY TABLE l (LIKE s INCLUDING INDEXES)",
+];
+
 /** Each runs a `PREPARE TRANSACTION` under the gid `g`. */
 const prepares: readonly (readonly string[])[] = [
+  ...[
+    "CLUSTER w USING w_pkey",
+    "REINDEX INDEX w_pkey",
+    "REINDEX TABLE w",
+    "REINDEX INDEX l_a_idx",
+    "ANALYZE",
+  ].map((statement) => [...maintenanceSetup, "BEGIN", statement]),
+  [...maintenanceSetup, "BEGIN"],
+  [...maintenanceSetup, "BEGIN", "REINDEX TABLE s"],
+  [...maintenanceSetup, "BEGIN", "REINDEX INDEX i"],
+  ["CREATE TABLE s (a integer)", "CREATE TEMPORARY VIEW v AS SELECT 1 AS x", "BEGIN", "ANALYZE"],
+  [
+    "CREATE TABLE s (a integer)",
+    "CREATE INDEX i ON s (a)",
+    "CREATE TEMPORARY TABLE k (a integer CONSTRAINT i CHECK (a > 0))",
+    "BEGIN",
+    "REINDEX INDEX i",
+  ],
   ...["LISTEN c", "NOTIFY c"].map((statement) => ["BEGIN", statement]),
   // A session that never listened queues no `UNLISTEN`. Each script runs on a new connection.
   ["BEGIN", "UNLISTEN c"],

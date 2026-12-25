@@ -262,15 +262,44 @@ test("temporary and external tables are clustered and reindexed on their own ent
   assert.deepEqual(diagnostics(`${temporary}; CLUSTER w;`), [
     'UndeclaredIndex: CLUSTER public.w: there is no previously clustered index for table "w"',
   ]);
-  for (const sql of ["CLUSTER w USING w_pkey", "REINDEX INDEX w_pkey"]) {
-    assert.match(
-      diagnostics(`BEGIN; ${temporary}; ${sql}; PREPARE TRANSACTION 'x';`).join(),
-      /temporary/,
+  const external = "DECLARE EXTERNAL TABLE auth.users (id integer)";
+  assert.deepEqual(diagnostics(`${external}; REINDEX TABLE auth.users;`), []);
+});
+
+test("PREPARE TRANSACTION is refused when a maintenance statement operates on a temporary object", () => {
+  const setup = `CREATE TABLE s (a integer); CREATE INDEX i ON s (a); CREATE TEMPORARY TABLE w (a integer PRIMARY KEY); CREATE TEMPORARY TABLE l (LIKE s INCLUDING INDEXES)`;
+  const refused = [
+    "IncompatibleChange: cannot PREPARE a transaction that has operated on temporary objects",
+  ];
+  for (const sql of [
+    "CLUSTER w USING w_pkey",
+    "REINDEX INDEX w_pkey",
+    "REINDEX TABLE w",
+    "REINDEX INDEX l_a_idx",
+    "ANALYZE",
+  ]) {
+    assert.deepEqual(
+      diagnostics(`${setup}; BEGIN; ${sql}; PREPARE TRANSACTION 'x';`),
+      refused,
       sql,
     );
   }
-  const external = "DECLARE EXTERNAL TABLE auth.users (id integer)";
-  assert.deepEqual(diagnostics(`${external}; REINDEX TABLE auth.users;`), []);
+  assert.deepEqual(diagnostics(`${setup}; BEGIN; PREPARE TRANSACTION 'x';`), []);
+  for (const sql of ["REINDEX TABLE s", "REINDEX INDEX i"]) {
+    assert.deepEqual(diagnostics(`${setup}; BEGIN; ${sql}; PREPARE TRANSACTION 'x';`), [], sql);
+  }
+  assert.deepEqual(
+    diagnostics(
+      "CREATE TABLE s (a integer); CREATE TEMPORARY VIEW v AS SELECT 1 AS x; BEGIN; ANALYZE; PREPARE TRANSACTION 'x';",
+    ),
+    [],
+  );
+  assert.deepEqual(
+    diagnostics(
+      "CREATE TABLE s (a integer); CREATE INDEX i ON s (a); CREATE TEMPORARY TABLE k (a integer CONSTRAINT i CHECK (a > 0)); BEGIN; REINDEX INDEX i; PREPARE TRANSACTION 'x';",
+    ),
+    [],
+  );
 });
 
 test("a prepared transaction is stale after CLUSTER USING and REINDEX (TABLESPACE)", () => {

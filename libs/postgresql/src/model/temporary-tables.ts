@@ -9,6 +9,7 @@ import type { LockTable } from "../codecs/session-data.ts";
 import { namedConstraints } from "../migration/names.ts";
 import { relationKindOf } from "./alterations.ts";
 import type { Refusal, Structure } from "./alterations.ts";
+import { hasOwnIndex } from "./constraints.ts";
 import { relationIdentity } from "./identity.ts";
 import { isMaterialized } from "./views.ts";
 
@@ -130,17 +131,26 @@ export const usesTemporaries = (
   if (dropsTemporaries(statement)) {
     return temporaries.size > 0 || sequences.size > 0;
   }
-  // `CLUSTER` names its table apart, and `REINDEX INDEX` a temporary index.
+  // `REINDEX` names a temporary table or index apart; `ANALYZE` without a table list processes the
+  // temporary tables (not the views, which it skips). `CLUSTER` is matched by `visit` below.
   if (
-    (statement._tag === "Cluster" &&
-      statement.table !== undefined &&
-      temporaryOf(temporaries, statement.schema, statement.table) !== undefined) ||
+    (statement._tag === "Reindex" &&
+      statement.kind === "TABLE" &&
+      statement.name !== undefined &&
+      temporaryOf(temporaries, statement.schema, statement.name) !== undefined) ||
     (statement._tag === "Reindex" &&
       statement.kind === "INDEX" &&
       (statement.schema === undefined || statement.schema === temporarySchema) &&
-      [...temporaries.values()].some(({ table }) =>
-        namedConstraints(table).some((item) => item.name === statement.name),
-      ))
+      [...temporaries.values()].some(
+        ({ table }) =>
+          table.indexes?.some((index) => index.name === statement.name) === true ||
+          namedConstraints(table).some(
+            (item) => item.name === statement.name && hasOwnIndex(item.kind),
+          ),
+      )) ||
+    (statement._tag === "Analyze" &&
+      statement.tables === undefined &&
+      [...temporaries.values()].some(({ view }) => view !== true))
   ) {
     return true;
   }

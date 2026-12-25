@@ -6287,7 +6287,7 @@ In every document (ADR 0075 Decision 4; `transactionRules` in `database.ts`; `te
 - **Holds** are read from the statements (`model/transactions.ts`): which `COMMIT PREPARED` applies which `PREPARE TRANSACTION` (`applies`, `committedBy`), and the duplicate, unknown and stale gid refusals. A gid is stale once a structural statement stands after its `PREPARE TRANSACTION`, another `COMMIT PREPARED` of structural changes included. Structural: every statement outside `nonStructural`, so `DECLARE EXTERNAL` and temporary object DDL too.
 - **State:** `PREPARE TRANSACTION` saves the state reached, when a `COMMIT PREPARED` applies it, and restores the start. Applying it leaves the temporary objects alone and keeps the materialized views populated or emptied in between. Holds are per document, so `ReplayCopy` has none.
 - **Session:** `SET` and `SET ROLE` survive `PREPARE TRANSACTION` and `SET LOCAL` ends, as at `COMMIT` (PostgreSQL 18.7).
-- **Temporary objects** (`usesTemporaries`): the transaction created or named one.
+- **Temporary objects** (`usesTemporaries`): the transaction created or named one. `REINDEX` of a temporary table or of one of its indexes counts, and so does `ANALYZE` without a table list when a temporary table exists.
 - **Flows:** the held statements give structure flows without steps that keep their costs; `COMMIT PREPARED` gives their flows. Whole-document scans count them as declared once committed (`isDiscarded`).
 - **Limits:** a temporary sequence reached only through `nextval` is not seen as used; a gid over 200 bytes is not refused.
 - **Breaking:** the three statements are no longer `NotModelledYet`; none of PGS-02 is left.
