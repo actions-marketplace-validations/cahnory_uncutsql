@@ -209,7 +209,6 @@ Green nodes are done, yellow nodes are in progress. The task that starts a miles
 - [x] `DO` every form and `CALL` with positional, named and `OUT` arguments: names checked, then `OpaqueStatement` (Decision 12). `doRefusal` at parse goes. (PGS-07-3) Done; see [`libs/postgresql/DEVELOPMENT.md`](../../libs/postgresql/DEVELOPMENT.md#do-and-call-pgs-07-3).
 
 **Status:** done 2026-12-25; see [`EXPLAIN`, `LOCK`, `DO` and `CALL` in `libs/postgresql/DEVELOPMENT.md`](../../libs/postgresql/DEVELOPMENT.md#explain-lock-do-and-call-adr-0075-decisions-10-and-12-pgs-07).
-
 **Acceptance:** the coverage report shows `EXPLAIN`, the `LOCK` forms and `DO and CALL` covered and modelled, `DO` and `CALL` as refused by design. A native test compares the locks `LOCK` takes on a view and a partitioned table with replay's flows.
 **Depends on:** PGS-04, PGS-05, PGS-06
 **Design:** ADR 0075 Decisions 10 and 12; ADR 0053 Decision 6; ADR 0061 Decision 8.
