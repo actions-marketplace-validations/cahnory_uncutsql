@@ -204,7 +204,7 @@ Green nodes are done, yellow nodes are in progress. The task that starts a miles
 
 ### PGS-07 — `EXPLAIN`, `LOCK`, `DO` and `CALL`
 
-- [x] `EXPLAIN` every form and option; the statement checked; option combinations refused; `$n` under `GENERIC_PLAN`; `ANALYZE` gives the statement's effect, `EXPLAIN ANALYZE DECLARE` no cursor (ADR 0075 Decision 10.1 to 10.3). (PGS-07-4, PGS-07-5) Done; see [`libs/postgresql/DEVELOPMENT.md`](../../libs/postgresql/DEVELOPMENT.md#explain-analyze-pgs-07-5).
+- [x] `EXPLAIN` every form and option; the statement checked; option combinations refused; `$n` under `GENERIC_PLAN`; `ANALYZE` gives the statement's effect, `EXPLAIN ANALYZE DECLARE` no cursor (ADR 0075 Decision 10.1 to 10.3). (PGS-07-4, PGS-07-5, PGS-07-6) Done; see [`libs/postgresql/DEVELOPMENT.md`](../../libs/postgresql/DEVELOPMENT.md#explain-analyze-pgs-07-5).
 - [x] `LOCK [TABLE] [ONLY] name [*], … [IN mode MODE] [NOWAIT]`: views, descendants and partitions, cost preview per mode, 25P01 outside a transaction (Decision 10.4). (PGS-07-2) Done; limits in [`libs/postgresql/DEVELOPMENT.md`](../../libs/postgresql/DEVELOPMENT.md#lock-pgs-07-2).
 - [x] `DO` every form and `CALL` with positional, named and `OUT` arguments: names checked, then `OpaqueStatement` (Decision 12). `doRefusal` at parse goes. (PGS-07-3) Done; see [`libs/postgresql/DEVELOPMENT.md`](../../libs/postgresql/DEVELOPMENT.md#do-and-call-pgs-07-3).
 

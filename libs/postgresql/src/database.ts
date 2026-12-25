@@ -15004,6 +15004,9 @@ const replayWalk = (
           report({ name: use.name }, problem.code, problem.message);
         } else if (inner._tag !== "CreateTableAs") {
           explainedAnalysis(inner, position, "planned");
+        } else if (inner.query._tag !== "ExecutePrepared") {
+          // PostgreSQL plans the query of a prepared `SELECT` again, under `CREATE TABLE … AS EXECUTE` too.
+          data({ _tag: "QueryStatement", query: inner.query as Query }, position, "planned");
         }
       }
     };

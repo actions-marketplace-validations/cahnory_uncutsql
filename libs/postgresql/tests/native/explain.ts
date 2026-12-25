@@ -4,7 +4,7 @@
 // Registered by `native.test.ts`.
 import assert from "node:assert/strict";
 
-import { accepted, refusals, setup } from "../explain-forms.ts";
+import { accepted, missingTable, refusals, setup } from "../explain-forms.ts";
 import { rejected } from "./alter-index.ts";
 import { catalogSnapshot } from "./catalog.ts";
 import { values } from "./expand-contract.ts";
@@ -125,6 +125,15 @@ export const explainTests = (native: Native, server: NativeServer): void => {
       await client.query("BEGIN");
       await client.query("EXPLAIN CREATE TEMP TABLE x AS SELECT 1");
       assert.equal((await rejected(client, "PREPARE TRANSACTION 'x'")).code, "0A000");
+    }),
+  );
+
+  native("EXPLAIN EXECUTE: a prepared query whose table is gone is refused with 42P01", () =>
+    server.withDatabase(async (client) => {
+      await run(client, missingTable);
+      for (const sql of ["EXPLAIN EXECUTE g", "EXPLAIN CREATE TABLE x AS EXECUTE g"]) {
+        assert.equal((await rejected(client, sql)).code, "42P01", sql);
+      }
     }),
   );
 

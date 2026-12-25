@@ -9,7 +9,7 @@ import { definitions, referenceAt } from "@uncutsql/core";
 import type { SchemaDiffError } from "@uncutsql/core";
 
 import { dialect, languageService } from "../src/index.ts";
-import { accepted, refusals, setup } from "./explain-forms.ts";
+import { accepted, missingTable, refusals, setup } from "./explain-forms.ts";
 
 const parse = (sql: string) => Effect.runSync(dialect.parse(sql));
 
@@ -161,6 +161,12 @@ test("the arguments of EXPLAIN EXECUTE run", () => {
   // A call in the explained statement does not run.
   assert.equal(flowsOf(`${fn}EXPLAIN SELECT f()`).at(-1)!._tag, "StructureFlow");
   assert.deepEqual(codes("EXPLAIN EXECUTE q((SELECT 1))"), ["IncompatibleChange"]);
+});
+
+test("EXPLAIN EXECUTE checks the prepared query again, as CREATE TABLE AS EXECUTE does", () => {
+  for (const sql of ["EXPLAIN EXECUTE g", "EXPLAIN CREATE TABLE x AS EXECUTE g"]) {
+    assert.deepEqual(codes(`${missingTable}${sql}`), ["UndeclaredTable"], sql);
+  }
 });
 
 test("EXPLAIN counts as a query, and follows the transaction rules", () => {

@@ -10,6 +10,11 @@ CREATE MATERIALIZED VIEW m AS SELECT a FROM t WITH NO DATA;
 PREPARE q(integer) AS SELECT a FROM t WHERE a = $1;
 PREPARE w AS INSERT INTO t VALUES (1);\n`;
 
+/** A prepared query whose table is dropped: PostgreSQL refuses `EXPLAIN EXECUTE g` with 42P01. */
+export const missingTable = `CREATE TABLE gone (a integer);
+PREPARE g AS SELECT a FROM gone;
+DROP TABLE gone;\n`;
+
 /** Each runs on PostgreSQL after `setup` and changes nothing. */
 export const accepted: readonly string[] = [
   "EXPLAIN SELECT a FROM t",
