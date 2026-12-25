@@ -24,7 +24,13 @@ import { canonicalDatabaseSchema } from "@uncutsql/postgresql";
 import type { CatalogFingerprint } from "./catalog.ts";
 import { checkClusterStatements, readData, renderBaseline, restoreDifferences } from "./compact.ts";
 import type { ReplayedState } from "./compact.ts";
-import { redactMessage, setUpSteps, setUpTransaction, withMigrationLock } from "./connection.ts";
+import {
+  redactMessage,
+  setUpSteps,
+  setUpTransaction,
+  verifyReplicationRole,
+  withMigrationLock,
+} from "./connection.ts";
 import type { MigrationLockWait } from "./connection.ts";
 import { describeDifferences } from "./differences.ts";
 import { PostgresExecutionError } from "./error.ts";
@@ -301,12 +307,20 @@ const withCommitted = (message: string, appliedIds: readonly number[]): string =
   return `${message} ${ids} committed before this failure.`;
 };
 
-/** {@link withClient} under the migration lock, held over all the transactions of a run. */
+/**
+ * {@link withClient} under the migration lock, held over all the transactions of a run, on a
+ * session whose replication role is `origin`.
+ */
 const withLockedClient = <A, E, R>(
   target: string,
   wait: MigrationLockWait,
   use: (session: HistorySession) => Effect.Effect<A, E, R>,
-) => withClient(target, (session) => withMigrationLock(session, use(session), wait));
+) =>
+  withClient(target, (session) =>
+    Effect.flatMap(verifyReplicationRole(session), () =>
+      withMigrationLock(session, use(session), wait),
+    ),
+  );
 
 const checkpoint: MigrationExecutor<PostgresExecutionError>["checkpoint"] = (target) =>
   withClient(target, (session) => {

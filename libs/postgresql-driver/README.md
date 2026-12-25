@@ -245,12 +245,22 @@ for a Unix socket, or libpq `options`. Error messages never show the password.
   not printed. Owners, privileges and default privileges are compared too (see Owners, Privileges
   and Default privileges).
 
-- **Session settings.** Migrations run with `search_path = public`, UTF-8 and, unless you set
-  your own, a five-second `lock_timeout`, so a migration waiting on a busy table fails quickly
-  instead of blocking your application. This does not apply to the wait for another run.
-  Function bodies are not checked when a migration creates them
+- **Session settings.** The driver connects with these startup options, after your own (the
+  URL's `options`, else `PGOPTIONS`): `search_path=public`, `standard_conforming_strings=on`,
+  `client_encoding=UTF8`, `row_security=on`, an empty `default_tablespace` and
+  `default_table_access_method=heap`. They override a database or role default, and your own
+  value, for those six settings. `RESET` and `DEFAULT` give the same values. Each migration starts
+  without prepared statements, and its cursors and settings end with it.
+  Unless you set your own, `lock_timeout` is five seconds, so a migration waiting on a busy table
+  fails quickly instead of blocking your application. This does not apply to the wait for another
+  run. Function bodies are not checked when a migration creates them
   (`check_function_bodies = off`, as with pg_dump): a body error appears at the function's first
   call.
+- **`session_replication_role` must be `origin`.** `apply`, `down`, `adopt` and `compact` refuse
+  to run otherwise, before any statement, because triggers and foreign keys would not fire. Remove
+  the default: `ALTER ROLE … RESET session_replication_role`,
+  `ALTER DATABASE … RESET session_replication_role`, the server configuration, or your URL's
+  `options`.
 - **PostgreSQL 18 only.** Other server versions are refused.
 
 Applied migrations are recorded in `public.__uncutsql_migrations`, and a partly applied one in

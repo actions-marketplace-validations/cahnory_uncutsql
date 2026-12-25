@@ -18,7 +18,7 @@ import { dialect, fixedExtensionSchema } from "@uncutsql/postgresql";
 import type { DataType } from "@uncutsql/postgresql";
 
 import type { CatalogFingerprint } from "./catalog.ts";
-import { redactMessage } from "./connection.ts";
+import { redactMessage, verifyReplicationRole } from "./connection.ts";
 import { describeCause, PostgresExecutionError } from "./error.ts";
 import {
   describeServerError,
@@ -238,14 +238,20 @@ export const withReplayDatabase = <A, E, R>(
   use: (session: HistorySession) => Effect.Effect<A, E, R>,
 ): Effect.Effect<A, E | PostgresExecutionError, R> => {
   const supplied = options.replayDatabase;
+  /** `run` on a session of a replay database, after the check of its replication role. */
+  const checked =
+    <F>(run: (session: HistorySession) => Effect.Effect<A, F, R>) =>
+    (session: HistorySession) =>
+      Effect.flatMap(verifyReplicationRole(session), () => run(session));
   if (supplied !== undefined) {
-    return withClient(supplied, (session) =>
-      Effect.flatMap(checkEmpty(session), () => use(session)),
+    return withClient(
+      supplied,
+      checked((session) => Effect.flatMap(checkEmpty(session), () => use(session))),
     ).pipe(redacted(supplied));
   }
   return target === undefined
     ? fail(compactMessage)
-    : withTemporaryDatabase(target, use).pipe(redacted(target.url));
+    : withTemporaryDatabase(target, checked(use)).pipe(redacted(target.url));
 };
 
 export interface ReplayScript<M extends { readonly id: number } = { readonly id: number }> {
@@ -574,9 +580,12 @@ export const replayScripts = <M extends { readonly id: number }, E = never, R = 
   inTransaction(session, () =>
     Effect.gen(function* () {
       const outcome = run.nothingWritten ?? nothingWritten;
-      for (const setting of run.settings ?? []) {
-        yield* query(session, "Set up the replay", `SET LOCAL ${setting}`);
-      }
+      const applySettings = Effect.forEach(
+        run.settings ?? [],
+        (setting) => query(session, "Set up the replay", `SET LOCAL ${setting}`),
+        { discard: true },
+      );
+      yield* applySettings;
       yield* createStandIns(session, externals ?? {}, outcome);
       const snapshots: ReplaySnapshot<M>[] = [];
       let scope = scopeOf({ snapshot: emptySchema }, externals);
@@ -600,6 +609,8 @@ export const replayScripts = <M extends { readonly id: number }, E = never, R = 
         };
         const snapshot = yield* Effect.gen(function* () {
           scope = yield* executeUp(session, id, script, scope, statementFailure);
+          // The body's end reset every setting, those of this replay included.
+          yield* applySettings;
           for (const step of script.steps) {
             const sql = yield* transactionalStep(step);
             yield* Effect.tryPromise({

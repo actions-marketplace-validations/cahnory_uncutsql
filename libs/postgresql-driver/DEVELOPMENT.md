@@ -1071,6 +1071,23 @@ For statements after `COMMIT`, where `SET LOCAL` has no effect, `setUpSteps` set
 `standard_conforming_strings` and `client_encoding` with session-level `SET` and leaves
 `lock_timeout` to the target, before the first step of a run.
 
+Session start (ADR 0075 Decision 13.3):
+
+- **Startup options.** `createClient` (`src/connection.ts`) appends `-c name=value` for the script
+  settings, `row_security`, `default_tablespace` and `default_table_access_method` to the user's
+  options. It writes `connectionParameters.options` of the `pg.Client`, because `pg` lets the
+  connection string win over explicit configuration.
+- **Around a body** (`executeScript`): `DEALLOCATE ALL` before it; `CLOSE ALL`, `RESET ALL` and the
+  transaction settings after it (W6, W7). `replayScripts` then applies its own settings again.
+- **`session_replication_role`** (W8): `verifyReplicationRole`.
+
+W6 to W8 are in [What a migration may run](../postgresql/DEVELOPMENT.md#what-a-migration-may-run-adr-0075-decision-13-pgs-08).
+Tests: `tests/connection.test.ts`, `tests/session-start.native.test.ts`.
+
+Breaking: connections send startup options, which override database and role defaults and the same
+names in the user's options; each body starts with `DEALLOCATE ALL`; a `session_replication_role`
+other than `origin` is refused.
+
 ## Supported engine
 
 PostgreSQL 18 only. Every connection reads `server_version_num` and refuses any value that is not
