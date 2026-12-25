@@ -156,6 +156,7 @@ import {
   serverUnavailable,
   startEmbedded,
 } from "./native/server.ts";
+import { sessionCommandTests } from "./native/session-commands.ts";
 import { sessionSettingTests } from "./native/session-settings.ts";
 import { setSchemaTests } from "./native/set-schema.ts";
 import { specialSyntaxTests } from "./native/special-syntax.ts";
@@ -2258,6 +2259,7 @@ sessionSettingTests(native, server);
 preparedStatementTests(native, server);
 cursorTests(native, server);
 maintenanceTests(native, server);
+sessionCommandTests(native, server);
 copyTests(native, server);
 ownedTests(native, server);
 statisticsTests(native, server);

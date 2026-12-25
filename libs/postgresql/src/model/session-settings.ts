@@ -7,7 +7,7 @@ import { tableMethodProblem } from "./access-methods.ts";
 import type { AccessMethodScope } from "./access-methods.ts";
 import { builtinSettingParameters } from "./builtin-catalog.ts";
 import { declaresUnlistedExtension } from "./extensions/declarations.ts";
-import { settingEffects } from "./setting-changes.ts";
+import { isDiscardAll, settingEffects } from "./setting-changes.ts";
 import type { SettingChange } from "./setting-changes.ts";
 import { parameterValue, settingStartValues, splitList } from "./setting-values.ts";
 import { resolveTablespaces, tablespaceKind } from "./tablespaces.ts";
@@ -58,7 +58,7 @@ export const layeredStates = <State>(
       if (transaction.target !== undefined) {
         ({ local, session } = saved.get(transaction.target)!);
       }
-    } else {
+    } else if (!(transaction.open && isDiscardAll(statement))) {
       for (const change of changesOf(statement)) {
         if (!change.local) {
           // Each of the two values has its own `LOCAL` override.

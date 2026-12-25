@@ -924,7 +924,7 @@ import {
 import { serialColumns } from "./model/serial.ts";
 import { replicationRoleOf, sessionSettingsOf, settingNames } from "./model/session-settings.ts";
 import { constraintProblem } from "./model/set-constraints.ts";
-import { settingEffects } from "./model/setting-changes.ts";
+import { isDiscardAll, settingEffects } from "./model/setting-changes.ts";
 import { sessionSettingRefusal } from "./model/setting-values.ts";
 import {
   byStatistics,
@@ -984,6 +984,7 @@ import {
   temporalKeyProblems,
 } from "./model/temporal-keys.ts";
 import {
+  dropsTemporaries,
   endTransaction,
   externalTable,
   onCommitOf,
@@ -2278,7 +2279,7 @@ const strayParameter = (statement: Statement): number | undefined => {
   return taggedNodes(held, "ParameterReference")[0]?.["index"] as number | undefined;
 };
 
-/** Why replay does not model a maintenance or session command yet (PGS-06). */
+/** Why replay does not model a maintenance command yet (PGS-06). */
 const unmodelledCommand = ({ _tag }: Statement): string | undefined => {
   switch (_tag) {
     case "Analyze":
@@ -2287,16 +2288,13 @@ const unmodelledCommand = ({ _tag }: Statement): string | undefined => {
     case "Reindex":
     case "Vacuum":
       return "VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet";
-    case "Discard":
-    case "Listen":
-    case "Load":
-    case "Notify":
-    case "Unlisten":
-      return "DISCARD, LOAD, LISTEN, NOTIFY and UNLISTEN are not supported yet";
     default:
       return undefined;
   }
 };
+
+/** PostgreSQL's `NOTIFY_PAYLOAD_MAX_LENGTH` (`async.c`): a payload has fewer bytes. */
+const notifyPayloadLimit = 8000;
 
 /** The object a statement's diagnostics are reported on. */
 const statementIdentity = (statement: Statement): TableIdentity => {
@@ -15602,6 +15600,30 @@ const replayWalk = (
           onStatement?.(position, statement, replayState)?.();
         } else {
           report(statementIdentity(statement), refused.code, refused.message);
+        }
+        locate(before, position);
+        continue;
+      }
+      // They change no object; `DISCARD TEMP` and `ALL` drop the temporary ones.
+      if (
+        statement._tag === "Discard" ||
+        statement._tag === "Listen" ||
+        statement._tag === "Load" ||
+        statement._tag === "Notify" ||
+        statement._tag === "Unlisten"
+      ) {
+        if (
+          statement._tag === "Notify" &&
+          new TextEncoder().encode(statement.payload).length >= notifyPayloadLimit
+        ) {
+          report(statementIdentity(statement), "IncompatibleChange", "payload string too long");
+        } else if (!(isDiscardAll(statement) && transactions[position]!.open)) {
+          const applied = onStatement?.(position, statement, replayState);
+          if (dropsTemporaries(statement)) {
+            temporaries.clear();
+            temporarySequences.clear();
+          }
+          applied?.();
         }
         locate(before, position);
         continue;

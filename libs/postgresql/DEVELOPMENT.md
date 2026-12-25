@@ -6653,3 +6653,15 @@ M10. Interim state. Until the task that models a form lands, replay answers `Not
 - Left to replay: the ranges of `PARALLEL` and `BUFFER_USAGE_LIMIT`, option combinations.
 - Interim replay: `NotModelledYet`, one message for the maintenance statements and one for the session commands. The driver still refuses them. The transaction-block rules (M4) and the steps (M5) are not applied yet.
 - Breaking: these statements no longer fail to parse; `Statement` has their tags.
+
+### DISCARD, LOAD and notifications (PGS-06-3)
+
+Tests: `tests/session-commands-replay.test.ts`, `tests/native/session-commands.ts`.
+
+- `DISCARD ALL` is one entry in each reader of the session state (`isDiscardAll`, M8); none applies it in a transaction block. `DISCARD TEMP` and `ALL` empty the temporary containers, with a `TableDropped` step for each temporary table.
+- `DISCARD TEMP` stops `PREPARE TRANSACTION` only when a temporary object exists (checked natively).
+- `PREPARE TRANSACTION` refusals, in PostgreSQL's order: held cursor, temporary objects, gid in use, notifications.
+- A `NOTIFY` payload of 8000 bytes or more is `IncompatibleChange`. A rule's `NOTIFY` is not checked: PostgreSQL checks it when the rule runs.
+- Breaking: `LOAD`, `LISTEN`, `NOTIFY`, `UNLISTEN` and `DISCARD` are no longer `NotModelledYet`.
+- Limits: a `pg_notify` call and a rule's `NOTIFY` are not seen, neither for `PREPARE TRANSACTION` nor for the payload.
+- `UNLISTEN` stops `PREPARE TRANSACTION` only after a `LISTEN` of the document that was not rolled back, whatever the channel (M9).

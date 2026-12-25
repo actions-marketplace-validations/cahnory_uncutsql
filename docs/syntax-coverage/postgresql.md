@@ -8,7 +8,7 @@ Each form of the PostgreSQL 18 grammar has example statements (probes) that the 
 
 Coverage: **98.7%**. Of 1856 forms, 1831 are covered, 1 partial and 24 missing; 3914 of 3989 probes parse.
 
-Modelled: **95.9%**. Of 3989 probes, 3770 are modelled, 17 refused by design, 118 not modelled yet, 9 blocked by setup and 0 defects; 75 do not parse.
+Modelled: **96.2%**. Of 3989 probes, 3783 are modelled, 17 refused by design, 107 not modelled yet, 7 blocked by setup and 0 defects; 75 do not parse.
 
 Rejection probes: the dialect refuses 1219 of 1219.
 
@@ -90,7 +90,7 @@ Model defects: none.
 | [COPY](#copy) | 100.0% | 33 | 33 | 0 | 0 | 73 / 73 | 100.0% | 73 / 73 | 0 | 0 | 0 | 0 |
 | [Transactions](#transactions) | 100.0% | 24 | 24 | 0 | 0 | 71 / 71 | 100.0% | 71 / 71 | 2 | 0 | 0 | 0 |
 | [Session: SET, RESET, SHOW](#session-set-reset-show) | 100.0% | 23 | 23 | 0 | 0 | 61 / 61 | 100.0% | 61 / 61 | 0 | 0 | 0 | 0 |
-| [Session: DISCARD, LOAD, notifications](#session-discard-load-notifications) | 100.0% | 5 | 5 | 0 | 0 | 13 / 13 | 0.0% | 0 / 13 | 0 | 11 | 2 | 0 |
+| [Session: DISCARD, LOAD, notifications](#session-discard-load-notifications) | 100.0% | 5 | 5 | 0 | 0 | 13 / 13 | 100.0% | 13 / 13 | 0 | 0 | 0 | 0 |
 | [Prepared statements](#prepared-statements) | 100.0% | 4 | 4 | 0 | 0 | 16 / 16 | 100.0% | 16 / 16 | 0 | 0 | 0 | 0 |
 | [Cursors](#cursors) | 100.0% | 22 | 22 | 0 | 0 | 58 / 58 | 100.0% | 58 / 58 | 0 | 0 | 0 | 0 |
 | [DO and CALL](#do-and-call) | 0.0% | 4 | 0 | 0 | 4 | 0 / 9 | 0.0% | 0 / 9 | 0 | 0 | 0 | 0 |
@@ -114,7 +114,7 @@ Model defects: none.
 | [XML functions and predicates](#xml-functions-and-predicates) | 100.0% | 19 | 19 | 0 | 0 | 42 / 42 | 100.0% | 42 / 42 | 0 | 0 | 0 | 0 |
 | [SQL/JSON](#sqljson) | 100.0% | 37 | 37 | 0 | 0 | 139 / 139 | 100.0% | 139 / 139 | 0 | 0 | 0 | 0 |
 | [Data types](#data-types) | 100.0% | 122 | 122 | 0 | 0 | 160 / 160 | 100.0% | 160 / 160 | 0 | 0 | 0 | 0 |
-| **All** | 98.7% | 1856 | 1831 | 1 | 24 | 3914 / 3989 | 95.9% | 3787 / 3989 | 17 | 118 | 9 | 0 |
+| **All** | 98.7% | 1856 | 1831 | 1 | 24 | 3914 / 3989 | 96.2% | 3800 / 3989 | 17 | 107 | 7 | 0 |
 
 ## CREATE TABLE
 
@@ -1817,34 +1817,11 @@ Model defects: none.
 
 | Form | Status | Parsed | Model | Modelled |
 | ---- | ------ | ------ | ----- | -------- |
-| [DISCARD { ALL \| PLANS \| SEQUENCES \| TEMPORARY \| TEMP }](https://www.postgresql.org/docs/18/sql-discard.html) | covered | 5 / 5 | not modelled | 0 / 5 |
-| [LOAD 'filename'](https://www.postgresql.org/docs/18/sql-load.html) | covered | 2 / 2 | not modelled | 0 / 2 |
-| [LISTEN channel](https://www.postgresql.org/docs/18/sql-listen.html) | covered | 2 / 2 | not modelled | 0 / 2 |
-| [NOTIFY channel [ , payload ]](https://www.postgresql.org/docs/18/sql-notify.html) | covered | 2 / 2 | not modelled | 0 / 2 |
-| [UNLISTEN { channel \| * }](https://www.postgresql.org/docs/18/sql-unlisten.html) | covered | 2 / 2 | not modelled | 0 / 2 |
-
-<details><summary>Probes not modelled yet</summary>
-
-- DISCARD { ALL \| PLANS \| SEQUENCES \| TEMPORARY \| TEMP }: `DISCARD ALL;` — NotModelledYet: DISCARD, LOAD, LISTEN, NOTIFY and UNLISTEN are not supported yet
-- DISCARD { ALL \| PLANS \| SEQUENCES \| TEMPORARY \| TEMP }: `DISCARD PLANS;` — NotModelledYet: DISCARD, LOAD, LISTEN, NOTIFY and UNLISTEN are not supported yet
-- DISCARD { ALL \| PLANS \| SEQUENCES \| TEMPORARY \| TEMP }: `DISCARD SEQUENCES;` — NotModelledYet: DISCARD, LOAD, LISTEN, NOTIFY and UNLISTEN are not supported yet
-- DISCARD { ALL \| PLANS \| SEQUENCES \| TEMPORARY \| TEMP }: `DISCARD TEMPORARY;` — NotModelledYet: DISCARD, LOAD, LISTEN, NOTIFY and UNLISTEN are not supported yet
-- DISCARD { ALL \| PLANS \| SEQUENCES \| TEMPORARY \| TEMP }: `DISCARD TEMP;` — NotModelledYet: DISCARD, LOAD, LISTEN, NOTIFY and UNLISTEN are not supported yet
-- LOAD 'filename': `LOAD 'plpgsql';` — NotModelledYet: DISCARD, LOAD, LISTEN, NOTIFY and UNLISTEN are not supported yet
-- LOAD 'filename': `LOAD '$libdir/plpgsql';` — NotModelledYet: DISCARD, LOAD, LISTEN, NOTIFY and UNLISTEN are not supported yet
-- LISTEN channel: `LISTEN st_channel;` — NotModelledYet: DISCARD, LOAD, LISTEN, NOTIFY and UNLISTEN are not supported yet
-- LISTEN channel: `LISTEN "St Channel";` — NotModelledYet: DISCARD, LOAD, LISTEN, NOTIFY and UNLISTEN are not supported yet
-- NOTIFY channel [ , payload ]: `NOTIFY st_channel;` — NotModelledYet: DISCARD, LOAD, LISTEN, NOTIFY and UNLISTEN are not supported yet
-- NOTIFY channel [ , payload ]: `NOTIFY st_channel, 'payload';` — NotModelledYet: DISCARD, LOAD, LISTEN, NOTIFY and UNLISTEN are not supported yet
-
-</details>
-
-<details><summary>Probes blocked by setup</summary>
-
-- UNLISTEN { channel \| * }: `UNLISTEN st_channel;` — setup statement 1: DISCARD, LOAD, LISTEN, NOTIFY and UNLISTEN are not supported yet
-- UNLISTEN { channel \| * }: `UNLISTEN *;` — setup statement 1: DISCARD, LOAD, LISTEN, NOTIFY and UNLISTEN are not supported yet
-
-</details>
+| [DISCARD { ALL \| PLANS \| SEQUENCES \| TEMPORARY \| TEMP }](https://www.postgresql.org/docs/18/sql-discard.html) | covered | 5 / 5 | modelled | 5 / 5 |
+| [LOAD 'filename'](https://www.postgresql.org/docs/18/sql-load.html) | covered | 2 / 2 | modelled | 2 / 2 |
+| [LISTEN channel](https://www.postgresql.org/docs/18/sql-listen.html) | covered | 2 / 2 | modelled | 2 / 2 |
+| [NOTIFY channel [ , payload ]](https://www.postgresql.org/docs/18/sql-notify.html) | covered | 2 / 2 | modelled | 2 / 2 |
+| [UNLISTEN { channel \| * }](https://www.postgresql.org/docs/18/sql-unlisten.html) | covered | 2 / 2 | modelled | 2 / 2 |
 
 ## Prepared statements
 

@@ -7,7 +7,7 @@ import type { Statement } from "../codecs/schema.ts";
 import type { TransactionMode } from "../codecs/transaction.ts";
 import { statementLocation } from "../documents.ts";
 import { selectIntoTable } from "./query-result-types.ts";
-import { settingEffects } from "./setting-changes.ts";
+import { isDiscardAll, settingEffects } from "./setting-changes.ts";
 import { parseBoolean } from "./setting-values.ts";
 
 /** The modes of a transaction, or the session's defaults for the next ones. */
@@ -302,6 +302,20 @@ export const transactionsOf = (
   // The prepared transactions by gid, and the positions that changed the structure.
   let holds = new Map<string, Hold>();
   const changes = new Set<number>();
+  // The document's `LISTEN` statements.
+  let listens: number[] = [];
+  /**
+   * Whether `PREPARE TRANSACTION` refuses the statement at `held` (planner decision M9 of PGS-06).
+   * PostgreSQL ignores `UNLISTEN` in a session that never listened (`Async_Unlisten`).
+   */
+  const notifies = (held: number) => {
+    const tag = statements[held]!._tag;
+    return (
+      tag === "Listen" ||
+      tag === "Notify" ||
+      (tag === "Unlisten" && listens.some((listen) => listen < held && !found[listen]!.undone))
+    );
+  };
   for (const [position, statement] of statements.entries()) {
     const own = statementLocation(statements, position).document ?? 0;
     if (own !== document) {
@@ -309,6 +323,7 @@ export const transactionsOf = (
       frames = [];
       defaults = startModes;
       holds = new Map();
+      listens = [];
     }
     const open = frames.length > 0;
     const at: (typeof found)[number] = {
@@ -319,10 +334,15 @@ export const transactionsOf = (
       undone: false,
     };
     found.push(at);
+    if (statement._tag === "Listen") {
+      listens.push(position);
+    }
     if (isStructural(statement)) {
       changes.add(position);
     }
-    defaults = defaultModes(statement).reduce(withMode, defaults);
+    if (!(open && isDiscardAll(statement))) {
+      defaults = defaultModes(statement).reduce(withMode, defaults);
+    }
     if (open && takesSnapshot(statement)) {
       queried = true;
     }
@@ -382,10 +402,19 @@ export const transactionsOf = (
         }
         const { gid } = statement;
         const start = frames[0]!.at;
+        const notified = found.some(
+          (item, held) => held > start && held < position && !item.undone && notifies(held),
+        );
+        // PostgreSQL reserves the gid before it looks at the notifications.
         if (holds.has(gid)) {
           at.refused = {
             code: "IncompatibleChange",
             message: `transaction identifier "${gid}" is already in use`,
+          };
+        } else if (notified) {
+          at.refused = {
+            code: "IncompatibleChange",
+            message: "cannot PREPARE a transaction that has executed LISTEN, UNLISTEN, or NOTIFY",
           };
         } else {
           holds.set(gid, {
@@ -583,6 +612,7 @@ const blockedForms: BlockedForms = {
       ? undefined
       : { what: "CREATE SUBSCRIPTION ... WITH (create_slot = true)" },
   CreateTablespace: () => ({ what: "CREATE TABLESPACE" }),
+  Discard: (statement) => (isDiscardAll(statement) ? { what: "DISCARD ALL" } : undefined),
   DropDatabase: () => ({ what: "DROP DATABASE" }),
   DropIndex: ({ concurrently }) =>
     concurrently === true ? concurrentIndex("DROP INDEX CONCURRENTLY") : undefined,

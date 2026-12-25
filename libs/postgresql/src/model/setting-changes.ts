@@ -272,8 +272,23 @@ const characteristics = (
   }),
 });
 
+/**
+ * `DISCARD ALL`, which each reader of the session state takes as the statements PostgreSQL
+ * documents as its equivalent (planner decision M8 of PGS-06). In a transaction block it is refused
+ * and has no effect.
+ */
+export const isDiscardAll = (statement: Statement): boolean =>
+  statement._tag === "Discard" && statement.target === "ALL";
+
+const resetAll: SettingChange = { local: false, name: null, value: undefined };
+
 const effectsOf = (statement: Statement): SettingEffects => {
   switch (statement._tag) {
+    // `RESET ALL` leaves the session user and the role.
+    case "Discard":
+      return isDiscardAll(statement)
+        ? { ...none, changes: [resetAll], roles: [{ _tag: "ResetSessionAuthorization" }] }
+        : none;
     case "SetSetting":
       return setSetting(statement);
     case "ResetSetting": {
@@ -283,7 +298,7 @@ const effectsOf = (statement: Statement): SettingEffects => {
         : none;
     }
     case "ResetAllSettings":
-      return { ...none, changes: [{ local: false, name: null, value: undefined }] };
+      return { ...none, changes: [resetAll] };
     case "SetSessionCharacteristics":
       return characteristics(statement);
     case "ResetRole":

@@ -1,13 +1,13 @@
 // ADR 0075 Decision 11 (PGS-06-2): DISCARD, LOAD, LISTEN, UNLISTEN and NOTIFY parse to typed nodes
-// and are written back canonically. Replay does not model them yet.
+// and are written back canonically. Replay: `session-commands-replay.test.ts`.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { Effect, Result } from "effect";
+import { Effect } from "effect";
 
 import { document } from "@uncutsql/codec";
 
-import { dialect, schema } from "../src/index.ts";
+import { schema } from "../src/index.ts";
 import { commandTag } from "../src/model/command-tags.ts";
 import { trivia } from "../src/tokens.ts";
 
@@ -55,7 +55,7 @@ test("a rule action NOTIFY is the node of the statement", () => {
   assert.deepEqual(rule.actions, nodes("NOTIFY c, 'p'"));
 });
 
-test("command tags and interim replay", () => {
+test("command tags", () => {
   const sql = "DISCARD ALL; DISCARD TEMPORARY; LOAD 'f'; LISTEN c; NOTIFY c; UNLISTEN *";
   assert.deepEqual(parse(sql).map(commandTag), [
     "DISCARD ALL",
@@ -65,16 +65,4 @@ test("command tags and interim replay", () => {
     "NOTIFY",
     "UNLISTEN",
   ]);
-  const result = Effect.runSync(Effect.result(dialect.toDatabaseSchema(parse(sql))));
-  assert.ok(Result.isFailure(result));
-  const { diagnostics } = result.failure as {
-    diagnostics: readonly { code: string; message: string }[];
-  };
-  assert.deepEqual(
-    diagnostics.map(({ code, message }) => `${code}: ${message}`),
-    Array.from(
-      { length: 6 },
-      () => "NotModelledYet: DISCARD, LOAD, LISTEN, NOTIFY and UNLISTEN are not supported yet",
-    ),
-  );
 });

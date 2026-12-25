@@ -22,6 +22,8 @@ import type { DataType } from "./data-type.ts";
 import { throughDomains } from "./domains.ts";
 import { setReturningCall } from "./policies.ts";
 import type { QueryResultColumn } from "./query-result-types.ts";
+import { isDiscardAll } from "./setting-changes.ts";
+import { transactionsOf } from "./transactions.ts";
 
 /** A prepared statement of the document being read. */
 interface Prepared {
@@ -57,6 +59,8 @@ export const withPreparedStatements = (statements: readonly Statement[]): readon
   let document: number | undefined;
   let changed = false;
   let used = false;
+  // Only `DISCARD ALL` needs the transactions: in a block it is refused.
+  const transactions = statements.some(isDiscardAll) ? transactionsOf(statements) : undefined;
   for (const [index, statement] of statements.entries()) {
     const location = statementLocation(statements, index);
     if (location.document !== document) {
@@ -95,6 +99,12 @@ export const withPreparedStatements = (statements: readonly Statement[]): readon
       }
       case "DeallocateAll": {
         prepared.clear();
+        break;
+      }
+      case "Discard": {
+        if (isDiscardAll(statement) && !transactions![index]!.open) {
+          prepared.clear();
+        }
         break;
       }
       case "Execute": {

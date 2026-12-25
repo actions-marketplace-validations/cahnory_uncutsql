@@ -112,8 +112,12 @@ const namingTags: ReadonlySet<unknown> = new Set([
   "Update",
 ]);
 
+/** `DISCARD TEMP` and `DISCARD ALL`, which drop every temporary table, view and sequence. */
+export const dropsTemporaries = (statement: Statement): boolean =>
+  statement._tag === "Discard" && (statement.target === "TEMP" || statement.target === "ALL");
+
 /**
- * Whether `statement` creates a temporary object or names one of them, which stops
+ * Whether `statement` creates a temporary object, names one of them or drops them all, which stops
  * `PREPARE TRANSACTION` (ADR 0075 planner decision T11).
  */
 export const usesTemporaries = (
@@ -121,6 +125,10 @@ export const usesTemporaries = (
   temporaries: Temporaries,
   sequences: TemporarySequences,
 ): boolean => {
+  // With nothing to drop, `DISCARD TEMP` opens no temporary relation.
+  if (dropsTemporaries(statement)) {
+    return temporaries.size > 0 || sequences.size > 0;
+  }
   const named = ({ name, schema }: Readonly<Record<string, unknown>>): boolean =>
     typeof name === "string" &&
     (schema === temporarySchema ||

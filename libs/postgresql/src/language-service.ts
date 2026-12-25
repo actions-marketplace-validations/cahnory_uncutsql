@@ -47,6 +47,7 @@ import { defaultNamespace, relationIdentity } from "./model/identity.ts";
 import { withPreparedStatements } from "./model/prepared-statements.ts";
 import { schemaName } from "./model/schema-elements.ts";
 import { searched, searchPathsOf } from "./model/search-path.ts";
+import { dropsTemporaries } from "./model/temporary-tables.ts";
 import { transactionsOf } from "./model/transactions.ts";
 import { rewriteReferences } from "./model/views.ts";
 import { scriptDiagnostics } from "./script-diagnostics.ts";
@@ -1237,7 +1238,6 @@ const walk = (
       case "Analyze":
       case "Checkpoint":
       case "Cluster":
-      case "Discard":
       case "Listen":
       case "Load":
       case "Notify":
@@ -1249,6 +1249,12 @@ const walk = (
       case "SetSetting":
       case "ShowAllSettings":
       case "ShowSetting": {
+        return true;
+      }
+      case "Discard": {
+        if (applies && dropsTemporaries(value)) {
+          temporaries.clear();
+        }
         return true;
       }
       case "CreateTemporaryTable": {

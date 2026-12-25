@@ -9,6 +9,7 @@ import type { QueryStatement } from "../codecs/session-data.ts";
 import { statementLocation } from "../documents.ts";
 import { copiedStatement } from "./copy.ts";
 import { markedStrength } from "./read-only.ts";
+import { isDiscardAll } from "./setting-changes.ts";
 import { transactionsOf } from "./transactions.ts";
 import type { TransactionPosition } from "./transactions.ts";
 
@@ -218,6 +219,12 @@ export const cursorsOf = (
       }
       case "CloseAllCursors": {
         cursors.clear();
+        return undefined;
+      }
+      case "Discard": {
+        if (isDiscardAll(statement) && !open) {
+          cursors.clear();
+        }
         return undefined;
       }
       case "Commit": {

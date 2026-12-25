@@ -138,7 +138,12 @@ import { partsRewrite, ruleRewrite } from "./rule-rewrite.ts";
 import type { RewrittenQuery } from "./rule-rewrite.ts";
 import { searchPathsOf } from "./search-path.ts";
 import { nextvalDefault } from "./sequences.ts";
-import { externalTable, temporaryOf, temporarySchema } from "./temporary-tables.ts";
+import {
+  dropsTemporaries,
+  externalTable,
+  temporaryOf,
+  temporarySchema,
+} from "./temporary-tables.ts";
 import type { Temporaries } from "./temporary-tables.ts";
 import { transactionsOf } from "./transactions.ts";
 import { firesIn } from "./trigger-states.ts";
@@ -801,6 +806,17 @@ const structureSteps = (
           _tag: "TableDropped",
           table: { name, schema: temporarySchema },
         }));
+    }
+    case "Discard": {
+      const steps = dropsTemporaries(statement)
+        ? [...temporaries]
+            .filter(([, item]) => item.view !== true)
+            .map(([name]): StructureStep => ({
+              _tag: "TableDropped",
+              table: { name, schema: temporarySchema },
+            }))
+        : [];
+      return () => steps;
     }
     case "DropTable": {
       const steps = statement.tables.flatMap(({ name, schema }): StructureStep[] => {
