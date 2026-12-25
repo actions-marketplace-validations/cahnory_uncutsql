@@ -120,8 +120,8 @@ ADR 0053 Decision 2 is amended:
 ## Decision 10 — `EXPLAIN` and `LOCK`
 
 1. **`EXPLAIN [ANALYZE] [VERBOSE] statement`, `EXPLAIN (option, …) statement`**, every option (`ANALYZE`, `VERBOSE`, `COSTS`, `SETTINGS`, `GENERIC_PLAN`, `BUFFERS`, `SERIALIZE`, `WAL`, `TIMING`, `SUMMARY`, `MEMORY`, `FORMAT`). The statement is checked at the `EXPLAIN`, as PostgreSQL plans it. Combinations PostgreSQL refuses are `IncompatibleChange` (22023, checked natively): `ANALYZE` with `GENERIC_PLAN`; `SERIALIZE`, `WAL` or `TIMING` true without `ANALYZE`. `GENERIC_PLAN` admits `$n` parameters, typed as `Opaque`.
-2. **Without `ANALYZE`** (or with `ANALYZE false`) it has no effect.
-3. **With `ANALYZE`** it runs the statement, which has its own effect: the data flows of a data statement or of `EXECUTE`, the table of `CREATE TABLE … AS` (checked natively), the view of `CREATE MATERIALIZED VIEW`. `EXPLAIN ANALYZE DECLARE` runs the query and declares no cursor (checked natively).
+2. **Without `ANALYZE`** (or with `ANALYZE false`) it has no effect. The arguments of `EXPLAIN EXECUTE` are evaluated even so: a call in them that may write keeps its write.
+3. **With `ANALYZE`** it runs the statement, which has its own effect: the data flows of a data statement or of `EXECUTE`, the table of `CREATE TABLE … AS` (checked natively), the view of `CREATE MATERIALIZED VIEW`. `EXPLAIN ANALYZE DECLARE` runs the query and declares no cursor (checked natively). `EXPLAIN [ANALYZE] REFRESH MATERIALIZED VIEW` runs nothing: PostgreSQL has no plan for it.
 4. **`LOCK [TABLE] [ONLY] name [*], … [IN mode MODE] [NOWAIT]`**, every mode. A data statement of kind `lock` (ADR 0053 Decision 2): a view locks its base tables recursively, a parent its descendants unless `ONLY`, a partitioned table its partitions (checked natively). Cost preview gives each lock of `SHARE` or stronger. Outside a transaction it is `UnmatchedTransaction` (25P01).
 
 ## Decision 11 — `DISCARD`, `LOAD` and notifications
@@ -133,7 +133,7 @@ ADR 0053 Decision 2 is amended:
 ## Decision 12 — `DO` and `CALL`
 
 1. **Every form parses:** `DO [LANGUAGE l] code`, `DO code LANGUAGE l`, `CALL name(arguments)` with positional, named (`=>`) and `OUT` placeholder arguments.
-2. **Names are checked first:** the language of `DO` (`UndeclaredLanguage`, 42704); the procedure of `CALL` and its arguments, typed by ADR 0057 (`UndeclaredFunction`, 42883; a function is `WrongObjectKind`, 42809).
+2. **Names are checked first:** the language of `DO` (`UndeclaredLanguage`, 42704); the procedure of `CALL` and its arguments, typed by ADR 0057 (`UndeclaredFunction`, 42883; a function is `WrongObjectKind`, 42809). A language without an inline handler is `IncompatibleChange` (0A000).
 3. **Then refused by design** with `OpaqueStatement` (ADR 0053 Decision 6), "write the statements directly". A `DO` body is code in another language. A procedure may commit or roll back inside itself when called outside a transaction block, which replay cannot see; a function cannot, which is why `SELECT f()` is modelled (ADR 0061 Decision 8) and `CALL` is not. They count as refused by design in the report (ADR 0055 Decision 1.2).
 
 ## Decision 13 — What a migration may run
@@ -298,6 +298,7 @@ Codes are those of [ADR 0036 Decision 3](0036-script-semantics.md#decision-3--pr
 | `DETACH … CONCURRENTLY` with a default partition † (14.4)                                                                                                                                               | 55000                      | `IncompatibleChange`                                             |
 | A gid prepared twice (3.7)                                                                                                                                                                              | 42710                      | `IncompatibleChange`                                             |
 | `CALL` of a missing procedure or of a function; `DO` in a missing language † (12.2)                                                                                                                     | 42883, 42809, 42704        | `UndeclaredFunction`, `WrongObjectKind`, `UndeclaredLanguage`    |
+| `DO` in a language without an inline handler (12.2)                                                                                                                                                     | 0A000                      | `IncompatibleChange`                                             |
 | `DO`, `CALL` (12.3); `COMMIT` or `ROLLBACK PREPARED` of an unknown gid (3.7); `standard_conforming_strings = off` (5.4); `transform_null_equals = on` (5.4); `set_config` with computed arguments (5.7) | —                          | `OpaqueStatement` (refused by design, ADR 0053 Decision 6)       |
 | A statement after `COMMIT` that is not a step (4.3)                                                                                                                                                     | —                          | `StatementAfterCommit` (driver policy, as ADR 0045 Decision 4.3) |
 
