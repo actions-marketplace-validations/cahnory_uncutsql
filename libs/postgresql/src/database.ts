@@ -181,6 +181,7 @@ import type {
 } from "./codecs/foreign-data.ts";
 import type { ImportForeignSchema } from "./codecs/import-foreign-schema.ts";
 import type { AlterLanguage, CreateLanguage, DropLanguage } from "./codecs/language.ts";
+import type { Analyze, Vacuum, VacuumTable } from "./codecs/maintenance.ts";
 import type { Merge } from "./codecs/merge.ts";
 import type {
   AlterOperatorClass,
@@ -685,6 +686,8 @@ import type { LanguageFunctionReference, LanguageScope } from "./model/languages
 import { largeObjectRefusal } from "./model/large-objects.ts";
 import { likeChecks, likeColumns, likeFlags, likeIndexes, likeStatistics } from "./model/like.ts";
 import type { LikeCopy, LikeResult } from "./model/like.ts";
+import { maintenanceNameRefusal, maintenanceOptionRefusal } from "./model/maintenance.ts";
+import type { MaintainedRelation } from "./model/maintenance.ts";
 import {
   declarationOf,
   materializedOptionsOf,
@@ -2280,18 +2283,10 @@ const strayParameter = (statement: Statement): number | undefined => {
 };
 
 /** Why replay does not model a maintenance command yet (PGS-06). */
-const unmodelledCommand = ({ _tag }: Statement): string | undefined => {
-  switch (_tag) {
-    case "Analyze":
-    case "Checkpoint":
-    case "Cluster":
-    case "Reindex":
-    case "Vacuum":
-      return "VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet";
-    default:
-      return undefined;
-  }
-};
+const unmodelledCommand = ({ _tag }: Statement): string | undefined =>
+  _tag === "Cluster" || _tag === "Reindex"
+    ? "CLUSTER and REINDEX are not supported yet"
+    : undefined;
 
 /** PostgreSQL's `NOTIFY_PAYLOAD_MAX_LENGTH` (`async.c`): a payload has fewer bytes. */
 const notifyPayloadLimit = 8000;
@@ -14376,6 +14371,78 @@ const replayWalk = (
       const holder = holderOfName(structure, identity);
       return holder === "a sequence" || holder === "an identity sequence";
     };
+    /** The relation that `VACUUM` or `ANALYZE` opens under a name, if one has it. */
+    const maintainedRelation = ({ name, schema }: VacuumTable): MaintainedRelation | undefined => {
+      const columnNames = (table: DatabaseTable) => table.columns.map((column) => column.name);
+      const temporary = temporaryOf(temporaries, schema, name);
+      if (temporary !== undefined) {
+        return temporary.view === true ? {} : { columns: columnNames(temporary.table) };
+      }
+      if (temporarySequenceOf(temporarySequences, schema, name) !== undefined) {
+        return {};
+      }
+      const identity = relationIdentity(schema, name);
+      const key = tableKey(identity);
+      const table = relations.get(key) ?? externalTable(structure, key);
+      if (table !== undefined) {
+        return { columns: columnNames(table) };
+      }
+      const view = views.get(key);
+      if (view !== undefined && isMaterialized(view)) {
+        const columns = columnsOf(structure)(identity.schema!, name);
+        return columns === undefined ? {} : { columns };
+      }
+      return view !== undefined ||
+        holderOfName(structure, identity) !== undefined ||
+        types.get(key)?.kind === "composite"
+        ? {}
+        : undefined;
+    };
+    /**
+     * `VACUUM` and `ANALYZE` (ADR 0075 Decision 9): the options, then the names. Returns whether
+     * PostgreSQL runs the statement; it changes nothing.
+     */
+    const maintain = (statement: Analyze | Vacuum, written: Analyze | Vacuum): boolean => {
+      const verb = statement._tag === "Vacuum" ? "VACUUM" : "ANALYZE";
+      const option = maintenanceOptionRefusal(statement);
+      if (option !== undefined) {
+        report(statementIdentity(statement), "IncompatibleChange", option);
+        return false;
+      }
+      const tables = statement.tables ?? [];
+      const problem = maintenanceNameRefusal(tables, maintainedRelation);
+      if (problem === undefined) {
+        for (const { columns, name, schema } of tables) {
+          if (temporaryOf(temporaries, schema, name) === undefined) {
+            uses.relation(relationIdentity(schema, name), columns);
+          }
+        }
+        return true;
+      }
+      const { name, schema } = tables[problem.at]!;
+      const identity = relationIdentity(schema, name);
+      const label = `${verb} ${identity.schema}.${name}`;
+      if (problem._tag === "Column") {
+        report(identity, problem.code, `${label}: ${problem.reason}`, problem.column);
+        return false;
+      }
+      const asWritten = written.tables![problem.at]!;
+      const typed = [asWritten.schema, asWritten.name].filter((part) => part !== undefined);
+      const unknownSchema =
+        asWritten.schema !== undefined &&
+        !namespaces.has(asWritten.schema) &&
+        ![...predefinedNamespaces, "pg_catalog", "information_schema", temporarySchema].includes(
+          asWritten.schema,
+        ) &&
+        !structure.externalTables.some((table) => table.identity.schema === asWritten.schema);
+      refused(identity, label, {
+        ...(unknownSchema
+          ? { code: "UndeclaredNamespace", reason: `schema "${asWritten.schema}" does not exist` }
+          : { code: "UndeclaredTable", reason: `relation "${typed.join(".")}" does not exist` }),
+        missing: tableKey(identity),
+      });
+      return false;
+    };
     /**
      * `COPY … FROM` (ADR 0075 Decisions 8.2 and 8.4): one insert, refused in PostgreSQL's order:
      * the relation, `WHERE`, the column list, the read-only transaction (`concluded`), the options,
@@ -15625,6 +15692,23 @@ const replayWalk = (
           }
           applied?.();
         }
+        locate(before, position);
+        continue;
+      }
+      // Maintenance changes no object (ADR 0075 Decision 9).
+      if (
+        statement._tag === "Analyze" ||
+        statement._tag === "Checkpoint" ||
+        statement._tag === "Vacuum"
+      ) {
+        if (
+          statement._tag === "Checkpoint" ||
+          maintain(statement, unqualified as Analyze | Vacuum)
+        ) {
+          onStatement?.(position, statement, replayState)?.();
+        }
+        // A refusal of the transaction block comes before those of the names.
+        concluded?.();
         locate(before, position);
         continue;
       }

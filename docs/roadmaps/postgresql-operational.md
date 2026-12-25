@@ -190,6 +190,7 @@ Green nodes are done, yellow nodes are in progress. The task that starts a miles
 ### PGS-06 — Maintenance; `DISCARD`, `LOAD` and notifications
 
 - [ ] `VACUUM`, `ANALYZE` (`ANALYSE`), `CLUSTER`, `REINDEX`, `CHECKPOINT`, every form and option; names and option combinations checked (ADR 0075 Decisions 9.1, 9.2). Parsed (PGS-06-2).
+  - `VACUUM`, `ANALYZE` and `CHECKPOINT` replayed, with the `VACUUM FULL` costs (PGS-06-4), see [the record](../../libs/postgresql/DEVELOPMENT.md#vacuum-analyze-and-checkpoint-pgs-06-4).
 - [ ] `CLUSTER … USING` sets the clustering index (the partitions' indexes for a partitioned table); `CLUSTER table` needs one; `REINDEX (TABLESPACE …)` moves the indexes (Decision 9.3).
 - [ ] Cost preview for `VACUUM FULL`, `CLUSTER` and `REINDEX` (Decision 9.4).
 - [x] `DISCARD` every form (`TEMP` drops temporary tables, `ALL` resets the session state), `LOAD`, `LISTEN`, `NOTIFY`, `UNLISTEN` (Decision 11). Parsed (PGS-06-2). Replayed (PGS-06-3), see [the record](../../libs/postgresql/DEVELOPMENT.md#discard-load-and-notifications-pgs-06-3).

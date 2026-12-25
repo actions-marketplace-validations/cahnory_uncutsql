@@ -27,8 +27,10 @@ import { foreignKeyReferences } from "./constraints.ts";
 import { constant } from "./data-flow-values.ts";
 import type { DataType } from "./data-type.ts";
 import { domainChecks, notNullOf } from "./domains.ts";
+import { isForeignTable } from "./foreign-tables.ts";
 import { callableFunctions } from "./functions.ts";
 import { defaultNamespace, relationIdentity } from "./identity.ts";
+import { treeDescendantKeys } from "./inheritance.ts";
 import { isPartitioned } from "./partitioning.ts";
 import { partitionKeys, partitionLinkOf } from "./partitions.ts";
 import { parametersLockExclusively } from "./storage-parameters.ts";
@@ -645,6 +647,37 @@ export const structureCosts = (
           )
         : false;
       return () => (pending ? domainScans(structure, key, "check") : []);
+    }
+    // `VACUUM FULL` rewrites each table with storage it reaches, under ACCESS EXCLUSIVE: its
+    // descendants and partitions unless `ONLY` (PostgreSQL 18). `PROCESS_MAIN false` still rewrites
+    // the TOAST table, so it costs the same. The other forms take weaker locks.
+    case "Vacuum": {
+      if (statement.options?.full !== true) {
+        return () => [];
+      }
+      const { relations, views } = structure;
+      const reached =
+        statement.tables === undefined
+          ? [...relations.keys(), ...views.keys()]
+          : statement.tables.flatMap(({ name, only, schema }) => {
+              if (temporaryOf(temporaries, schema, name)) {
+                return [];
+              }
+              const key = keyOf(schema, name);
+              return only ? [key] : [key, ...treeDescendantKeys(relations, key)];
+            });
+      const rewritten = reached.flatMap((key) => {
+        const table = relations.get(key);
+        if (table !== undefined) {
+          return isPartitioned(table) || isForeignTable(table) ? [] : [table.identity];
+        }
+        const view = views.get(key);
+        return view !== undefined && isMaterialized(view) ? [view.identity] : [];
+      });
+      return () =>
+        unionCosts(
+          rewritten.flatMap((table) => [...tableLock(table), { _tag: "Rewrite", table } as const]),
+        );
     }
     case "CreateTable": {
       const key = keyOf(statement.schema, statement.name);

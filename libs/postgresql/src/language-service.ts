@@ -1235,7 +1235,6 @@ const walk = (
       case "Deallocate":
       case "DeallocateAll":
       case "Fetch":
-      case "Analyze":
       case "Checkpoint":
       case "Cluster":
       case "Listen":
@@ -1243,12 +1242,25 @@ const walk = (
       case "Notify":
       case "Reindex":
       case "Unlisten":
-      case "Vacuum":
       case "ResetAllSettings":
       case "ResetSetting":
       case "SetSetting":
       case "ShowAllSettings":
       case "ShowSetting": {
+        return true;
+      }
+      case "Analyze":
+      case "Vacuum": {
+        // The tables and the columns of their lists are references; option words are not names.
+        let relation: readonly [string, string] | undefined;
+        for (const child of node.children) {
+          if (child.kind === "QualifiedName") {
+            addTarget(references, child, statement, true);
+            relation = relationOf(child, statement);
+          } else if (child.kind === "Identifier" && relation !== undefined) {
+            addColumnUse(references, child, statement, relation);
+          }
+        }
         return true;
       }
       case "Discard": {

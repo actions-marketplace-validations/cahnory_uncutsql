@@ -120,7 +120,11 @@ const realPrefix =
   /^[ \t\n\r\f\v]*[+-]?(?:0[xX][\da-fA-F]+|(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?|[iI][nN][fF](?:[iI][nN][iI][tT][yY])?)/;
 
 /** `parse_int` and `parse_real` before the range check: the number in the base unit. */
-const parseNumber = (text: string, type: "integer" | "real", unit?: string): number | undefined => {
+export const parseNumber = (
+  text: string,
+  type: "integer" | "real",
+  unit?: string,
+): number | undefined => {
   let value: number | undefined;
   let end = 0;
   const integer = type === "integer" ? integerPrefix.exec(text) : null;

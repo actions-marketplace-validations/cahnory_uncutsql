@@ -6,6 +6,7 @@
 import type { Statement } from "../codecs/schema.ts";
 import type { TransactionMode } from "../codecs/transaction.ts";
 import { statementLocation } from "../documents.ts";
+import { maintenanceOptionRefusal } from "./maintenance.ts";
 import { selectIntoTable } from "./query-result-types.ts";
 import { isDiscardAll, settingEffects } from "./setting-changes.ts";
 import { parseBoolean } from "./setting-values.ts";
@@ -620,6 +621,9 @@ const blockedForms: BlockedForms = {
     hasSlot(name) ? afterChecks("DROP SUBSCRIPTION") : undefined,
   DropTablespace: () => ({ what: "DROP TABLESPACE" }),
   RollbackPrepared: () => ({ what: "ROLLBACK PREPARED" }),
+  // PostgreSQL refuses the options before it looks for the block.
+  Vacuum: (statement) =>
+    maintenanceOptionRefusal(statement) === undefined ? { what: "VACUUM" } : undefined,
 };
 
 /** How PostgreSQL refuses `statement` inside a transaction block, if it does. */
@@ -638,6 +642,8 @@ export const isStep = (statement: Statement): boolean =>
   ((statement._tag === "CreateIndex" || statement._tag === "DropIndex") &&
     statement.concurrently === true) ||
   (statement._tag === "CommentOn" && statement.target.kind === "INDEX") ||
+  statement._tag === "Vacuum" ||
+  statement._tag === "Analyze" ||
   detachesConcurrently(statement);
 
 /**

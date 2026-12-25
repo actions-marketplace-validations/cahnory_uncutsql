@@ -6665,3 +6665,19 @@ Tests: `tests/session-commands-replay.test.ts`, `tests/native/session-commands.t
 - Breaking: `LOAD`, `LISTEN`, `NOTIFY`, `UNLISTEN` and `DISCARD` are no longer `NotModelledYet`.
 - Limits: a `pg_notify` call and a rule's `NOTIFY` are not seen, neither for `PREPARE TRANSACTION` nor for the payload.
 - `UNLISTEN` stops `PREPARE TRANSACTION` only after a `LISTEN` of the document that was not rolled back, whatever the channel (M9).
+
+### VACUUM, ANALYZE and CHECKPOINT (PGS-06-4)
+
+`model/maintenance.ts` holds the checks. Tests: `tests/maintenance.test.ts`, `tests/native/maintenance.ts`, runs shared in `tests/maintenance-runs.ts`.
+
+- Order (checked natively): option refusals, then the transaction block of `VACUUM` (narrower than M4's "before anything else"), then every relation, then each column list.
+- Columns are checked on tables, partitioned, foreign, temporary and external ones and materialized views; the relations PostgreSQL skips have theirs unread.
+- `VACUUM FULL` costs the same with `PROCESS_MAIN false`: PostgreSQL then rewrites the TOAST table.
+- Breaking: `VACUUM`, `ANALYZE` and `CHECKPOINT` are no longer `NotModelledYet`; the message of that code is `CLUSTER and REINDEX are not supported yet`.
+
+Limits:
+
+- `PROCESS_MAIN false` on a table without TOAST storage still reports a rewrite.
+- A foreign table whose wrapper has no handler is accepted by `ANALYZE`, which PostgreSQL refuses (55000).
+- The AST holds the last of an option written twice and no option order: an earlier out-of-range value is not refused, and with two out-of-range options the `PARALLEL` refusal is given.
+- A catalog relation is `UndeclaredTable` unless declared external, as for queries; so is the index of a temporary table.
