@@ -248,6 +248,10 @@ export const stepNeedsModel = ({ target }: ScriptStep): boolean =>
   (target.kind === "cluster" && target.statement.index !== undefined) ||
   (target.kind === "reindex" && target.statement.tablespace !== undefined);
 
+/** A detach step as it runs inside a transaction: without its last word, `CONCURRENTLY`. */
+const plainDetach = (sql: string): Effect.Effect<string, PostgresExecutionError> =>
+  Effect.map(split(sql), ([statement]) => sql.slice(0, statement!.tokens.at(-1)!.start).trimEnd());
+
 /** A step of a concurrent index as it runs inside a transaction: without its `CONCURRENTLY`. */
 const withoutConcurrently = (sql: string): Effect.Effect<string, PostgresExecutionError> =>
   Effect.map(split(sql), ([statement]) => {
@@ -261,11 +265,13 @@ const qualifiedName = ({ name, schema }: ObjectName) => `${quoteIdent(schema)}.$
 /**
  * The statements that leave the catalog a step leaves and run inside a transaction (ADR 0032
  * Decision 2, planner decision Y8). `model` is the state the step runs on, needed where
- * {@link stepNeedsModel} says so.
+ * {@link stepNeedsModel} says so; `check` is the partition constraint that a detach leaves as a
+ * `CHECK`, absent when it leaves none.
  */
 export const transactionalStep = (
   step: ScriptStep,
   model?: DatabaseSchema,
+  check?: string,
 ): Effect.Effect<readonly string[], PostgresExecutionError> => {
   const { sql, target } = step;
   switch (target.kind) {
@@ -276,6 +282,13 @@ export const transactionalStep = (
       return Effect.map(withoutConcurrently(sql), (rewritten) => [rewritten]);
     case "vacuum":
       return Effect.succeed([]);
+    case "detach":
+      return Effect.map(plainDetach(sql), (rewritten) => [
+        rewritten,
+        ...(check === undefined
+          ? []
+          : [`ALTER TABLE ${qualifiedName(target.partition)} ADD CHECK (${check})`]),
+      ]);
     case "cluster":
       return Effect.succeed(
         stepNeedsModel(step)

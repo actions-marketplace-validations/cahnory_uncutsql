@@ -71,18 +71,18 @@ Decided 2026-12-12 (Claude, under the user's delegation for the PostgreSQL roadm
 
 ## Milestones
 
-| ID     | Owner                | Depends on             | Deliverable                                                                      | Relative effort | Status         |
-| ------ | -------------------- | ---------------------- | -------------------------------------------------------------------------------- | --------------- | -------------- |
-| PGS-01 | Docs                 | —                      | ADR 0075 accepted, speed budget, earlier roadmaps hand-over                      | Low             | ✅ Done        |
-| PGS-02 | PostgreSQL / harness | PGS-01                 | Transactions, savepoints, two-phase commit, transaction-block rules              | Medium–high     | ✅ Done        |
-| PGS-03 | PostgreSQL           | PGS-02                 | Session settings: `SET`, `RESET`, `SHOW`, `set_config`                           | Medium–high     | ✅ Done        |
-| PGS-04 | PostgreSQL / harness | PGS-03                 | Prepared statements and cursors, `WHERE CURRENT OF`, `CREATE TABLE … AS EXECUTE` | Medium–high     | ✅ Done        |
-| PGS-05 | PostgreSQL           | PGS-02                 | `COPY`                                                                           | Medium          | ✅ Done        |
-| PGS-06 | PostgreSQL           | PGS-02                 | Maintenance; `DISCARD`, `LOAD` and notifications                                 | Medium          | ✅ Done        |
-| PGS-07 | PostgreSQL           | PGS-04, PGS-05, PGS-06 | `EXPLAIN`, `LOCK`, `DO` and `CALL`                                               | Medium          | ✅ Done        |
-| PGS-08 | Driver               | PGS-07                 | What a migration may run: allowlist, refusals, session start                     | Medium          | ✅ Done        |
-| PGS-09 | Driver / PostgreSQL  | PGS-08                 | Statements after the transaction: steps, progress, cleanup, resumption           | High            | 🚧 In progress |
-| PGS-10 | Harness / all        | PGS-02..09             | Rejection probes, 100%, end state, documentation, release                        | Medium          | ⏳ Pending     |
+| ID     | Owner                | Depends on             | Deliverable                                                                      | Relative effort | Status     |
+| ------ | -------------------- | ---------------------- | -------------------------------------------------------------------------------- | --------------- | ---------- |
+| PGS-01 | Docs                 | —                      | ADR 0075 accepted, speed budget, earlier roadmaps hand-over                      | Low             | ✅ Done    |
+| PGS-02 | PostgreSQL / harness | PGS-01                 | Transactions, savepoints, two-phase commit, transaction-block rules              | Medium–high     | ✅ Done    |
+| PGS-03 | PostgreSQL           | PGS-02                 | Session settings: `SET`, `RESET`, `SHOW`, `set_config`                           | Medium–high     | ✅ Done    |
+| PGS-04 | PostgreSQL / harness | PGS-03                 | Prepared statements and cursors, `WHERE CURRENT OF`, `CREATE TABLE … AS EXECUTE` | Medium–high     | ✅ Done    |
+| PGS-05 | PostgreSQL           | PGS-02                 | `COPY`                                                                           | Medium          | ✅ Done    |
+| PGS-06 | PostgreSQL           | PGS-02                 | Maintenance; `DISCARD`, `LOAD` and notifications                                 | Medium          | ✅ Done    |
+| PGS-07 | PostgreSQL           | PGS-04, PGS-05, PGS-06 | `EXPLAIN`, `LOCK`, `DO` and `CALL`                                               | Medium          | ✅ Done    |
+| PGS-08 | Driver               | PGS-07                 | What a migration may run: allowlist, refusals, session start                     | Medium          | ✅ Done    |
+| PGS-09 | Driver / PostgreSQL  | PGS-08                 | Statements after the transaction: steps, progress, cleanup, resumption           | High            | ✅ Done    |
+| PGS-10 | Harness / all        | PGS-02..09             | Rejection probes, 100%, end state, documentation, release                        | Medium          | ⏳ Pending |
 
 ```mermaid
 flowchart TD
@@ -97,8 +97,7 @@ flowchart TD
     S9 --> S10[PGS-10 Rejection probes, 100%, release]
     classDef done fill:#d3f9d8,stroke:#2b8a3e,color:#1b4332
     classDef active fill:#fff3bf,stroke:#e67700,color:#5c3c00
-    class S1,S2,S3,S4,S5,S6,S7,S8 done
-    class S9 active
+    class S1,S2,S3,S4,S5,S6,S7,S8,S9 done
 ```
 
 Green nodes are done, yellow nodes are in progress. The task that starts a milestone marks it in progress, and the task that ticks its last checklist item marks it done.
@@ -228,13 +227,13 @@ Green nodes are done, yellow nodes are in progress. The task that starts a miles
 
 ### PGS-09 — Statements after the transaction: steps, progress, cleanup, resumption
 
-- [ ] The step allowlist gains `VACUUM`, `ANALYZE`, `CLUSTER`, `REINDEX` every form and `ALTER TABLE … DETACH PARTITION … CONCURRENTLY` (ADR 0075 Decision 14.1; ADR 0030 Decision 4 amended). Replay accepts them after `COMMIT` and refuses `DETACH … CONCURRENTLY` with a default partition (Decision 14.4). Replay part done: `isStep` in `model/transactions.ts` accepts the steps, and `DETACH … CONCURRENTLY` with a default partition is refused (`tests/fixtures/partition-attach-cases.ts`). Driver part done for `VACUUM`, `ANALYZE`, `CLUSTER` and `REINDEX` without `CONCURRENTLY`, with their `StepTarget` and completion rules ([record](../../libs/postgresql/DEVELOPMENT.md#maintenance-steps-pgs-09-2)); `REINDEX … CONCURRENTLY` runs as a step and its leftover indexes are dropped ([record](../../libs/postgresql/DEVELOPMENT.md#concurrent-reindex-steps-pgs-09-3)); `DETACH … CONCURRENTLY` (PGS-09-4) is still refused.
-- [ ] `StepTarget` and completion per step kind: what each may change, compared with the state recorded at `COMMIT` (Decision 14.2).
-- [ ] Failure and resumption: invalid `_ccnew` indexes of a failed `REINDEX CONCURRENTLY` dropped; a pending detach finalized by the driver; lost progress updates recorded; messages as ADR 0030 Decision 5 (Decision 14.3).
-- [ ] `DETACH PARTITION … FINALIZE` stays refused, its message saying that `apply` completes an interrupted `DETACH … CONCURRENTLY`.
-- [ ] Native tests, as ADR 0030 Decision 8: `VACUUM` and `REINDEX CONCURRENTLY` steps applied; `REINDEX CONCURRENTLY` interrupted by lock timeout, then resumed; `DETACH … CONCURRENTLY` cancelled while it waits, then resumed through `FINALIZE`; a lost progress update.
+- [x] The step allowlist gains `VACUUM`, `ANALYZE`, `CLUSTER`, `REINDEX` every form and `ALTER TABLE … DETACH PARTITION … CONCURRENTLY` (ADR 0075 Decision 14.1; ADR 0030 Decision 4 amended). Replay accepts them after `COMMIT` and refuses `DETACH … CONCURRENTLY` with a default partition (Decision 14.4). Replay part done: `isStep` in `model/transactions.ts` accepts the steps, and `DETACH … CONCURRENTLY` with a default partition is refused (`tests/fixtures/partition-attach-cases.ts`). Driver part done for `VACUUM`, `ANALYZE`, `CLUSTER` and `REINDEX` without `CONCURRENTLY`, with their `StepTarget` and completion rules ([record](../../libs/postgresql/DEVELOPMENT.md#maintenance-steps-pgs-09-2)); `REINDEX … CONCURRENTLY` runs as a step and its leftover indexes are dropped ([record](../../libs/postgresql/DEVELOPMENT.md#concurrent-reindex-steps-pgs-09-3)); `DETACH … CONCURRENTLY` runs as a step, a pending detach is finalized or refused ([record](../../libs/postgresql/DEVELOPMENT.md#concurrent-detach-steps-pgs-09-4)).
+- [x] `StepTarget` and completion per step kind: what each may change, compared with the state recorded at `COMMIT` (Decision 14.2). PGS-09-2 to PGS-09-4.
+- [x] Failure and resumption: invalid `_ccnew` indexes of a failed `REINDEX CONCURRENTLY` dropped; a pending detach finalized by the driver; lost progress updates recorded; messages as ADR 0030 Decision 5 (Decision 14.3). PGS-09-3 and PGS-09-4.
+- [x] `DETACH PARTITION … FINALIZE` stays refused, its message saying that `apply` completes an interrupted `DETACH … CONCURRENTLY`. PGS-09-4.
+- [x] Native tests, as ADR 0030 Decision 8: `VACUUM` and `REINDEX CONCURRENTLY` steps applied; `REINDEX CONCURRENTLY` interrupted by lock timeout, then resumed; `DETACH … CONCURRENTLY` cancelled while it waits, then resumed through `FINALIZE`; a lost progress update. PGS-09-3 and PGS-09-4.
 
-**Status:** in progress; planner decisions Y1 to Y9 recorded in [Statements after the transaction](../../libs/postgresql/DEVELOPMENT.md#statements-after-the-transaction-adr-0075-decision-14-pgs-09).
+**Status:** done 2026-12-25; planner decisions Y1 to Y9 recorded in [Statements after the transaction](../../libs/postgresql/DEVELOPMENT.md#statements-after-the-transaction-adr-0075-decision-14-pgs-09).
 
 **Acceptance:** a hand-written migration with a data change in its transaction and `VACUUM ANALYZE`, `REINDEX INDEX CONCURRENTLY` and `DETACH PARTITION … CONCURRENTLY` after `COMMIT` applies, survives an interruption of each step and resumes to the state replay predicts. `libs/postgresql-driver/README.md` documents steps, failure and resumption.
 **Depends on:** PGS-08

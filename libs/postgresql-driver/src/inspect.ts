@@ -1252,6 +1252,18 @@ const queries = (full: Scope, { namespaces: scope, objects } = full) => ({
     JOIN pg_namespace n ON n.oid = o.oprnamespace
     WHERE ${managedNamespace("n", scope)} AND ${notExtensionOwned("pg_operator", "o.oid")}
     ORDER BY n.nspname COLLATE "C", o.oprname COLLATE "C", o.oprleft, o.oprright`,
+  // ADR 0075 Decision 14.6: the partitions that an interrupted concurrent detach left pending.
+  pendingDetaches: `
+    SELECT ${unitAddress("pg_class", "c.oid")} AS unit,
+      n.nspname AS schema, c.relname AS name, pn.nspname AS "parentSchema", p.relname AS parent
+    FROM pg_inherits h
+    JOIN pg_class c ON c.oid = h.inhrelid
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+    JOIN pg_class p ON p.oid = h.inhparent
+    JOIN pg_namespace pn ON pn.oid = p.relnamespace
+    WHERE h.inhdetachpending AND ${managedNamespace("n", scope)} AND ${notHistory("n", "c")}
+      AND ${notExtensionRelation("c")}
+    ORDER BY n.nspname, c.relname`,
   policies: `
     SELECT n.nspname AS schema, c.relname AS "table", p.polname AS name
     FROM pg_policy p
@@ -4432,13 +4444,19 @@ export interface IndexName {
 export interface InspectOptions {
   /** Invalid indexes that are not refused: the targets of an unfinished step (ADR 0030). */
   readonly exemptInvalidIndexes?: readonly IndexName[];
+  /** Partitions pending detach that are not refused: that of an unfinished step. */
+  readonly exemptPendingDetaches?: readonly IndexName[];
 }
 
-/** Refuses the invalid indexes that are not exempt (ADR 0030 Decision 6). */
-const refuseInvalidIndexes = (
+/**
+ * Refuses each row whose object is not exempt, by name: "<kind> <schema.name> <suffix>".
+ */
+const refuseByName = (
+  kind: "index" | "partition",
   rows: readonly Row[],
   exempt: readonly IndexName[],
   collection: Collection | undefined,
+  suffixOf: (row: Row) => string,
 ): Effect.Effect<void, RefusalError> =>
   Effect.gen(function* () {
     for (const row of rows) {
@@ -4447,14 +4465,29 @@ const refuseInvalidIndexes = (
       }
       yield* attempt(collection, row, () => {
         const object = `${text(row["schema"])}.${text(row["name"])}`;
-        const suffix =
-          "is invalid (a failed or interrupted concurrent build or drop): drop it with DROP INDEX CONCURRENTLY, or rebuild it with REINDEX INDEX CONCURRENTLY";
+        const suffix = suffixOf(row);
         return Effect.fail(
-          new RefusalError({ kind: "index", message: `index ${object} ${suffix}`, object, suffix }),
+          new RefusalError({ kind, message: `${kind} ${object} ${suffix}`, object, suffix }),
         );
       });
     }
   });
+
+/** Why an invalid index is refused (ADR 0030 Decision 6). */
+const invalidIndexSuffix = () =>
+  "is invalid (a failed or interrupted concurrent build or drop): drop it with DROP INDEX CONCURRENTLY, or rebuild it with REINDEX INDEX CONCURRENTLY";
+
+/** Why a partition pending detach is refused (planner decision Y7). */
+const pendingDetachSuffix = (row: Row) => {
+  const [schema, name, parentSchema, parent] = [
+    text(row["schema"]),
+    text(row["name"]),
+    text(row["parentSchema"]),
+    text(row["parent"]),
+  ];
+  const finalize = `ALTER TABLE ${quoteIdent(parentSchema)}.${quoteIdent(parent)} DETACH PARTITION ${quoteIdent(schema)}.${quoteIdent(name)} FINALIZE`;
+  return `of ${parentSchema}.${parent} is pending detach (an interrupted DETACH PARTITION ... CONCURRENTLY): run ${finalize}`;
+};
 
 const buildModel = (
   rows: Rows,
@@ -4462,10 +4495,19 @@ const buildModel = (
   collection?: Collection,
 ): Effect.Effect<DatabaseSchema, RefusalError> =>
   Effect.gen(function* () {
-    yield* refuseInvalidIndexes(
+    yield* refuseByName(
+      "index",
       rows.invalidIndexes,
       options.exemptInvalidIndexes ?? [],
       collection,
+      invalidIndexSuffix,
+    );
+    yield* refuseByName(
+      "partition",
+      rows.pendingDetaches,
+      options.exemptPendingDetaches ?? [],
+      collection,
+      pendingDetachSuffix,
     );
     const functions = (yield* refuseUnsupported(rows, collection)).toSorted((left, right) =>
       compareCodePoints(functionKey(left), functionKey(right)),

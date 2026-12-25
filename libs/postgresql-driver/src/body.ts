@@ -67,6 +67,10 @@ const heldRefusal = (
     : bodyRefusal(held);
 };
 
+/** Why `DETACH PARTITION … FINALIZE` never runs in a migration (planner decision Y9). */
+export const finalizeReason =
+  "apply completes an interrupted DETACH PARTITION ... CONCURRENTLY itself";
+
 /** The `CONCURRENTLY` or `FINALIZE` of a `DETACH PARTITION` among the actions. */
 export const detachMode = ({ actions }: Extract<Statement, { readonly _tag: "AlterTable" }>) =>
   actions
@@ -158,11 +162,9 @@ export const bodyRefusal = (statement: Statement): string | undefined => {
     case "AlterTable": {
       const mode = detachMode(statement);
       if (mode === "CONCURRENTLY") {
-        return noTransactionBlock("ALTER TABLE ... DETACH PARTITION ... CONCURRENTLY");
+        return step("ALTER TABLE ... DETACH PARTITION ... CONCURRENTLY");
       }
-      return mode === "FINALIZE"
-        ? "a pending detach comes only from an interrupted DETACH ... CONCURRENTLY"
-        : undefined;
+      return mode === "FINALIZE" ? finalizeReason : undefined;
     }
 
     case "CreateSubscription":

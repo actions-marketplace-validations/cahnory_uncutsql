@@ -936,6 +936,34 @@ test("VACUUM, ANALYZE, CLUSTER and REINDEX are steps in every form", () => {
   );
 });
 
+test("DETACH PARTITION … CONCURRENTLY is a step that names the parent and the partition", () => {
+  const steps = parsed(`BEGIN; COMMIT;
+    ALTER TABLE app.p DETACH PARTITION app.c CONCURRENTLY;
+    ALTER TABLE IF EXISTS ONLY p DETACH PARTITION "C" CONCURRENTLY;`).steps;
+  assert.deepEqual(
+    steps.map(({ target }) => target),
+    [
+      {
+        kind: "detach",
+        parent: { name: "p", schema: "app" },
+        partition: { name: "c", schema: "app" },
+      },
+      {
+        kind: "detach",
+        parent: { name: "p", schema: "public" },
+        partition: { name: "C", schema: "public" },
+      },
+    ],
+  );
+  const inTransaction = (check?: string) =>
+    Effect.runSync(transactionalStep(steps[0]!, undefined, check));
+  assert.deepEqual(inTransaction(), ["ALTER TABLE app.p DETACH PARTITION app.c"]);
+  assert.deepEqual(inTransaction("(a > 0)"), [
+    "ALTER TABLE app.p DETACH PARTITION app.c",
+    `ALTER TABLE "app"."c" ADD CHECK ((a > 0))`,
+  ]);
+});
+
 test("a step is replaced by the statements that leave its catalog", async () => {
   const model = await replayedModel(`CREATE SCHEMA app;
 CREATE TABLE app."T" (a integer) PARTITION BY LIST (a);
@@ -973,7 +1001,6 @@ test("every other statement is refused after COMMIT, by position", () => {
     "DROP INDEX CONCURRENTLY app.i CASCADE",
     "DROP INDEX CONCURRENTLY app.i, app.j",
     "REINDEX SYSTEM CONCURRENTLY",
-    "ALTER TABLE app.p DETACH PARTITION app.c CONCURRENTLY",
     "ALTER TABLE app.p DETACH PARTITION app.c FINALIZE",
     "ALTER TABLE app.p DETACH PARTITION app.c",
     "CHECKPOINT",
@@ -997,10 +1024,9 @@ test("a refused step names its reason", () => {
   for (const [statement, reason] of [
     ["REINDEX SYSTEM CONCURRENTLY", /cannot reindex system catalogs concurrently: /],
     [
-      "ALTER TABLE app.p DETACH PARTITION app.c CONCURRENTLY",
-      /DETACH PARTITION \.\.\. CONCURRENTLY is not supported yet: /,
+      "ALTER TABLE app.p DETACH PARTITION app.c FINALIZE",
+      /apply completes an interrupted DETACH PARTITION \.\.\. CONCURRENTLY itself: /,
     ],
-    ["ALTER TABLE app.p DETACH PARTITION app.c FINALIZE", /a pending detach comes only from/],
     ["CREATE INDEX i ON app.t (a)", /only CREATE INDEX CONCURRENTLY runs after COMMIT: /],
     [
       "ALTER ROLE app PASSWORD 'x' NOPE",
@@ -1067,7 +1093,7 @@ test("INSERT … OVERRIDING … VALUE runs inside the migration transaction", ()
   }
 });
 
-test("DETACH PARTITION … CONCURRENTLY and FINALIZE are refused before anything runs (ADR 0056 Decision 5.11)", () => {
+test("DETACH PARTITION … CONCURRENTLY and FINALIZE are refused in the body", () => {
   for (const statement of [
     "ALTER TABLE app.p DETACH PARTITION app.c CONCURRENTLY",
     "ALTER TABLE IF EXISTS ONLY p DETACH PARTITION c CONCURRENTLY",
@@ -1078,8 +1104,8 @@ test("DETACH PARTITION … CONCURRENTLY and FINALIZE are refused before anything
     assert.match(
       failure(wrap("SELECT 1;", `${statement};`)),
       statement.endsWith("FINALIZE")
-        ? /statement 3 is not allowed in a migration: a pending detach comes only from an interrupted DETACH \.\.\. CONCURRENTLY: /
-        : /statement 3 is not allowed in a migration: ALTER TABLE \.\.\. DETACH PARTITION \.\.\. CONCURRENTLY cannot run in a transaction block: /,
+        ? /statement 3 is not allowed in a migration: apply completes an interrupted DETACH PARTITION \.\.\. CONCURRENTLY itself: /
+        : /statement 3 is not allowed in a migration: ALTER TABLE \.\.\. DETACH PARTITION \.\.\. CONCURRENTLY cannot run in a transaction block: write it after COMMIT: /,
       statement,
     );
   }

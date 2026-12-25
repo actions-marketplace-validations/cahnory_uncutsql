@@ -443,7 +443,9 @@ recorded state, plus the table of an index an earlier `CREATE` step builds, plus
 tables for `DATABASE` and `SCHEMA public`. A leftover in a schema the role has no `USAGE` on
 (`pg_toast`, unless superuser) is left.
 
-**Partial failure.** A failed step keeps `steps_done` and records `last_error`. A failed `CREATE`
+**Partial failure.** A failed step keeps `steps_done` and records `last_error`. After a failed `DETACH` that is left pending, the driver tries
+`FINALIZE` at once: "The pending detach of partition public.p1 was finalized." or "… remains; the
+next apply finalizes it." A failed `CREATE`
 whose index is now invalid, or the leftovers of a failed `REINDEX … CONCURRENTLY`, get
 `DROP INDEX CONCURRENTLY` at once, best effort. The error sets
 `statementNumber` and `statementCount` (numbered over the whole script, `BEGIN` being 1) and reads:
@@ -476,6 +478,12 @@ comparison ignores. Step `c + 1` then:
   (a lost progress update), recorded, and the run continues at `c + 2`;
 - `DROP`: an absent index is its effect; otherwise the step runs again;
 - `COMMENT ON INDEX`: the same live comment (the AST's text, in any string form) is its effect;
+- `DETACH … CONCURRENTLY` (planner decision Y5): `pg_inherits` for the parent and the
+  partition is read in the first transaction. No row: it is done, and recorded. A row with
+  `inhdetachpending`: the driver runs `ALTER TABLE parent DETACH PARTITION partition FINALIZE`
+  outside a transaction and records the step ("…, and the pending detach of partition s.c could
+  not be finalized: …" when that fails). Otherwise, and when the recorded state does not have the
+  partition attached to that parent, it runs;
 - `VACUUM`, `ANALYZE`, `CLUSTER`, `REINDEX`: nothing shows that it completed, so it runs again,
   after its leftovers are dropped with `DROP INDEX CONCURRENTLY`; a failed drop fails the run.
 
@@ -484,7 +492,21 @@ comment, whole. `VACUUM`, `ANALYZE`: nothing. `CLUSTER`: the clustering index of
 reaches (the model's `postgresql:clusterOn` and the fingerprint's `views.clustered`; inspection
 reads it for materialized views only). `REINDEX (TABLESPACE …)`: the tablespace of the indexes it
 reaches; `REINDEX` without it: nothing. The reach is `maintenanceReach` of the dialect on the
-recorded model.
+recorded model. `DETACH` (planner decision Y6; `ignoredBy` in `src/progress.ts`): on the
+partition, its link, inheritance marks and index attachments; on it and the partitions below,
+the new `CHECK` (one name, derived from the partition's) and the clones of the parent's row
+triggers with their comments; on referencing tables, the constraints per referenced partition. A
+pending detach may differ by the `CHECK` only, an attached partition by nothing.
+
+**Pending detach** (planner decision Y7). Inspection reads `pg_inherits.inhdetachpending` of
+the managed partitions and refuses one by name, through the path of invalid indexes, so
+`extract` and `adopt` report it; `exemptPendingDetaches` exempts that of the interrupted step.
+"partition public.p1 of public.p is pending detach (an interrupted DETACH PARTITION ...
+CONCURRENTLY): run ALTER TABLE "public"."p" DETACH PARTITION "public"."p1" FINALIZE".
+
+**Replay** (planner decision Y8). A detach step runs as a plain `DETACH PARTITION`, then
+`ALTER TABLE … ADD CHECK` of `pg_get_partition_constraintdef` with its `ARRAY[…]` folded; none
+for a partition of a hash-partitioned table, or one that has that `CHECK`.
 
 There is no abandonment: a partly applied up is completed by `apply`, a partly applied down by
 `down`.
@@ -498,6 +520,10 @@ There is no abandonment: a partly applied up is completed by `apply`, a partly a
   refusal of `REINDEX … CONCURRENTLY` ends with "write it after COMMIT". Steps are classified from the AST: `DROP INDEX CONCURRENTLY … RESTRICT` is accepted;
   `COMMENT ON INDEX … IS ''` is refused, as the dialect does not read it. A refusal after
   `COMMIT` may name its reason: "statement N is not allowed after COMMIT: <reason>: <excerpt>".
+- `ALTER TABLE … DETACH PARTITION … CONCURRENTLY` is accepted after `COMMIT`; the body's refusal
+  ends with "write it after COMMIT", and `FINALIZE` is refused with "apply completes an
+  interrupted DETACH PARTITION ... CONCURRENTLY itself". A partition pending detach is refused by
+  inspection. An older driver refuses such a script.
 - The body's refusals of `CREATE` and `DROP INDEX CONCURRENTLY`, `VACUUM`, `CLUSTER` without a table
   and `REINDEX SCHEMA | DATABASE | SYSTEM` end with "write it after COMMIT".
 - Changed message: `This executor reserves names starting with __uncutsql_, including
@@ -1011,7 +1037,7 @@ Layout: `extract` writes each table that inherits in its own part, after its par
 
 **Extract** (`libs/postgresql/src/extract.ts`). A partition goes in its own part (ADR 0062 Decision 5); the partitioned indexes are written as the write-back writes them (Decision 6.6). `ExtractDefinitions` gains `partitionKeys` (`pg_get_partkeydef`), which `restoreDefinitions` parses to put the expressions into the key. The clones a partition gets never reach the text: a key clone loses its name where it is the derived one, and the write-back compares the constraints of a partition without their order (they come in the order of the statements that made them). The self-check compares the inspected model without the marks of keys and foreign keys, which the canonical model leaves out.
 
-**Script.** Before any statement runs, `ALTER TABLE … DETACH PARTITION name CONCURRENTLY` and `… FINALIZE` are refused (`src/body.ts`). The other `ATTACH` and `DETACH` forms pass.
+**Script.** In the body, `ALTER TABLE … DETACH PARTITION name CONCURRENTLY` and `… FINALIZE` are refused (`src/body.ts`); `CONCURRENTLY` is a step (see "Steps and progress"). The other `ATTACH` and `DETACH` forms pass.
 
 **Tests.** `tests/partitions.native.test.ts`: inspect equals replay for list, range (expression, collation, operator class) and hash trees with a sub-partition and a `DEFAULT`, partitioned indexes with derived and chosen names (`ON ONLY`, attached), cloned keys, foreign keys from and to partitioned tables, cloned row triggers beside statement and own triggers, an attached and a detached partition; the order of the tables; the refused clone state and unlogged partition; rows `FROM ONLY`; extract writes and replays a tree; the two refusals and a run of the other forms through `applyMigrations`. `tests/script.test.ts` covers the token check. Known limit: a bound datum of a key that is an expression is stored by PostgreSQL as the constant it computes, so it differs from the text as written (ADR 0056 Decision 5.7).
 
@@ -1019,7 +1045,7 @@ Layout: `extract` writes each table that inherits in its own part, after its par
 
 - `inspectDatabase` reads partitioned tables, partitions, partitioned indexes and their clones instead of refusing them (`partition`, `partitioned table`, `partitioned index`, `trigger on partition`); key and foreign key constraints of an inspected model can carry `inherited`.
 - `ExtractDefinitions` gains `partitionKeys`; `extract` places a partition in its parent's part; `extract` omits the children of an omitted table.
-- A migration with `DETACH PARTITION … CONCURRENTLY` or `… FINALIZE` is refused by the script check.
+- A body with `DETACH PARTITION … CONCURRENTLY` or `… FINALIZE` is refused by the script check.
 - `canonicalDatabaseSchema` reduces the terms of `postgresql:partitionBy` as it does index terms (`{ expression: null }` for an expression).
 
 ## Types, domains and collations (ADR 0057 Decision 5.10)
@@ -1163,7 +1189,7 @@ ADR 0075 planner decision Y1), under the same reserved names (`__uncutsql_progre
 steps are `CREATE [UNIQUE] INDEX CONCURRENTLY name` without `IF NOT EXISTS`; `DROP INDEX
 CONCURRENTLY schema.name`, one index, without `IF EXISTS` or `CASCADE`; `COMMENT ON INDEX`; and
 `VACUUM`, `ANALYZE`, `CLUSTER` and `REINDEX` in every form except `REINDEX SYSTEM CONCURRENTLY`.
-Anything else, `DETACH PARTITION … CONCURRENTLY` included, is refused before anything
+Anything else is refused before anything
 runs. Each step carries its `target` (the index it names, unqualified names in `public`, or the
 parsed `CLUSTER` or `REINDEX`), and `commit` is the number of the `COMMIT` statement. Execution is in
 Steps and progress. Tests: `tests/script.test.ts`, `tests/progress.test.ts`,

@@ -367,3 +367,115 @@ test("the leftovers of an interrupted REINDEX CONCURRENTLY are ignored and dropp
   });
   assert.deepEqual(resumption(recorded, recorded, steps, 0, []), { from: 0, kind: "resume" });
 });
+
+/** A partition `p1` of `p`, with what a concurrent detach changes, as inspection reads it. */
+const partitioned = (
+  detach: "attached" | "detached" | "pending",
+  change?: "check" | "column",
+): ProgressState => {
+  const attached = detach !== "detached";
+  const check = (name: string) => ({ kind: "Check", properties: { name } });
+  const table = (name: string, constraints: readonly unknown[], options: object = {}) => ({
+    columns: [
+      {
+        constraints:
+          attached && name === "p1" ? [{ kind: "Inherited", properties: { count: 1 } }] : [],
+        name: "a",
+      },
+      ...(change === "column" && name === "p1" ? [{ constraints: [], name: "by_hand" }] : []),
+    ],
+    constraints,
+    identity: { name, schema: "public" },
+    name,
+    options,
+  });
+  const reference = (referenced: string, name: string, inherited: object = {}) => ({
+    kind: "ForeignKey",
+    properties: { columns: ["a"], name, schema: "public", table: referenced, ...inherited },
+  });
+  const trigger = (name: string, inherited: boolean) => ({
+    definition: inherited ? { inherited } : {},
+    name: "tr",
+    target: { name, schema: "public" },
+  });
+  const added = [
+    ...(detach === "attached" ? [] : ["p1_a_check"]),
+    ...(change === "check" ? ["by_hand"] : []),
+  ];
+  const clones = attached ? [reference("p1", "ref_a_fkey_1", { inherited: 1 })] : [];
+  const snapshot = {
+    ...emptySchema,
+    tables: [
+      table("p", []),
+      table(
+        "p1",
+        [
+          {
+            kind: "PrimaryKey",
+            properties: { name: "p1_pkey", ...(attached ? { inherited: 1 } : {}) },
+          },
+          ...added.map(check),
+        ],
+        attached ? { "postgresql:partitionOf": { bound: {}, name: "p", schema: "public" } } : {},
+      ),
+      table("ref", [reference("p", "ref_a_fkey"), ...clones]),
+    ],
+    triggers: [trigger("p", false), ...(attached ? [trigger("p1", true)] : [])],
+  } as unknown as DatabaseSchema;
+  const constraints = [
+    ...added.map((name) => ({ name, schema: "public", table: "p1", type: "c" })),
+    ...["ref_a_fkey", ...(attached ? ["ref_a_fkey_1"] : [])].map((name) => ({
+      name,
+      schema: "public",
+      table: "ref",
+      type: "f",
+    })),
+  ];
+  const triggers = (attached ? ["p", "p1"] : ["p"]).map((name) => ({
+    name: "tr",
+    schema: "public",
+    table: name,
+  }));
+  return { fingerprint: { ...emptyFingerprint, constraints, triggers }, snapshot };
+};
+
+const detachStep = target("ALTER TABLE p DETACH PARTITION p1 CONCURRENTLY");
+
+test("a detach step runs again, is finalized or is recorded as its partition says", () => {
+  const recorded = partitioned("attached");
+  const resume = (state: "attached" | "detached" | "pending") =>
+    resumption(recorded, partitioned(state), [detachStep], 0, [], [], state);
+  assert.deepEqual(resume("attached"), { from: 0, kind: "resume" });
+  assert.deepEqual(resume("pending"), { finalize: detachStep, from: 0, kind: "resume" });
+  assert.deepEqual(resume("detached"), { from: 1, kind: "resume" });
+  // Nothing of an attached partition may differ.
+  assert.equal(
+    resumption(recorded, partitioned("pending"), [detachStep], 0, [], [], "attached").kind,
+    "differs",
+  );
+  // A step that has run is done.
+  assert.deepEqual(resumption(recorded, partitioned("detached"), [detachStep], 1, []), {
+    from: 1,
+    kind: "resume",
+  });
+  // Where the recorded state does not have the partition attached, the step just runs.
+  const gone = partitioned("detached");
+  assert.deepEqual(resumption(gone, gone, [detachStep], 0, [], [], "detached"), {
+    from: 0,
+    kind: "resume",
+  });
+});
+
+test("a change by hand beyond what the detach does is refused", () => {
+  const recorded = partitioned("attached");
+  for (const detach of ["pending", "detached"] as const) {
+    for (const change of ["column", "check"] as const) {
+      const live = partitioned(detach, change);
+      assert.equal(
+        resumption(recorded, live, [detachStep], 0, [], [], detach).kind,
+        "differs",
+        `${detach} ${change}`,
+      );
+    }
+  }
+});

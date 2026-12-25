@@ -111,6 +111,7 @@ export { fromDatabaseSchema, toDatabaseSchema } from "./database.ts";
 export { builtinRoles } from "./model/builtin-catalog.ts";
 export type { ReplayOptions } from "./database.ts";
 export { dialect } from "./dialect.ts";
+export { makeObjectName } from "./migration/names.ts";
 export { maintenanceReach } from "./model/index-maintenance.ts";
 export type { MaintenanceReach } from "./model/index-maintenance.ts";
 export { settingEffects } from "./model/setting-changes.ts";

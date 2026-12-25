@@ -2,7 +2,7 @@
 // function of the statement's AST that gives the step's target, or why it may not run.
 import type { Statement } from "@uncutsql/postgresql";
 
-import { detachMode } from "./body.ts";
+import { detachMode, finalizeReason } from "./body.ts";
 import type { StepTarget } from "./progress.ts";
 
 /** A step's target, or the refusal of the statement, with a reason where there is one. */
@@ -44,15 +44,18 @@ const dropIndex = (statement: Extract<Statement, { _tag: "DropIndex" }>): StepOu
 };
 
 const alterTable = (statement: Extract<Statement, { _tag: "AlterTable" }>): StepOutcome => {
-  const mode = detachMode(statement);
-  if (mode === "CONCURRENTLY") {
-    return refused("ALTER TABLE ... DETACH PARTITION ... CONCURRENTLY is not supported yet");
+  // PostgreSQL takes a DETACH PARTITION alone.
+  const [action] = statement.actions;
+  if (action?._tag === "DetachPartition" && action.mode === "CONCURRENTLY") {
+    return {
+      target: {
+        kind: "detach",
+        parent: named(statement.table, statement.schema),
+        partition: named(action.partition.name, action.partition.schema),
+      },
+    };
   }
-  return refused(
-    mode === "FINALIZE"
-      ? "a pending detach comes only from an interrupted DETACH ... CONCURRENTLY"
-      : undefined,
-  );
+  return refused(detachMode(statement) === "FINALIZE" ? finalizeReason : undefined);
 };
 
 /** The target of `statement` as a step, or why it may not follow `COMMIT`. */

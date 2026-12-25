@@ -258,6 +258,7 @@ import { grammar, schema } from "./grammar.ts";
 import { trivia } from "./lexer/trivia.ts";
 import { deferCalls } from "./migration/domain-changes.ts";
 import {
+  checkName,
   derivedIndexName,
   identitySequenceOf,
   identitySequences,
@@ -7659,6 +7660,24 @@ const replayWalk = (
         const kept =
           action.mode === undefined ? detaching : withDetachedCheck(relations, detaching);
         relations.set(partitionKey, detachedPartition(kept, parent));
+        // The partitions below take the `CHECK` as they take one of `ADD CONSTRAINT`.
+        for (const added of kept.constraints.filter(
+          (item) => !detaching.constraints.includes(item),
+        )) {
+          const check = {
+            expression: added.properties["expression"],
+            name:
+              (added.properties["name"] as string | undefined) ??
+              checkName(written.name, added.properties["expression"]),
+            notEnforced: false,
+          };
+          for (const childKey of partitionKeys(relations, partitionKey)) {
+            const given = checkGiven(relations.get(childKey)!, check);
+            if ("table" in given) {
+              relations.set(childKey, given.table);
+            }
+          }
+        }
         detachIndexes(structure, partitionKey, key);
         return;
       }

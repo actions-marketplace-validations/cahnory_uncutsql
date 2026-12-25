@@ -8,11 +8,12 @@ import { Effect } from "effect";
 import type pg from "pg";
 
 import { migrationSource } from "@uncutsql/conformance";
+import { formatExtractOmissions } from "@uncutsql/core";
 import type { MigrationSource } from "@uncutsql/core";
 import { dialect } from "@uncutsql/postgresql";
 import { nativeServer } from "@uncutsql/postgresql/native-testing";
 
-import { applyMigrations, rollbackMigration } from "../src/index.ts";
+import { applyMigrations, extract, rollbackMigration } from "../src/index.ts";
 import { replay, withReplayDatabase } from "../src/replay.ts";
 import { historyRows, rowsOf, verify } from "./migrations.ts";
 import {
@@ -20,6 +21,7 @@ import {
   waitingBackend,
   whileHeld,
   withLockTimeout,
+  withSession,
   withTablespace,
 } from "./sessions.ts";
 
@@ -388,3 +390,280 @@ test("an interrupted REINDEX CONCURRENTLY of a down script resumes", { skip: ser
     assert.deepEqual(await progressRows(client), []);
   }),
 );
+
+// DETACH PARTITION … CONCURRENTLY (ADR 0075 Decision 14, planner decisions Y5 to Y8).
+
+/** A range tree with what a detach changes: keys, foreign keys both ways, triggers, comments. */
+const rangeTree = [
+  "CREATE FUNCTION public.touch() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NEW; END $$",
+  "CREATE TABLE public.owner (id integer CONSTRAINT owner_pkey PRIMARY KEY)",
+  `CREATE TABLE public.p (id integer NOT NULL, at timestamp NOT NULL, o integer REFERENCES public.owner,
+    n integer NOT NULL CHECK (n > 0), PRIMARY KEY (id, at)) PARTITION BY RANGE (at)`,
+  "CREATE INDEX p_n ON public.p (n)",
+  "CREATE TRIGGER tr BEFORE INSERT ON public.p FOR EACH ROW EXECUTE FUNCTION public.touch()",
+  `CREATE TABLE public.p1 PARTITION OF public.p
+    FOR VALUES FROM ('2024-01-01') TO ('2025-01-01') PARTITION BY RANGE (id)`,
+  "CREATE TABLE public.p11 PARTITION OF public.p1 FOR VALUES FROM (0) TO (100)",
+  `CREATE TABLE public.p2 PARTITION OF public.p
+    FOR VALUES FROM ('2025-01-01') TO ('2026-01-01')`,
+  "CREATE INDEX p1_o ON public.p1 (o)",
+  "COMMENT ON TRIGGER tr ON public.p1 IS 'A clone.'",
+  "COMMENT ON INDEX public.p1_n_idx IS 'A cloned index.'",
+  "COMMENT ON CONSTRAINT p1_pkey ON public.p1 IS 'A cloned key.'",
+  "CREATE TABLE public.ref (i integer, a timestamp, FOREIGN KEY (i, a) REFERENCES public.p)",
+];
+
+const listTree = [
+  "CREATE TABLE public.l (k text, v integer CONSTRAINT l_v CHECK (v > 0)) PARTITION BY LIST (k)",
+  "CREATE TABLE public.la PARTITION OF public.l FOR VALUES IN ('a', 'b')",
+  "CREATE TABLE public.lc PARTITION OF public.l FOR VALUES IN ('c')",
+];
+
+const simpleRange = [
+  "CREATE TABLE public.r (k date, v integer) PARTITION BY RANGE (k)",
+  "CREATE INDEX r_v ON public.r (v)",
+  "CREATE TABLE public.r1 PARTITION OF public.r FOR VALUES FROM ('2024-01-01') TO ('2025-01-01')",
+  "CREATE TABLE public.r2 PARTITION OF public.r FOR VALUES FROM ('2025-01-01') TO ('2026-01-01')",
+];
+
+const hashTree = [
+  "CREATE TABLE public.h (id integer) PARTITION BY HASH (id)",
+  "CREATE TABLE public.h0 PARTITION OF public.h FOR VALUES WITH (MODULUS 2, REMAINDER 0)",
+  "CREATE TABLE public.h1 PARTITION OF public.h FOR VALUES WITH (MODULUS 2, REMAINDER 1)",
+];
+
+const detachRange = "ALTER TABLE public.p DETACH PARTITION public.p1 CONCURRENTLY";
+
+/**
+ * Applies without the comparison with the desired model: the dialect's replay does not record the
+ * names and marks that `PARTITION OF` gives the `NOT NULL`s and keys of `rangeTree`. The replay of
+ * `adopt` checks these.
+ */
+const applyOnEngine = async (target: string, sources: readonly MigrationSource[]) =>
+  Effect.runPromise(
+    applyMigrations(target, sources, await modelOf(sources, []), (actual, expected, stage) =>
+      stage === "desired" ? Effect.void : verify(actual, expected, stage),
+    ),
+  );
+
+/** Migration 1 builds `tree`; migration 2 writes a row and detaches with `steps`. */
+const detaching = (tree: readonly string[], ...steps: readonly string[]) => [
+  migration(1, tree),
+  migration(2, ["CREATE TABLE public.note (a integer)"], steps),
+];
+
+const partitionState = async (client: pg.Client, partition: string) =>
+  column(
+    client,
+    `SELECT inhdetachpending FROM pg_inherits WHERE inhrelid = 'public.${partition}'::regclass`,
+  );
+
+const checksOf = (client: pg.Client, table: string) =>
+  column(
+    client,
+    `SELECT conname::text FROM pg_constraint
+    WHERE conrelid = 'public.${table}'::regclass AND contype = 'c' ORDER BY 1`,
+  );
+
+/**
+ * Applies `sources`, cancels the detach step while it waits for a transaction that read `parent`,
+ * then the `FINALIZE` that the driver tries at once, which leaves the detach pending.
+ */
+const leavePending = async (
+  client: pg.Client,
+  target: string,
+  sources: readonly MigrationSource[],
+  parent = "public.p",
+) => {
+  let failed: Promise<void> | undefined;
+  await whileHeld(target, `SELECT * FROM ${parent}`, async () => {
+    failed = assert.rejects(
+      applyOnEngine(target, sources),
+      /canceling statement due to user request\..* The pending detach of partition public\.\w+ remains; the next apply finalizes it\. Run apply again/,
+    );
+    await client.query("SELECT pg_cancel_backend($1)", [
+      await waitingBackend(client, "ALTER TABLE public."),
+    ]);
+    await client.query("SELECT pg_cancel_backend($1)", [
+      await waitingBackend(client, 'ALTER TABLE "public"'),
+    ]);
+    await failed;
+  });
+};
+
+test(
+  "DETACH PARTITION CONCURRENTLY applies to list, range and hash partitions as replay does",
+  { skip: server.skip },
+  () =>
+    server.withDatabase(async (client) => {
+      const target = await urlOf(client);
+      const sources = detaching(
+        [...simpleRange, ...listTree, ...hashTree],
+        "ALTER TABLE public.r DETACH PARTITION public.r1 CONCURRENTLY",
+        "ALTER TABLE IF EXISTS ONLY l DETACH PARTITION la CONCURRENTLY",
+        "ALTER TABLE public.h DETACH PARTITION public.h0 CONCURRENTLY",
+        "ALTER TABLE IF EXISTS gone DETACH PARTITION la CONCURRENTLY",
+      );
+      // The last step names no parent: replay accepts it with IF EXISTS.
+      assert.deepEqual((await apply(target, sources)).appliedIds, [1, 2]);
+      assert.deepEqual(await progressRows(client), []);
+      for (const partition of ["r1", "la", "h0"]) {
+        assert.deepEqual(await partitionState(client, partition), [], partition);
+      }
+      assert.deepEqual(await checksOf(client, "r1"), ["r1_k_check"]);
+      assert.deepEqual(await checksOf(client, "la"), ["l_v", "la_k_check"]);
+      assert.deepEqual(await checksOf(client, "h0"), []);
+      await replaysAs(client, sources);
+    }),
+);
+
+test(
+  "a cancelled detach is left pending, refuses a change by hand and resumes through FINALIZE",
+  { skip: server.skip },
+  () =>
+    server.withDatabase(async (client) => {
+      const target = await urlOf(client);
+      const sources = detaching(rangeTree, detachRange);
+      await applyOnEngine(target, sources.slice(0, 1));
+      await leavePending(client, target, sources);
+      assert.deepEqual(await partitionState(client, "p1"), [true]);
+      await client.query("ALTER TABLE public.p2 ADD CONSTRAINT by_hand CHECK (n > 1)");
+      await assert.rejects(
+        applyOnEngine(target, sources),
+        /differs from the recorded state.*public\.p2/,
+      );
+      await client.query("ALTER TABLE public.p2 DROP CONSTRAINT by_hand");
+      assert.deepEqual((await applyOnEngine(target, sources)).appliedIds, [2]);
+      assert.deepEqual(await partitionState(client, "p1"), []);
+      assert.deepEqual(await checksOf(client, "p1"), ["p1_at_check", "p_n_check"]);
+      assert.deepEqual(await checksOf(client, "p11"), ["p1_at_check", "p_n_check"]);
+      assert.deepEqual(await progressRows(client), []);
+      await replaysAs(client, sources);
+    }),
+);
+
+test("a detach that fails is finalized at once when nothing blocks", { skip: server.skip }, () =>
+  server.withDatabase(async (client) => {
+    const target = await urlOf(client);
+    const sources = detaching(rangeTree, detachRange);
+    await applyOnEngine(target, sources.slice(0, 1));
+    let failed: Promise<void> | undefined;
+    // The holder commits once the step is cancelled, so the FINALIZE that follows runs.
+    await whileHeld(target, "SELECT * FROM public.p", async () => {
+      failed = assert.rejects(
+        applyOnEngine(target, sources),
+        /canceling statement due to user request\..* The pending detach of partition public\.p1 was finalized\. Run apply again/,
+      );
+      await client.query("SELECT pg_cancel_backend($1)", [
+        await waitingBackend(client, "ALTER TABLE public."),
+      ]);
+      await waitingBackend(client, 'ALTER TABLE "public"');
+    });
+    await failed;
+    assert.deepEqual(await partitionState(client, "p1"), []);
+    // The step is recorded without running; a column added by hand is refused.
+    await client.query("ALTER TABLE public.p1 ADD COLUMN by_hand integer");
+    await assert.rejects(
+      applyOnEngine(target, sources),
+      /differs from the recorded state.*public\.p1/,
+    );
+    await client.query("ALTER TABLE public.p1 DROP COLUMN by_hand");
+    assert.deepEqual((await applyOnEngine(target, sources)).appliedIds, [2]);
+    await replaysAs(client, sources);
+  }),
+);
+
+test("a detach finished by hand is a lost progress update", { skip: server.skip }, () =>
+  server.withDatabase(async (client) => {
+    const target = await urlOf(client);
+    const sources = detaching(rangeTree, detachRange);
+    await applyOnEngine(target, sources.slice(0, 1));
+    await leavePending(client, target, sources);
+    await client.query("ALTER TABLE public.p DETACH PARTITION public.p1 FINALIZE");
+    assert.deepEqual((await applyOnEngine(target, sources)).appliedIds, [2]);
+    assert.deepEqual(await progressRows(client), []);
+    await replaysAs(client, sources);
+  }),
+);
+
+test(
+  "a pending detach made by hand is refused by apply and reported by extract",
+  { skip: server.skip },
+  () =>
+    server.withDatabase(async (client) => {
+      const target = await urlOf(client);
+      const sources = [migration(1, listTree)];
+      await apply(target, sources);
+      await whileHeld(target, "SELECT * FROM public.l", () =>
+        withSession(target, async (worker) => {
+          const running = assert.rejects(
+            worker.query("ALTER TABLE public.l DETACH PARTITION public.la CONCURRENTLY"),
+          );
+          await client.query("SELECT pg_cancel_backend($1)", [
+            await waitingBackend(client, "ALTER TABLE"),
+          ]);
+          await running;
+        }),
+      );
+      const refusal =
+        'of public.l is pending detach (an interrupted DETACH PARTITION ... CONCURRENTLY): run ALTER TABLE "public"."l" DETACH PARTITION "public"."la" FINALIZE';
+      await assert.rejects(apply(target, [...sources, migration(2, [])]), (error: Error) =>
+        error.message.includes(`partition public.la ${refusal}`),
+      );
+      const { omitted } = await Effect.runPromise(extract(target, { managedSchemas: ["public"] }));
+      assert.ok(
+        formatExtractOmissions(omitted).includes(`unsupported partition public.la (${refusal})`),
+        formatExtractOmissions(omitted).join("\n"),
+      );
+    }),
+);
+
+/** The acceptance migration of PGS-09: data in the transaction, then three kinds of step. */
+const maintenance = [
+  migration(1, [
+    ...simpleRange,
+    "CREATE TABLE public.t (id integer, a integer)",
+    "CREATE INDEX t_a ON public.t (a)",
+  ]),
+  migration(
+    2,
+    ["INSERT INTO public.t VALUES (1, 2)", "INSERT INTO public.r VALUES ('2024-06-01', 3)"],
+    [
+      "VACUUM ANALYZE public.t",
+      "REINDEX INDEX CONCURRENTLY public.t_a",
+      "ALTER TABLE public.r DETACH PARTITION public.r1 CONCURRENTLY",
+    ],
+  ),
+];
+
+for (const interrupted of [false, true]) {
+  test(
+    `maintenance and detach steps ${interrupted ? "resume after each is interrupted" : "apply"}`,
+    { skip: server.skip },
+    () =>
+      server.withDatabase(async (client) => {
+        const target = await urlOf(client);
+        await apply(target, maintenance.slice(0, 1));
+        if (interrupted) {
+          for (const [holding, statement] of [
+            ["LOCK TABLE public.t IN SHARE UPDATE EXCLUSIVE MODE", "VACUUM"],
+            ["INSERT INTO public.t VALUES (9, 9)", "REINDEX"],
+            ["SELECT * FROM public.r", "ALTER TABLE"],
+          ] as const) {
+            await whileHeld(target, holding, () =>
+              assert.rejects(
+                apply(withLockTimeout(target, "300ms"), maintenance),
+                new RegExp(`stopped at statement \\d of 7 \\(${statement} .*lock timeout`),
+              ),
+            );
+          }
+          assert.deepEqual(await partitionState(client, "r1"), [true]);
+        }
+        assert.deepEqual((await apply(target, maintenance)).appliedIds, [2]);
+        assert.deepEqual(await progressRows(client), []);
+        assert.deepEqual(await invalidIndexes(client), []);
+        assert.deepEqual(await partitionState(client, "r1"), []);
+        await replaysAs(client, maintenance);
+      }),
+  );
+}

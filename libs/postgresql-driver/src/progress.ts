@@ -6,10 +6,11 @@ import type {
   DatabaseIndex,
   DatabaseSchema,
   DatabaseTable,
+  DatabaseTrigger,
   DatabaseView,
 } from "@uncutsql/core";
 import { compareCodePoints, isRecord, stableJson } from "@uncutsql/core/utils";
-import { maintenanceReach } from "@uncutsql/postgresql";
+import { maintenanceReach, makeObjectName } from "@uncutsql/postgresql";
 import type { Cluster, Reindex } from "@uncutsql/postgresql";
 
 import type { CatalogFingerprint } from "./catalog.ts";
@@ -46,18 +47,25 @@ export type StepTarget =
     }
   | { readonly kind: "vacuum" }
   | { readonly kind: "cluster"; readonly statement: Cluster }
-  | { readonly kind: "reindex"; readonly statement: Reindex };
+  | { readonly kind: "reindex"; readonly statement: Reindex }
+  | { readonly kind: "detach"; readonly parent: ObjectName; readonly partition: ObjectName };
+
+/** What `pg_inherits` says of a partition and its parent (planner decision Y5). */
+export type DetachState = "attached" | "detached" | "pending";
+
+type Detach = Extract<StepTarget, { readonly kind: "detach" }>;
 
 /**
  * - `differs`: refuse, listing `entries`.
  * - `resume`: run the steps after `from`, once `dropInvalid` (the invalid indexes left by step
  *   `from + 1`) are dropped. `from` is `done + 1` when the progress update of step `done + 1` was
- *   lost.
+ *   lost. With `finalize`, step `from + 1` left a pending detach, and finalizing it completes it.
  */
 export type Resumption =
   | { readonly entries: readonly string[]; readonly kind: "differs" }
   | {
       readonly dropInvalid?: readonly ObjectName[];
+      readonly finalize?: Detach;
       readonly from: number;
       readonly kind: "resume";
     };
@@ -72,6 +80,15 @@ export const exemptIndexes = (
 ): readonly ObjectName[] => {
   const next = steps[done];
   return next?.kind === "create" || next?.kind === "drop" ? [next.index] : [];
+};
+
+/** The partition that may be pending detach: that of a detach step `done + 1`. */
+export const exemptPendingDetaches = (
+  steps: readonly StepTarget[],
+  done: number,
+): readonly ObjectName[] => {
+  const next = steps[done];
+  return next?.kind === "detach" ? [next.partition] : [];
 };
 
 /** A name PostgreSQL gives an index of `REINDEX … CONCURRENTLY`, with its number when taken. */
@@ -130,18 +147,156 @@ export const leftoversOf = <T extends ObjectName>(
 interface Ignored {
   /** Relations whose clustering index may change. */
   readonly clustered: readonly ObjectName[];
+  /** Constraints ignored whole, with their comments, as {@link memberKey}s. */
+  readonly constraints: ReadonlySet<string>;
   /** Indexes ignored whole, with their comments. */
   readonly indexes: readonly ObjectName[];
   /** Indexes whose tablespace may change. */
   readonly moved: readonly ObjectName[];
+  /** Tables whose marks of a partition may go, with the attachment of their indexes. */
+  readonly released: readonly ObjectName[];
+  /** Triggers ignored whole, with their comments, as {@link memberKey}s. */
+  readonly triggers: ReadonlySet<string>;
 }
 
-/** What `steps` may change; a `CLUSTER` or `REINDEX` reaches what it does in `recorded`. */
-const ignoredBy = (recorded: DatabaseSchema, steps: readonly StepTarget[]): Ignored => {
+/** A constraint or trigger of a table. */
+const memberKey = (schema: unknown, table: unknown, name: unknown): string =>
+  JSON.stringify([schema ?? "public", table, name]);
+
+const tableName = ({ identity }: DatabaseTable): ObjectName => ({
+  name: identity.name,
+  schema: identity.schema ?? "public",
+});
+
+const findTable = (model: DatabaseSchema, name: ObjectName) =>
+  model.tables.find((table) => same(tableName(table), name));
+
+/** The parent a partition is attached to in the model. */
+const parentOf = (table: DatabaseTable | undefined): ObjectName | undefined => {
+  const link = table?.options?.["postgresql:partitionOf"];
+  return isRecord(link)
+    ? { name: String(link["name"]), schema: String(link["schema"]) }
+    : undefined;
+};
+
+/** Whether `model` has the partition of `step` attached to its parent. */
+const attachedIn = (model: DatabaseSchema, step: Detach): boolean => {
+  const parent = parentOf(findTable(model, step.partition));
+  return parent !== undefined && same(parent, step.parent);
+};
+
+/** `partition` and the partitions below it. */
+const partitionTree = (model: DatabaseSchema, partition: ObjectName): readonly DatabaseTable[] => {
+  const tree = model.tables.filter((table) => same(tableName(table), partition));
+  // Grows while it is walked.
+  for (const member of tree) {
+    tree.push(
+      ...model.tables.filter((table) => {
+        const parent = parentOf(table);
+        return parent !== undefined && same(parent, tableName(member));
+      }),
+    );
+  }
+  return tree;
+};
+
+const constraintKey = (table: DatabaseTable, constraint: Constraint) =>
+  memberKey(table.identity.schema, table.identity.name, constraint.properties["name"]);
+
+const references = (constraint: Constraint, name: ObjectName): boolean =>
+  constraint.kind === "ForeignKey" &&
+  constraint.properties["table"] === name.name &&
+  (constraint.properties["schema"] ?? "public") === name.schema;
+
+/** The constraints per referenced partition of `tree` on the tables that reference `parent`. */
+const referencingClones = (
+  model: DatabaseSchema,
+  tree: readonly DatabaseTable[],
+  parent: ObjectName,
+): readonly string[] =>
+  model.tables.flatMap((table) =>
+    table.constraints
+      .filter(
+        (clone) =>
+          typeof clone.properties["inherited"] === "number" &&
+          tree.some((member) => references(clone, tableName(member))) &&
+          table.constraints.some(
+            (key) =>
+              references(key, parent) &&
+              stableJson(key.properties["columns"]) === stableJson(clone.properties["columns"]),
+          ),
+      )
+      .map((clone) => constraintKey(table, clone)),
+  );
+
+/** The row triggers the tables of `tree` take from `parent`. */
+const clonedTriggers = (
+  model: DatabaseSchema,
+  tree: readonly DatabaseTable[],
+  parent: ObjectName,
+): readonly string[] => {
+  const triggers = model.triggers ?? [];
+  const on = ({ target }: DatabaseTrigger, name: ObjectName) =>
+    target.name === name.name && (target.schema ?? "public") === name.schema;
+  const names = new Set(triggers.filter((trigger) => on(trigger, parent)).map(({ name }) => name));
+  return triggers
+    .filter(
+      (trigger) => names.has(trigger.name) && tree.some((table) => on(trigger, tableName(table))),
+    )
+    .map(({ name, target }) => memberKey(target.schema, target.name, name));
+};
+
+/**
+ * The `CHECK` that `CONCURRENTLY` leaves on the tables of `tree`, its root first: their one new
+ * check name, when it is a name PostgreSQL derives for the root. Any other new check is compared.
+ */
+const leftChecks = (live: DatabaseSchema, tree: readonly DatabaseTable[]): readonly string[] => {
+  const added = tree.flatMap((table) => {
+    const known = new Set(table.constraints.map((item) => item.properties["name"]));
+    return (findTable(live, tableName(table))?.constraints ?? [])
+      .filter((item) => item.kind === "Check" && !known.has(item.properties["name"]))
+      .map((item) => ({ key: constraintKey(table, item), name: String(item.properties["name"]) }));
+  });
+  const [root] = tree;
+  const name = added[0]?.name;
+  if (root === undefined || name === undefined || added.some((item) => item.name !== name)) {
+    return [];
+  }
+  const label = `check${/[0-9]*$/.exec(name)![0]}`;
+  const derived = [undefined, ...root.columns.map((column) => column.name)].some(
+    (column) => makeObjectName(root.name, column, label) === name,
+  );
+  return derived ? added.map((item) => item.key) : [];
+};
+
+/**
+ * What `steps` may change; a `CLUSTER` or `REINDEX` reaches what it does in `recorded`. A detach
+ * among them is done, except that the last one is as `last` says: pending, it has left only its
+ * `CHECK`, and attached, nothing.
+ */
+const ignoredBy = (
+  recorded: DatabaseSchema,
+  live: DatabaseSchema,
+  steps: readonly StepTarget[],
+  last: DetachState = "detached",
+): Ignored => {
   const clustered: ObjectName[] = [];
   const indexes: ObjectName[] = [];
   const moved: ObjectName[] = [];
-  for (const step of steps) {
+  const released: ObjectName[] = [];
+  const constraints = new Set<string>();
+  const triggers = new Set<string>();
+  for (const [k, step] of steps.entries()) {
+    const state = k === steps.length - 1 ? last : "detached";
+    if (step.kind === "detach" && state !== "attached" && attachedIn(recorded, step)) {
+      const tree = partitionTree(recorded, step.partition);
+      leftChecks(live, tree).forEach((key) => constraints.add(key));
+      if (state === "detached") {
+        released.push(step.partition);
+        referencingClones(recorded, tree, step.parent).forEach((key) => constraints.add(key));
+        clonedTriggers(recorded, tree, step.parent).forEach((key) => triggers.add(key));
+      }
+    }
     if (step.kind === "create" || step.kind === "drop" || step.kind === "comment") {
       indexes.push(step.index);
     } else if (step.kind === "cluster") {
@@ -150,7 +305,7 @@ const ignoredBy = (recorded: DatabaseSchema, steps: readonly StepTarget[]): Igno
       moved.push(...maintenanceReach(recorded, step.statement).reindexed);
     }
   }
-  return { clustered, indexes, moved };
+  return { clustered, constraints, indexes, moved, released, triggers };
 };
 
 type Snapshot = Readonly<Record<string, unknown>>;
@@ -188,8 +343,44 @@ const stripConstraint = (
   return { ...constraint, properties };
 };
 
-const stripTable = (table: DatabaseTable, ignored: Ignored): DatabaseTable => {
-  const schema = table.identity.schema ?? "public";
+/** Without the marks of a constraint taken from a parent, and the name of such a `NOT NULL`. */
+const withoutMarks = (constraint: Constraint): Constraint => {
+  const { inherited, local: _, ...properties } = constraint.properties;
+  if (constraint.kind !== "NotNull" || inherited === undefined) {
+    return { ...constraint, properties };
+  }
+  const { name: _name, ...unnamed } = properties;
+  return { ...constraint, properties: unnamed };
+};
+
+/** A partition as it compares with itself once detached. */
+const release = (table: DatabaseTable): DatabaseTable => {
+  const { options, ...rest } = withoutOption(table, "postgresql:partitionOf");
+  return {
+    ...rest,
+    ...(options && Object.keys(options).length ? { options } : {}),
+    columns: table.columns.map((column) => ({
+      ...column,
+      constraints: column.constraints.filter((item) => item.kind !== "Inherited").map(withoutMarks),
+    })),
+    constraints: table.constraints.map(withoutMarks),
+    ...(table.indexes
+      ? { indexes: table.indexes.map((index) => withoutOption(index, "postgresql:attachedTo")) }
+      : {}),
+  } as DatabaseTable;
+};
+
+const stripTable = (original: DatabaseTable, ignored: Ignored): DatabaseTable => {
+  const schema = original.identity.schema ?? "public";
+  const checked = {
+    ...original,
+    constraints: original.constraints.filter(
+      (item) => !ignored.constraints.has(constraintKey(original, item)),
+    ),
+  };
+  const table = includes(ignored.released, original.identity.name, schema)
+    ? release(checked)
+    : checked;
   const { indexes, ...rest } = includes(ignored.clustered, table.identity.name, schema)
     ? withoutOption(table, "postgresql:clusterOn")
     : table;
@@ -235,6 +426,13 @@ const stripView = (view: DatabaseView, ignored: Ignored): DatabaseView => {
 const stripModel = (model: DatabaseSchema, ignored: Ignored): Snapshot => ({
   ...model,
   tables: model.tables.map((table) => stripTable(table, ignored)),
+  ...(model.triggers === undefined
+    ? {}
+    : {
+        triggers: model.triggers.filter(
+          ({ name, target }) => !ignored.triggers.has(memberKey(target.schema, target.name, name)),
+        ),
+      }),
   ...(model.views === undefined
     ? {}
     : { views: model.views.map((view) => stripView(view, ignored)) }),
@@ -252,10 +450,24 @@ const fingerprintRow = (entry: string, row: Row, ignored: Ignored): Row | undefi
         return undefined;
       }
       return reached(ignored.moved) ? { ...row, tablespace: null } : row;
+    case "constraints":
+      return ignored.constraints.has(memberKey(row["schema"], row["table"], row["name"]))
+        ? undefined
+        : row;
+    case "triggers":
+      return ignored.triggers.has(memberKey(row["schema"], row["table"], row["name"]))
+        ? undefined
+        : row;
     case "relations":
       return row["kind"] === "i" && reached(ignored.indexes) ? undefined : row;
-    case "comments":
-      return row["kind"] === "index" && reached(ignored.indexes) ? undefined : row;
+    case "comments": {
+      const member = memberKey(row["schema"], row["name"], row["sub"]);
+      return (row["kind"] === "index" && reached(ignored.indexes)) ||
+        (row["kind"] === "constraint" && ignored.constraints.has(member)) ||
+        (row["kind"] === "trigger" && ignored.triggers.has(member))
+        ? undefined
+        : row;
+    }
     case "views":
       return reached(ignored.clustered) ? { ...row, clustered: null } : row;
     default:
@@ -330,7 +542,10 @@ const liveComment = (live: ProgressState, index: ObjectName): string | null => {
  * - `DROP`: an absent index is its effect; an invalid or valid one is dropped by running it again;
  * - `COMMENT ON`: the same live comment is its effect;
  * - `VACUUM`, `ANALYZE`, `CLUSTER`, `REINDEX`: nothing shows that it completed, so it runs again,
- *   after `leftovers` are dropped.
+ *   after `leftovers` are dropped;
+ * - `DETACH … CONCURRENTLY`: `detach` says whether it is done (recorded without running), pending
+ *   (finalized) or not started (run again). Where the recorded state does not have the partition
+ *   attached to that parent, it just runs.
  *
  * `invalid` lists the invalid indexes of the managed scope; inspection refuses those other than
  * {@link exemptIndexes} and `leftovers`, which the comparison ignores.
@@ -342,8 +557,9 @@ export const resumption = (
   done: number,
   invalid: readonly ObjectName[],
   leftovers: readonly ObjectName[] = [],
+  detach?: DetachState,
 ): Resumption => {
-  const stepped = ignoredBy(recorded.snapshot, steps.slice(0, done + 1));
+  const stepped = ignoredBy(recorded.snapshot, live.snapshot, steps.slice(0, done + 1), detach);
   const ignored = { ...stepped, indexes: [...stepped.indexes, ...leftovers] };
   const entries = [
     ...modelDifferences(stripModel(recorded.snapshot, ignored), stripModel(live.snapshot, ignored)),
@@ -370,6 +586,14 @@ export const resumption = (
         from: done,
         kind: "resume",
       };
+    case "detach": {
+      const state = attachedIn(recorded.snapshot, next) ? detach : "attached";
+      return {
+        ...(state === "pending" ? { finalize: next } : {}),
+        from: state === "detached" ? done + 1 : done,
+        kind: "resume",
+      };
+    }
     case "create":
       if (isInvalid(next.index)) {
         return { dropInvalid: [next.index], from: done, kind: "resume" };

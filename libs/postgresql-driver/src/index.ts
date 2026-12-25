@@ -78,11 +78,12 @@ import { omissionOfRefusal } from "./omissions.ts";
 import {
   differsMessage,
   exemptIndexes,
+  exemptPendingDetaches,
   leftoverRelations,
   leftoversOf,
   resumption,
 } from "./progress.ts";
-import type { ObjectName, ProgressState, StepTarget } from "./progress.ts";
+import type { DetachState, ObjectName, ProgressState, StepTarget } from "./progress.ts";
 import { checkPrefix, redacted, replay, replayScripts, withReplayDatabase } from "./replay.ts";
 import type { ReplayScript } from "./replay.ts";
 import { heldObjects, withHeldLists } from "./scope.ts";
@@ -279,6 +280,57 @@ const isInvalidIndex = (session: HistorySession, index: ObjectName) =>
     ([row]) => row?.["invalid"] === true,
   );
 
+type Detach = Extract<StepTarget, { readonly kind: "detach" }>;
+
+/** What `pg_inherits` says of the partition of a detach step and its parent. */
+const detachState = (session: HistorySession, { parent, partition }: Detach) =>
+  Effect.map(
+    query(
+      session,
+      "Read the partition to detach",
+      `SELECT i.inhdetachpending AS pending
+      FROM pg_inherits i
+      JOIN pg_class c ON c.oid = i.inhrelid
+      JOIN pg_namespace cn ON cn.oid = c.relnamespace
+      JOIN pg_class p ON p.oid = i.inhparent
+      JOIN pg_namespace pn ON pn.oid = p.relnamespace
+      WHERE pn.nspname = $1 AND p.relname = $2 AND cn.nspname = $3 AND c.relname = $4`,
+      [parent.schema, parent.name, partition.schema, partition.name],
+    ),
+    ([row]): DetachState =>
+      row === undefined ? "detached" : row["pending"] === true ? "pending" : "attached",
+  );
+
+/** `ALTER TABLE … DETACH PARTITION … FINALIZE`, outside any transaction. */
+const finalizeDetach = (session: HistorySession, { parent, partition }: Detach) =>
+  Effect.tryPromise({
+    catch: (cause) => cause,
+    try: () =>
+      session.query(
+        `ALTER TABLE ${quoteIdent(parent.schema)}.${quoteIdent(parent.name)} DETACH PARTITION ${quoteIdent(partition.schema)}.${quoteIdent(partition.name)} FINALIZE`,
+      ),
+  });
+
+/**
+ * After a failed detach step, finalizes a pending detach at once, as best effort (ADR 0075
+ * Decision 14.3), and says what became of it.
+ */
+const finalizeAfterFailure = (session: HistorySession, target: StepTarget, verb: string) =>
+  Effect.gen(function* () {
+    if (target.kind !== "detach") {
+      return "";
+    }
+    const state = yield* Effect.orElseSucceed(detachState(session, target), () => undefined);
+    if (state !== "pending") {
+      return "";
+    }
+    const done = yield* Effect.match(finalizeDetach(session, target), {
+      onFailure: () => false,
+      onSuccess: () => true,
+    });
+    return ` The pending detach of partition ${indexName(target.partition)} ${done ? "was finalized" : `remains; the next ${verb} finalizes it`}.`;
+  });
+
 /** The invalid indexes a step left: those to drop, and those the connected role cannot name. */
 interface Leftovers {
   readonly drop: readonly ObjectName[];
@@ -460,6 +512,8 @@ type Pending =
   | {
       /** The invalid indexes left by step `from + 1`, dropped before it runs again. */
       readonly dropInvalid?: readonly ObjectName[];
+      /** The pending detach that step `from + 1` left, finalized instead of running it. */
+      readonly finalize?: Detach;
       readonly from: number;
       readonly history: History;
       readonly kind: "steps";
@@ -596,6 +650,7 @@ const runMigrations = <V extends Error, RV>(
           (done ? dropped : remaining).push(index);
         }
         const cleanup = [
+          yield* finalizeAfterFailure(session, targets[k]!, verb),
           invalidIndexSentence(dropped, ["was dropped", "were dropped"]),
           invalidIndexSentence(
             remaining,
@@ -692,8 +747,14 @@ const runMigrations = <V extends Error, RV>(
                   targets,
                   done,
                 );
+                const interrupted = targets[done];
+                const detach =
+                  interrupted?.kind === "detach"
+                    ? yield* detachState(session, interrupted)
+                    : undefined;
                 const actual = yield* inspect(session, scope, {
                   exemptInvalidIndexes: [...exemptIndexes(targets, done), ...leftovers],
+                  exemptPendingDetaches: exemptPendingDetaches(targets, done),
                 });
                 if (down) {
                   yield* checkDownExternals(session, next);
@@ -708,6 +769,7 @@ const runMigrations = <V extends Error, RV>(
                   done,
                   invalid,
                   leftovers,
+                  detach,
                 );
                 if (decision.kind === "differs") {
                   return yield* fail(
@@ -723,6 +785,7 @@ const runMigrations = <V extends Error, RV>(
                   ...(decision.dropInvalid === undefined
                     ? {}
                     : { dropInvalid: decision.dropInvalid }),
+                  ...(decision.finalize === undefined ? {} : { finalize: decision.finalize }),
                   from: decision.from,
                   history,
                   kind: "steps",
@@ -864,8 +927,24 @@ const runMigrations = <V extends Error, RV>(
               ),
             );
           }
+          let { from } = first;
+          if (first.finalize !== undefined) {
+            const partition = indexName(first.finalize.partition);
+            yield* finalizeDetach(session, first.finalize).pipe(
+              Effect.catch(
+                Effect.fnUntraced(function* (cause: unknown) {
+                  const { number } = script.steps[first.from]!;
+                  const message = `${subject(id)} stopped at statement ${number} of ${spanOf(script, 0).total}, and the pending detach of partition ${partition} could not be finalized: ${describeServerError(cause).replace(/\.$/, "")}. Run ${verb} again to resume at statement ${number}.`;
+                  yield* Effect.ignore(recordProgressError(session, id, message));
+                  return yield* fail(message);
+                }),
+              ),
+            );
+            from += 1;
+            yield* updateProgress(session, id, from);
+          }
           for (const [k, step] of script.steps.entries()) {
-            if (k < first.from) {
+            if (k < from) {
               continue;
             }
             yield* Effect.tryPromise({

@@ -190,9 +190,9 @@ for a Unix socket, or libpq `options`. Error messages never show the password.
   EXTENSION`) are read and checked for drift.
 - **Partitions.** Partitioned tables, their partitions and partitioned indexes are migrated and
   checked for drift, with the keys, foreign keys and row triggers that partitions get from their
-  parent. A migration with `ALTER TABLE … DETACH PARTITION … CONCURRENTLY` or `… FINALIZE` is
-  refused before any statement runs, with the statement named: PostgreSQL cannot run them in a
-  transaction. Detach with plain `DETACH PARTITION`. Unlogged and temporary partitions are refused.
+  parent. `ALTER TABLE … DETACH PARTITION … CONCURRENTLY` runs after `COMMIT` (see
+  [Statements after `COMMIT`](#statements-after-commit)); `… FINALIZE` is refused. Unlogged and
+  temporary partitions are refused.
 - **One run at a time.** Concurrent runs on the same database wait for each other through an
   advisory lock. `apply` and `down` wait until it is released, without a time limit, then
   continue: a second `apply` finds the first one's migrations applied. A waiting run says once, on
@@ -206,39 +206,8 @@ for a Unix socket, or libpq `options`. Error messages never show the password.
   and `down` fail with its name. Drop it with `DROP INDEX CONCURRENTLY`, or rebuild it with
   `REINDEX INDEX CONCURRENTLY`. The leftovers of the unfinished statement of a migration are the
   exception (below).
-- **Concurrent indexes.** A migration that builds or drops an index declared `CONCURRENTLY` runs
-  its transaction, then each `CREATE INDEX CONCURRENTLY`, `DROP INDEX CONCURRENTLY` or index
-  comment after `COMMIT` on its own. Other sessions keep writing the table meanwhile. These
-  statements wait for transactions that use the table, and for older snapshots anywhere in the
-  database, with no time limit unless you set one: add `options=-c lock_timeout=…` to the target to
-  bound them (the five-second default does not apply to them).
-- **Maintenance statements run after `COMMIT`** too, each on its own, outside any transaction:
-  `VACUUM`, `ANALYZE`, `CLUSTER` and `REINDEX`, in every form (`REINDEX … CONCURRENTLY` too,
-  except `SYSTEM`), among the index statements above in any order. `DETACH PARTITION …
-  CONCURRENTLY` is not supported yet. A statement interrupted or unrecorded runs again on the next
-  `apply`. Apart from the index statements, a resumed migration accepts only a new clustering index
-  from `CLUSTER` and a new index tablespace from `REINDEX (TABLESPACE …)`. The
-  five-second default applies to none of them, and `CLUSTER`, `VACUUM FULL` and `REINDEX` without
-  `CONCURRENTLY` block writers while they run. `adopt` and `compact` replay them in a transaction and do not report a
-  missing name in one that changes nothing in the schema.
-- **A failed statement after `COMMIT` leaves the migration partly applied.** The error names the
-  statement and what is committed, for example "Migration 3 stopped at statement 7 of 8 (…):
-  canceling statement due to lock timeout. Its transaction (statements 1–5) and statement 6 are
-  committed. The invalid index public.orders_created_idx was dropped. Run apply again to resume at
-  statement 7." The invalid index a failed build leaves is dropped at once when possible, otherwise
-  by the next `apply`. Fix the cause (a long transaction, duplicate rows for a unique index) and
-  run `apply` again: it resumes at the failed statement. A partly applied migration cannot be
-  abandoned or rolled back: `down` refuses it until `apply` completes it, and `apply` refuses a
-  partly applied `down` until `down` completes it. Restoring a backup is the other way out.
-- **An interrupted `REINDEX … CONCURRENTLY`** leaves invalid indexes named `…_ccnew` or
-  `…_ccold`. The driver drops those on the tables the statement reaches, at once when possible,
-  otherwise on the next `apply` (or `down`), then runs the statement again. An index of a TOAST
-  table is dropped only by a superuser or a role with `USAGE` on schema `pg_toast`; otherwise the
-  message names it, the migration still completes, and you can have a superuser drop it. Leftovers
-  in schemas UncutSQL does not manage (a `REINDEX DATABASE` reaches them) are yours to drop.
-- **Do not create the index of an interrupted statement by hand.** A valid index of the same name
-  on the same table is taken as that statement's result. A different definition is reported only
-  when `apply` verifies your schema files after its last migration.
+- **Statements after `COMMIT`.** A few statements run after a migration's transaction; see
+  [Statements after `COMMIT`](#statements-after-commit).
 - **Drift detection.** Before running anything, the driver checks that the live schema still
   matches the last applied migration, and reports any difference instead of overwriting it. A
   difference your schema files do not capture, such as a changed default or view query, is listed
@@ -277,6 +246,49 @@ Applied migrations are recorded in `public.__uncutsql_migrations`, and a partly 
 `public.__uncutsql_progress` (created by the first migration with statements after `COMMIT`).
 Leave both in place.
 
+## Statements after `COMMIT`
+
+These may follow `COMMIT`, in any order: `CREATE INDEX CONCURRENTLY`, `DROP INDEX CONCURRENTLY`
+and `COMMENT ON INDEX`; `VACUUM`, `ANALYZE`, `CLUSTER` and `REINDEX`, in every form
+(`REINDEX … CONCURRENTLY` too, except `SYSTEM`); and `ALTER TABLE [IF EXISTS] [ONLY] name DETACH
+PARTITION partition CONCURRENTLY`. Anything else is refused before any statement runs.
+
+- **Each commits alone**, outside any transaction, in the order written.
+- **`lock_timeout`.** The five-second default does not apply: these statements wait for
+  transactions that use the table, and some for older snapshots anywhere in the database, with no
+  time limit unless you set one (`options=-c lock_timeout=…` in the target). `CLUSTER`,
+  `VACUUM FULL` and `REINDEX` without `CONCURRENTLY` block writers while they run.
+- **A failed statement leaves the migration partly applied.** The error names the statement and
+  what is committed, for example "Migration 3 stopped at statement 7 of 8 (…): canceling
+  statement due to lock timeout. Its transaction (statements 1–5) and statement 6 are committed.
+  The invalid index public.orders_created_idx was dropped. Run apply again to resume at statement
+  7." The driver cleans up what it can at once: it drops the invalid index of a failed build and
+  finalizes a pending detach; otherwise the next run does.
+- **Resumption.** Fix the cause (a long transaction, duplicate rows for a unique index) and run
+  `apply` (or `down`) again: it resumes at the failed statement. A statement that already took
+  effect (the index exists, the partition is detached) is recorded without running. `VACUUM`,
+  `ANALYZE`, `CLUSTER` and `REINDEX` show no sign that they completed, so they run again. A
+  partly applied migration cannot be abandoned or rolled back: `down` refuses it until `apply`
+  completes it, and `apply` refuses a partly applied `down` until `down` completes it. Restoring
+  a backup is the other way out.
+- **Changes by hand** between the failure and the resumption are refused, apart from what the
+  statements themselves change. Do not create the index of an interrupted statement by hand: a
+  valid index of the same name on the same table is taken as its result, and a different
+  definition is reported only when `apply` verifies your schema files after its last migration.
+- **An interrupted `REINDEX … CONCURRENTLY`** leaves invalid indexes named `…_ccnew` or
+  `…_ccold`. The driver drops those on the tables the statement reaches, then runs it again. An
+  index of a TOAST table is dropped only by a superuser or a role with `USAGE` on schema
+  `pg_toast`; otherwise the message names it, the migration still completes, and you can have a
+  superuser drop it. Leftovers in schemas UncutSQL does not manage (a `REINDEX DATABASE` reaches
+  them) are yours to drop.
+- **Pending detach.** An interrupted `DETACH PARTITION … CONCURRENTLY` leaves the partition
+  "pending detach": PostgreSQL no longer reads it through its parent. `apply` completes the one
+  its own migration left. One left by hand makes `apply` and `down` fail, naming the partition,
+  and `extract` leaves it out: run the `ALTER TABLE … DETACH PARTITION … FINALIZE` of the
+  message.
+- **Replays.** `adopt` and `compact` run these statements' effects in a transaction, and do not
+  report a missing name in one that changes nothing in the schema.
+
 ## What a migration may run
 
 A migration is one transaction, run by the driver between your `BEGIN` and `COMMIT`. Besides
@@ -312,8 +324,8 @@ allowed in a migration: …`), as it does a statement the PostgreSQL dialect can
 | `CHECKPOINT`                                                                                                                                  | It acts on the whole server. Remove it.                                                                                             |
 | `VACUUM`, `CLUSTER` without a table, `REINDEX SCHEMA`, `DATABASE` or `SYSTEM`                                                                 | PostgreSQL cannot run them in a transaction block. Write them after `COMMIT`.                                                       |
 | `REINDEX … CONCURRENTLY`                                                                                                                      | PostgreSQL cannot run it in a transaction block. Write it after `COMMIT` (not `REINDEX SYSTEM`, which PostgreSQL refuses).          |
-| `DETACH PARTITION … CONCURRENTLY`                                                                                                             | Not supported yet, before or after `COMMIT`.                                                                                        |
-| `DETACH PARTITION … FINALIZE`                                                                                                                 | It only completes an interrupted `DETACH … CONCURRENTLY`.                                                                           |
+| `DETACH PARTITION … CONCURRENTLY`                                                                                                             | PostgreSQL cannot run it in a transaction block. Write it after `COMMIT`.                                                           |
+| `DETACH PARTITION … FINALIZE`                                                                                                                 | `apply` completes an interrupted `DETACH PARTITION … CONCURRENTLY` itself.                                                          |
 | `DO`, `CALL`                                                                                                                                  | What they run cannot be read. Write the statements directly.                                                                        |
 | `IMPORT FOREIGN SCHEMA`, `DECLARE EXTERNAL`, large-object statements                                                                          | Write `CREATE FOREIGN TABLE`; keep `DECLARE EXTERNAL` in schema files; large objects are not managed.                               |
 

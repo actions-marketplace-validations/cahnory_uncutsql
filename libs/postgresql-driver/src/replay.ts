@@ -35,6 +35,7 @@ import { signatureType } from "./externals.ts";
 import { emptySchema, query } from "./history.ts";
 import type { HistorySession } from "./history.ts";
 import { inspectDatabase, listUserNamespaces, literal, quoteIdent } from "./inspect.ts";
+import type { StepTarget } from "./progress.ts";
 import { noObjects } from "./scope.ts";
 import { excerpt, parseScript, stepNeedsModel, transactionalStep } from "./script.ts";
 import type { Script, ScriptStatement } from "./script.ts";
@@ -551,6 +552,76 @@ const createStandIns = (session: HistorySession, externals: DatabaseExternals, o
     }
   });
 
+/** A quoted constant or identifier, or a bracket. */
+const arrayToken = /'(?:[^']|'')*'|"(?:[^"]|"")*"|[[\]]/g;
+
+/** The end of the `ARRAY[…]` constructor that starts at `start` of a deparsed expression. */
+const arrayEnd = (definition: string, start: number): number => {
+  let depth = 0;
+  for (const { 0: token, index } of definition.slice(start).matchAll(arrayToken)) {
+    depth += token === "[" ? 1 : token === "]" ? -1 : 0;
+    if (token === "]" && depth === 0) {
+      return start + index + 1;
+    }
+  }
+  return definition.length;
+};
+
+/**
+ * `definition` with each `ARRAY[…]` of constants written as one array constant. PostgreSQL folds
+ * them so in the `CHECK` a concurrent detach adds, but not in one added from the deparsed text.
+ */
+const foldArrays = (session: HistorySession, definition: string) =>
+  Effect.gen(function* () {
+    let folded = "";
+    let kept = 0;
+    for (const { index } of definition.matchAll(/ANY \(ARRAY\[/g)) {
+      const start = index + "ANY (".length;
+      const end = arrayEnd(definition, start);
+      const array = definition.slice(start, end);
+      const [row] = yield* query(
+        session,
+        "Fold the partition constraint",
+        `SELECT quote_literal((${array})::text) || '::' || pg_typeof(${array})::text AS constant`,
+      );
+      folded += definition.slice(kept, start) + String(row?.["constant"]);
+      kept = end;
+    }
+    return folded + definition.slice(kept);
+  });
+
+/**
+ * The partition constraint that `DETACH … CONCURRENTLY` leaves as a `CHECK` on the partition
+ * (planner decision Y8): none for a hash partition, or when the table already has it.
+ */
+const detachedCheck = (
+  session: HistorySession,
+  { parent, partition }: Extract<StepTarget, { readonly kind: "detach" }>,
+) =>
+  Effect.gen(function* () {
+    const [row] = yield* query(
+      session,
+      "Read the partition constraint",
+      `SELECT pg_get_partition_constraintdef(c.oid) AS definition,
+        ARRAY(SELECT pg_get_constraintdef(k.oid) FROM pg_constraint k
+          WHERE k.conrelid = c.oid AND k.contype = 'c') AS checks
+      FROM pg_inherits i
+      JOIN pg_class c ON c.oid = i.inhrelid
+      JOIN pg_namespace cn ON cn.oid = c.relnamespace
+      JOIN pg_class p ON p.oid = i.inhparent
+      JOIN pg_namespace pn ON pn.oid = p.relnamespace
+      JOIN pg_partitioned_table t ON t.partrelid = p.oid
+      WHERE pn.nspname = $1 AND p.relname = $2 AND cn.nspname = $3 AND c.relname = $4
+        AND t.partstrat <> 'h'`,
+      [parent.schema, parent.name, partition.schema, partition.name],
+    );
+    if (typeof row?.["definition"] !== "string") {
+      return undefined;
+    }
+    const check = yield* foldArrays(session, row["definition"]);
+    return (row["checks"] as readonly string[]).includes(`CHECK (${check})`) ? undefined : check;
+  });
+
 /** Checks a caller-supplied prefix before replaying it, retaining the sources for adoption. */
 export const replay = <E = never, R = never>(
   session: HistorySession,
@@ -612,7 +683,11 @@ export const replayScripts = <M extends { readonly id: number }, E = never, R = 
           for (const step of script.steps) {
             // The state the step runs on: an earlier step may have added what it reaches.
             const model = stepNeedsModel(step) ? (yield* inspect(session, scope)).model : undefined;
-            for (const sql of yield* transactionalStep(step, model)) {
+            const check =
+              step.target.kind === "detach"
+                ? yield* detachedCheck(session, step.target)
+                : undefined;
+            for (const sql of yield* transactionalStep(step, model, check)) {
               yield* Effect.tryPromise({
                 catch: (cause) => statementFailure(id, step, cause),
                 try: () => session.query(sql),
