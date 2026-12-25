@@ -7,38 +7,16 @@ import { test } from "node:test";
 
 import { Effect } from "effect";
 
-import { migrationSource } from "@uncutsql/conformance";
-import { diffDatabases } from "@uncutsql/core";
-import type { DatabaseSchema, MigrationSource } from "@uncutsql/core";
-import { dialect } from "@uncutsql/postgresql";
 import { nativeServer } from "@uncutsql/postgresql/native-testing";
 
 import { applyMigrations } from "../src/index.ts";
+import { replayedModel, source, verify } from "./migrations.ts";
 
 const server = nativeServer();
 
 const native = (name: string, body: () => Promise<void>): void => {
   test(name, { skip: server.skip }, body);
 };
-
-const replayedModel = (sql: string) =>
-  Effect.runPromise(Effect.flatMap(dialect.parse(sql), dialect.toDatabaseSchema));
-
-const source = (id: number, ...statements: readonly string[]): MigrationSource =>
-  migrationSource({
-    down: { reason: "Fixture has no rollback SQL." },
-    id,
-    up: ["BEGIN", ...statements, "COMMIT"].map((statement) => `${statement};\n`).join(""),
-  });
-
-const verify = (actual: DatabaseSchema, expected: DatabaseSchema, stage: string) =>
-  Effect.flatMap(Effect.orDie(diffDatabases(expected, actual)), (diff) =>
-    diff.changes.length
-      ? Effect.fail(
-          new Error(`Database schema differs (${stage}): ${JSON.stringify(diff.changes)}`),
-        )
-      : Effect.void,
-  );
 
 const event = [
   "CREATE FUNCTION public.ddl_note() RETURNS event_trigger LANGUAGE plpgsql AS $$ BEGIN END $$",

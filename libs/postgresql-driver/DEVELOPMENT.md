@@ -1117,8 +1117,13 @@ The reserved names stay token checks: body names must not name `__uncutsql_migra
 (`touchesHistorySchema`). A temporary object must not outlive the migration (`execution.ts`:
 "Migration left temporary schema objects behind"). This protocol targets trusted, generated
 migrations; it is not a sandbox. Tests: `tests/script.test.ts`,
-`tests/allowlist-forms.native.test.ts`, `tests/data-statements.native.test.ts`,
-`tests/schema-objects.native.test.ts`.
+`tests/operational-statements.native.test.ts` (one migration per operational family, applied and
+replayed; every refused form of Decision 13.2), `tests/allowlist-forms.native.test.ts`,
+`tests/data-statements.native.test.ts`, `tests/schema-objects.native.test.ts`. The helpers they
+share are in `tests/migrations.ts`.
+
+Known limit: replay records a table's clustering index (`CLUSTER … USING`, `CLUSTER ON`) and
+`inspect` does not read it, so verification fails when the schema files declare it.
 
 Steps (ADR 0030 Decision 4) are exactly `CREATE [UNIQUE] INDEX CONCURRENTLY name ON …` without
 `IF NOT EXISTS`, `DROP INDEX CONCURRENTLY schema.name` (one name, no `IF EXISTS`, `CASCADE` or

@@ -123,8 +123,7 @@ for a Unix socket, or libpq `options`. Error messages never show the password.
   migrated and checked for drift, with their options (`LEAKPROOF`, `SUPPORT`, every `SET`), the
   languages `internal` and `c`, `VARIADIC` arguments and `RETURN` or `BEGIN ATOMIC` bodies; a
   different owner is drift too. A live database with an aggregate, a function with `TRANSFORM` or
-  a function outside the supported subset is refused, and the error names it. `CALL`, `DO`,
-  `EXECUTE`, `PREPARE` and `DEALLOCATE` are not allowed in a migration.
+  a function outside the supported subset is refused, and the error names it.
 - **Roles.** A migration may create, alter, rename and drop roles (`ROLE`, `USER`, `GROUP`),
   grant and revoke membership, and comment or label a role. Roles belong to the server, not to the
   database: `inspect` does not read them. Comments and labels on large objects are not allowed.
@@ -145,9 +144,8 @@ for a Unix socket, or libpq `options`. Error messages never show the password.
   drift. The role that runs the migrations has no name in a comparison: the same files verify in
   every environment. So a role that your files name and that is in fact that role reads as the role
   that runs the migrations, and if you change which role runs them, the objects of the former one
-  read as owned by a named role. A migration may run `REASSIGN OWNED` and `DROP OWNED`. It refuses
-  before running anything, naming the statement, `SET ROLE`, `RESET ROLE`, `SET SESSION AUTHORIZATION` and
-  `RESET SESSION AUTHORIZATION`: a migration runs as one role.
+  read as owned by a named role. A migration may run `REASSIGN OWNED` and `DROP OWNED`, but not
+  switch roles (see [What a migration may run](#what-a-migration-may-run)).
 - **Privileges.** A migration may run `GRANT`, `REVOKE` and `ALTER DEFAULT PRIVILEGES`; large
   objects are refused by the dialect. Access lists of tables, columns, views, sequences, schemas, routines, types,
   languages, foreign data wrappers and servers are compared, so a `GRANT` or `REVOKE` run outside
@@ -165,18 +163,14 @@ for a Unix socket, or libpq `options`. Error messages never show the password.
   `CREATE EXTENSION` creates while default privileges are in effect get grants UncutSQL does not
   record: verification names them, and a `REVOKE` in the same migration settles it.
 - **Databases and tablespaces.** A migration may run `ALTER DATABASE` (except `SET TABLESPACE`)
-  and `ALTER TABLESPACE`, grant and revoke privileges on both, and comment or label them. It
-  refuses before running anything, naming the statement, `CREATE DATABASE`, `DROP DATABASE`,
-  `ALTER DATABASE … SET TABLESPACE`, `CREATE TABLESPACE` and `DROP TABLESPACE`, which PostgreSQL
-  does not run in a transaction block, and `ALTER SYSTEM`, which also changes the server for every
-  database.
+  and `ALTER TABLESPACE`, grant and revoke privileges on both, and comment or label them. It may
+  not create or drop them (see [What a migration may run](#what-a-migration-may-run)).
 - **Publications and subscriptions.** A migration may create, alter and drop publications. For
-  subscriptions it may create one with `connect = false` or `create_slot = false`, and run the
-  `ALTER SUBSCRIPTION` forms that PostgreSQL runs in a transaction block (`CONNECTION`, `ENABLE`,
-  `DISABLE`, `SET (…)`, `OWNER TO`, `RENAME TO`, `SKIP`, and publication lists with
-  `refresh = false`). It refuses before running anything, naming the statement, a `CREATE
-  SUBSCRIPTION` that creates a slot, `REFRESH PUBLICATION`, publication lists that refresh,
-  `SET (failover)`, `SET (two_phase = false)` and every `DROP SUBSCRIPTION`. Reading a subscription
+  subscriptions it may create one with `connect = false` or `create_slot = false`, run the
+  `ALTER SUBSCRIPTION` forms that leave the publisher alone (`CONNECTION`, `ENABLE`, `DISABLE`,
+  `SET (…)` except as below, `OWNER TO`, `RENAME TO`, `SKIP`, and publication lists with
+  `refresh = false`), and drop one that has no slot: run `ALTER SUBSCRIPTION s DISABLE` and
+  `ALTER SUBSCRIPTION s SET (slot_name = NONE)` first. Reading a subscription
   that your migrations create needs a superuser: the connection string is not readable otherwise.
   A role that is not a superuser can apply to a database whose subscriptions are all ignored.
 - **Aggregates, event triggers, rules and policies.** A migration may create, alter and drop them
@@ -266,6 +260,56 @@ for a Unix socket, or libpq `options`. Error messages never show the password.
 Applied migrations are recorded in `public.__uncutsql_migrations`, and a partly applied one in
 `public.__uncutsql_progress` (created by the first migration with statements after `COMMIT`).
 Leave both in place.
+
+## What a migration may run
+
+A migration is one transaction, run by the driver between your `BEGIN` and `COMMIT`. Besides
+schema and data statements, it may run:
+
+- `SAVEPOINT`, `RELEASE`, `ROLLBACK TO` and `SET CONSTRAINTS`;
+- `SET LOCAL`, `set_config(…, true)` and `SHOW`: the setting ends with the migration;
+- `PREPARE`, `EXECUTE` and `DEALLOCATE`, and cursors without `WITH HOLD` (`DECLARE`, `FETCH`,
+  `MOVE`, `CLOSE`, `WHERE CURRENT OF`): they end with the migration;
+- `LOCK`, `NOTIFY` (sent only when the migration commits) and `EXPLAIN` of an allowed statement
+  (with `ANALYZE`, the statement runs);
+- `ANALYZE`, `CLUSTER table [USING index]`, and `REINDEX INDEX` or `TABLE` without
+  `CONCURRENTLY`. PostgreSQL refuses `CLUSTER` and `REINDEX` of a partitioned table or index in a
+  migration;
+- `DROP SUBSCRIPTION` of a subscription without a slot.
+
+Before any statement runs, the driver refuses these, naming the statement (`statement 3 is not
+allowed in a migration: …`), as it does a statement the PostgreSQL dialect cannot read:
+
+| Refused                                                                                                                                       | Why, and what to write instead                                                                                                      |
+| --------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `BEGIN`, `START TRANSACTION`, `COMMIT`, `END`, `ROLLBACK`, `ABORT`                                                                            | The driver owns the transaction. Remove them, or use `ROLLBACK TO SAVEPOINT`.                                                       |
+| `SET TRANSACTION`, `SET SESSION CHARACTERISTICS`, `transaction_*` and `default_transaction_*` settings                                        | The migration runs `READ COMMITTED`, read-write. Remove them.                                                                       |
+| `PREPARE TRANSACTION`, `COMMIT PREPARED`, `ROLLBACK PREPARED`                                                                                 | Two-phase commit hands the outcome to another session. Remove them.                                                                 |
+| `SET`, `SET SESSION`, `RESET`, `RESET ALL`, `set_config(…, false)`                                                                            | A session setting would outlive the migration. Write `SET LOCAL`, or `SET LOCAL name TO DEFAULT`.                                   |
+| `SET LOCAL NAMES`, `client_encoding`                                                                                                          | The driver sends and reads UTF-8.                                                                                                   |
+| `SET ROLE`, `RESET ROLE`, `SET SESSION AUTHORIZATION`, `RESET SESSION AUTHORIZATION`, with or without `LOCAL`                                 | A migration runs as one role.                                                                                                       |
+| `DECLARE … WITH HOLD`                                                                                                                         | The cursor would outlive the migration. Remove `WITH HOLD`.                                                                         |
+| `LISTEN`, `UNLISTEN`, `LOAD`, `DISCARD`                                                                                                       | They change the driver's session. Remove them.                                                                                      |
+| `COPY`                                                                                                                                        | The data or file is not part of the migration. Write `INSERT … VALUES` or `INSERT … SELECT`; for `pg_dump` output, use `--inserts`. |
+| `CREATE SUBSCRIPTION` that creates a slot; `REFRESH PUBLICATION`; publication lists that refresh; `SET (failover)`, `SET (two_phase = false)` | They use a slot on the publisher, which the driver cannot inspect or resume. Write `connect = false` or `refresh = false`.          |
+| `CREATE DATABASE`, `DROP DATABASE`, `ALTER DATABASE … SET TABLESPACE`, `CREATE TABLESPACE`, `DROP TABLESPACE`, `ALTER SYSTEM`                 | They change the server around your database, which the driver does not inspect. Run them outside UncutSQL.                          |
+| `CHECKPOINT`                                                                                                                                  | It acts on the whole server. Remove it.                                                                                             |
+| `VACUUM`, `CLUSTER` without a table, `REINDEX SCHEMA`, `DATABASE` or `SYSTEM`, `REINDEX … CONCURRENTLY`, `DETACH PARTITION … CONCURRENTLY`    | Refused for now: PostgreSQL cannot run them in a transaction block.                                                                 |
+| `DETACH PARTITION … FINALIZE`                                                                                                                 | It only completes an interrupted `DETACH … CONCURRENTLY`.                                                                           |
+| `DO`, `CALL`                                                                                                                                  | What they run cannot be read. Write the statements directly.                                                                        |
+| `IMPORT FOREIGN SCHEMA`, `DECLARE EXTERNAL`, large-object statements                                                                          | Write `CREATE FOREIGN TABLE`; keep `DECLARE EXTERNAL` in schema files; large objects are not managed.                               |
+
+`CREATE INDEX CONCURRENTLY` and `DROP INDEX CONCURRENTLY` are refused between `BEGIN` and
+`COMMIT`, and run after `COMMIT` (see Concurrent indexes).
+
+Limits:
+
+- A deferred constraint trigger that runs at `COMMIT` sees the driver's settings, not the
+  migration's `SET LOCAL`.
+- In `adopt` and `compact`, which replay migrations in one transaction, `SET CONSTRAINTS` lasts
+  into the following migrations.
+- The clustering index of a table is not read back: a schema file that declares it (`CLUSTER ON`)
+  fails verification.
 
 ## Extract an existing database
 
