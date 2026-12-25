@@ -6469,7 +6469,7 @@ Each row is in `tests/value-setting-forms.ts`, run over replay by `tests/value-s
 Independent (the same value and flow): ISO dates, offsets, unsigned intervals, arrays without `NULL`, float and bytea input, `time` and integers to text, `double precision` to `numeric`. No proven form depends on `lc_numeric`, `lc_time` or `xmlbinary` (XML constructors have no domain already), so `xmlbinary` is not in the list. Conditions compare only constants that `statesValue` accepts, which are independent. The `TimeZone` conversions of ADR 0042 and `fit-guard.ts` need no change. `ALTER COLUMN … TYPE` follows the rows above through `USING`; no retype without `USING` depends on a setting with a classification.
 
 - **Defaults.** PostgreSQL folds a literal cast (`'…'::date`) when it stores the default, and keeps a cast of a typed value for the insert (native test `settings: a literal default …`). The model does not keep when a default was stored: a literal that is not independent loses its domain once any earlier statement of the replay changed a setting it follows. `ADD COLUMN` uses the statement's own settings.
-- **Known limits.** Under a changed setting, ISO text in an array, range or composite literal is taken as dependent. Two `NotModelledYet` uses of `model/search-path.ts` (PGS-03-5: a creation in a system schema, a hidden built-in type name) are not in ADR 0075 Decision 16.5's table.
+- **Known limits.** Under a changed setting, ISO text in an array, range or composite literal is taken as dependent. Two `NotModelledYet` uses of `model/search-path.ts` (PGS-03-5: a creation in a system schema, a hidden built-in type name) are in ADR 0075 Decision 16.5's table (Z1 below).
 
 Breaking changes: `SET` and `set_config` of the settings of Decision 5.5 are no longer `NotModelledYet`; flows under them can lack a domain.
 
@@ -6821,3 +6821,10 @@ Y9. **`FINALIZE` stays refused** in the body and after `COMMIT`. Its message say
 - Checked on 18.7: a pending detach differs from the attached state by the `CHECK` only, which the partitions below also take; the clones of the parent's row triggers go with their comments. Y6 holds as written.
 - Y8: the `CHECK` of a concurrent detach has its constants folded (`= ANY ('{a,b}'::text[])`), and `pg_get_partition_constraintdef` prints `ARRAY[…]`, which added as text stays an array constructor. The replay folds each `ARRAY[…]` with a query first.
 - Known limit: `apply` cannot compare a partition of a table with a `NOT NULL` or a key with the dialect's replay, which records neither the constraint's name nor the key's mark (found here, older than this task); partitions of a table with an identity column are refused by inspection.
+
+## End state (ADR 0075 Decision 16, PGS-10)
+
+### Planner decisions (PGS-10)
+
+- Z1. The two `NotModelledYet` uses of `model/search-path.ts` stay as known limits and are in ADR 0075 Decision 16.5's table. Reason: PostgreSQL accepts both forms, the model cannot hold them, and another code would claim a refusal PostgreSQL does not make.
+- Z2. A rejection probe is a statement that PostgreSQL 18.7 refuses and the dialect's parser refuses too. `COPY … TO STDIN` and `COPY … FROM STDOUT`, which the roadmap listed, are not rejection probes: PostgreSQL's grammar reads both words in both directions (C1, PGS-05-2). They get no coverage probe either: the form `COPY … TO STDOUT` covers them and `tests/copy-statements.test.ts` tests the spelling. A time zone interval with `MINUTE` alone is accepted too (PGS-03-2), so the probes use other fields. Option combinations that only replay refuses are not rejection probes (`apps/syntax-coverage/DEVELOPMENT.md`, Method).
