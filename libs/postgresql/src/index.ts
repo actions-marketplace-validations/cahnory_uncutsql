@@ -327,6 +327,25 @@ export type {
   FetchDirection,
 } from "./codecs/cursor.ts";
 export type {
+  Analyze,
+  AnalyzeOptions,
+  Checkpoint,
+  Cluster,
+  Reindex,
+  ReindexKind,
+  Vacuum,
+  VacuumOptions,
+  VacuumTable,
+} from "./codecs/maintenance.ts";
+export type {
+  Discard,
+  DiscardTarget,
+  Listen,
+  Load,
+  Notify,
+  Unlisten,
+} from "./codecs/session-commands.ts";
+export type {
   Deallocate,
   DeallocateAll,
   DeallocateStatement,
@@ -586,7 +605,6 @@ export type {
   AlterRuleRename,
   CreateRule,
   DropRule,
-  Notify,
   RuleAction,
   RuleEvent,
 } from "./codecs/rule.ts";

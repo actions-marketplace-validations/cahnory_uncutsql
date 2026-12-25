@@ -19,14 +19,22 @@ import {
   phrase,
   statementCodec,
   take,
-  takeWordOrString,
 } from "./create-table/clauses.ts";
 import type { QualifiedName, Reader } from "./create-table/clauses.ts";
 import { rejectAt } from "./expression/members.ts";
 import type { Expression } from "./expression/types.ts";
-import { keyword, numberValue, operator, stringValue } from "./lexical.ts";
+import { keyword, operator, stringValue } from "./lexical.ts";
 import type { PostgresNames } from "./lexical.ts";
 import type { Preparable } from "./session-data.ts";
+import {
+  booleanOf,
+  integerOf,
+  takeBooleanOrString,
+  takeNumber,
+  textArgument,
+  textOf,
+} from "./utility-options.ts";
+import type { Argument } from "./utility-options.ts";
 
 /** Where `COPY` reads from or writes to. `client` is `STDIN` or `STDOUT`. */
 export type CopyEndpoint =
@@ -124,7 +132,6 @@ const words = {
   delimiters: keyword("DELIMITERS"),
   encoding: keyword("ENCODING"),
   escape: keyword("ESCAPE"),
-  false: keyword("FALSE"),
   forceNotNull: phrase("FORCE NOT NULL"),
   forceNull: phrase("FORCE NULL"),
   forceQuote: phrase("FORCE QUOTE"),
@@ -132,27 +139,16 @@ const words = {
   from: keyword("FROM"),
   header: keyword("HEADER"),
   null: keyword("NULL"),
-  on: keyword("ON"),
   program: keyword("PROGRAM"),
   quote: keyword("QUOTE"),
   stdin: keyword("STDIN"),
   stdout: keyword("STDOUT"),
   to: keyword("TO"),
-  true: keyword("TRUE"),
   using: keyword("USING"),
   where: keyword("WHERE"),
   with: keyword("WITH"),
 };
 const star = operator("*");
-const minus = operator("-");
-const plus = operator("+");
-
-/** An option's argument, as the node PostgreSQL's grammar makes of it. */
-type Argument =
-  | { readonly kind: "float" | "string"; readonly text: string }
-  | { readonly kind: "integer"; readonly value: number }
-  | { readonly items: readonly string[]; readonly kind: "list" }
-  | { readonly kind: "star" };
 
 /** One option as written; `at` is where it starts. */
 interface Written {
@@ -160,48 +156,6 @@ interface Written {
   readonly at: Cursor;
   readonly name: string;
 }
-
-const string = (text: string): Argument => ({ kind: "string", text });
-
-/** The words PostgreSQL's `opt_boolean_or_string` reads that are reserved. */
-const reservedValues = [
-  [words.true, "true"],
-  [words.false, "false"],
-  [words.on, "on"],
-] as const;
-
-const takeBooleanOrString = (names: PostgresNames, state: Reader) =>
-  Effect.gen(function* () {
-    for (const [codec, text] of reservedValues) {
-      if ((yield* take(state, codec)) !== undefined) {
-        return text;
-      }
-    }
-    return (yield* takeWordOrString(names, state))?.value;
-  });
-
-/** PostgreSQL's `NumericOnly`, or nothing: an integer of 32 bits, else the text of the number. */
-const takeNumber = (state: Reader) =>
-  Effect.gen(function* () {
-    const negative = (yield* take(state, minus)) !== undefined;
-    const signed = negative || (yield* take(state, plus)) !== undefined;
-    const digits = signed
-      ? yield* need(state, numberValue)
-      : (yield* take(state, numberValue))?.value;
-    if (digits === undefined) {
-      return undefined;
-    }
-    const value = integerOf(digits);
-    return value !== undefined && value <= 2147483647n
-      ? ({ kind: "integer", value: Number(negative ? -value : value) } satisfies Argument)
-      : ({ kind: "float", text: negative ? `-${digits}` : digits } satisfies Argument);
-  });
-
-const integerDigits =
-  /^(?:0[xX](?:_?[0-9a-fA-F])+|0[oO](?:_?[0-7])+|0[bB](?:_?[01])+|\d(?:_?\d)*)$/;
-
-const integerOf = (digits: string): bigint | undefined =>
-  integerDigits.test(digits) ? BigInt(digits.replaceAll("_", "")) : undefined;
 
 /** PostgreSQL's `copy_generic_opt_arg`, which may be empty. */
 const takeArgument = (
@@ -225,10 +179,10 @@ const takeArgument = (
       return { kind: "star" };
     }
     if ((yield* take(state, words.default)) !== undefined) {
-      return string("default");
+      return textArgument("default");
     }
     const text = yield* takeBooleanOrString(names, state);
-    return text === undefined ? yield* takeNumber(state) : string(text);
+    return text === undefined ? yield* takeNumber(state) : textArgument(text);
   });
 
 /** `(name [argument], …)`. */
@@ -253,10 +207,10 @@ const legacyStrings = [
 
 /** Those that are one word. */
 const legacyFlags = [
-  [words.binary, "format", string("binary")],
-  [words.csv, "format", string("csv")],
-  [words.freeze, "freeze", string("true")],
-  [words.header, "header", string("true")],
+  [words.binary, "format", textArgument("binary")],
+  [words.csv, "format", textArgument("csv")],
+  [words.freeze, "freeze", textArgument("true")],
+  [words.header, "header", textArgument("true")],
 ] as const;
 
 const legacyColumns = [
@@ -280,7 +234,7 @@ const takeLegacyOption = (names: PostgresNames, state: Reader, written: Written[
         if (takesAs) {
           yield* take(state, words.as);
         }
-        written.push({ argument: string(yield* need(state, stringValue)), at, name });
+        written.push({ argument: textArgument(yield* need(state, stringValue)), at, name });
         return true;
       }
     }
@@ -306,36 +260,6 @@ const takeLegacyOption = (names: PostgresNames, state: Reader, written: Written[
 type Refused = { readonly refused: string };
 
 const refused = (message: string): Refused => ({ refused: message });
-
-/** `defGetString`, for an argument that is there. */
-const textOf = (argument: Argument): string => {
-  switch (argument.kind) {
-    case "integer":
-      return String(argument.value);
-    case "list":
-      return argument.items.join(".");
-    case "star":
-      return "*";
-    default:
-      return argument.text;
-  }
-};
-
-/** `defGetBoolean`: no argument is true. */
-const booleanOf = (argument: Argument | undefined): boolean | undefined => {
-  if (argument === undefined) {
-    return true;
-  }
-  if (argument.kind === "integer") {
-    return argument.value === 1 ? true : argument.value === 0 ? false : undefined;
-  }
-  const lower = textOf(argument).toLowerCase();
-  return lower === "true" || lower === "on"
-    ? true
-    : lower === "false" || lower === "off"
-      ? false
-      : undefined;
-};
 
 const spaces = "[ \\t\\n\\v\\f\\r]*";
 const int8Text = new RegExp(`^${spaces}([+-]?)([0-9a-zA-Z_]+)${spaces}$`);
@@ -484,7 +408,7 @@ const decodeCopy = ({ expression, names, statement }: CopyRules, state: Reader, 
     } else {
       const at = state.cursor;
       if ((yield* take(state, words.binary)) !== undefined) {
-        written.push({ argument: string("binary"), at, name: "format" });
+        written.push({ argument: textArgument("binary"), at, name: "format" });
       }
       const table = yield* decodeQualifiedName(names, state);
       const columns = (yield* peek(state, openParen))
@@ -506,7 +430,7 @@ const decodeCopy = ({ expression, names, statement }: CopyRules, state: Reader, 
           : (yield* take(state, words.delimiters)) !== undefined
       ) {
         written.push({
-          argument: string(yield* need(state, stringValue)),
+          argument: textArgument(yield* need(state, stringValue)),
           at,
           name: "delimiter",
         });

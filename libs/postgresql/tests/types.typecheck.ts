@@ -59,8 +59,11 @@ import type {
   AlterTypeSetSchema,
   AlterUserMapping,
   AlterView,
+  Analyze,
   Begin,
+  Checkpoint,
   CloseStatement,
+  Cluster,
   ColumnConstraint,
   ColumnDefinition,
   ColumnOptions,
@@ -122,6 +125,7 @@ import type {
   DeclareExternalType,
   Delete,
   DerivedTable,
+  Discard,
   DropAccessMethod,
   DropCast,
   DropCollation,
@@ -167,8 +171,11 @@ import type {
   Insert,
   Join,
   JsonTable,
+  Listen,
+  Load,
   LockTable,
   Merge,
+  Notify,
   PostgresqlColumnConstraintMembers,
   PostgresqlStatementMembers,
   PostgresqlTableConstraintMembers,
@@ -179,6 +186,7 @@ import type {
   QueryStatement,
   ReassignOwned,
   RefreshMaterializedView,
+  Reindex,
   Release,
   ResetSettingStatement,
   ResultColumn,
@@ -202,7 +210,9 @@ import type {
   TableLike,
   TableReference,
   Truncate,
+  Unlisten,
   Update,
+  Vacuum,
   ValuesBody,
   XmlTable,
 } from "../src/index.ts";
@@ -267,6 +277,16 @@ assertType<
     | DeclareCursor
     | Fetch
     | CloseStatement
+    | Analyze
+    | Checkpoint
+    | Cluster
+    | Discard
+    | Listen
+    | Load
+    | Notify
+    | Reindex
+    | Unlisten
+    | Vacuum
     | CopyStatement
     | CreateRole
     | DropRole

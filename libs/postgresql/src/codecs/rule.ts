@@ -1,6 +1,6 @@
 // `CREATE [OR REPLACE] RULE`, `ALTER RULE … RENAME TO` and `DROP RULE` (ADR 0061 Decision 11.1).
 // The condition and the actions are read by the dialect's own expression and statement codecs;
-// `NOTIFY` is read only as a rule action, a top-level one belongs to the operational roadmap.
+// `NOTIFY` by the codec of the statement (`session-commands.ts`).
 import { Effect } from "effect";
 
 import { encodeError, located, make, parseError } from "@uncutsql/codec";
@@ -8,7 +8,6 @@ import type { Codec } from "@uncutsql/codec";
 
 import {
   closeParen,
-  comma,
   decodeQualifiedName,
   encodeQualifiedName,
   finish,
@@ -22,17 +21,11 @@ import {
 import type { Delete, Update } from "./data-statements.ts";
 import { rejectAt } from "./expression/members.ts";
 import type { Expression } from "./expression/types.ts";
-import { keyword, punctuation, stringValue } from "./lexical.ts";
+import { keyword, punctuation } from "./lexical.ts";
 import type { PostgresNames } from "./lexical.ts";
+import { notifyRule } from "./session-commands.ts";
+import type { Notify } from "./session-commands.ts";
 import type { Insert, QueryStatement } from "./session-data.ts";
-
-/** `NOTIFY channel [, 'payload']`, which only a rule action reads. */
-export interface Notify {
-  readonly _tag: "Notify";
-  /** The channel, folded as an identifier. */
-  readonly channel: string;
-  readonly payload?: string;
-}
 
 /** An action of a rule: `SELECT`, `INSERT`, `UPDATE`, `DELETE` or `NOTIFY`. */
 export type RuleAction = Delete | Insert | Notify | QueryStatement | Update;
@@ -99,7 +92,6 @@ const words = {
   ifExists: phrase("IF EXISTS"),
   instead: keyword("INSTEAD"),
   nothing: keyword("NOTHING"),
-  notify: keyword("NOTIFY"),
   on: keyword("ON"),
   orReplace: phrase("OR REPLACE"),
   renameTo: phrase("RENAME TO"),
@@ -123,33 +115,7 @@ export const createRuleRule = ({
   queryStatement,
   update,
 }: CreateRuleRules): Codec<CreateRule> => {
-  const notify: Codec<Notify> = located(
-    "Notify",
-    make<Notify>({
-      decode: (cursor) =>
-        Effect.gen(function* () {
-          const state = reader(cursor);
-          if ((yield* take(state, words.notify)) === undefined) {
-            return yield* Effect.fail(parseError(cursor, "NOTIFY"));
-          }
-          const channel = yield* need(state, names.columnId);
-          const payload =
-            (yield* take(state, comma)) === undefined ? undefined : yield* need(state, stringValue);
-          return finish(state, {
-            _tag: "Notify" as const,
-            channel,
-            ...(payload === undefined ? {} : { payload }),
-          });
-        }),
-      encode: (value) =>
-        Effect.gen(function* () {
-          const channel = yield* names.columnId.encode(value.channel);
-          return value.payload === undefined
-            ? `NOTIFY ${channel}`
-            : `NOTIFY ${channel}, ${yield* stringValue.encode(value.payload)}`;
-        }),
-    }),
-  );
+  const notify = notifyRule(names);
   const readAction = (state: ReturnType<typeof reader>) =>
     Effect.gen(function* () {
       const attempts = [

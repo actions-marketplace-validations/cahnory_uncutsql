@@ -189,10 +189,10 @@ Green nodes are done, yellow nodes are in progress. The task that starts a miles
 
 ### PGS-06 — Maintenance; `DISCARD`, `LOAD` and notifications
 
-- [ ] `VACUUM`, `ANALYZE` (`ANALYSE`), `CLUSTER`, `REINDEX`, `CHECKPOINT`, every form and option; names and option combinations checked (ADR 0075 Decisions 9.1, 9.2).
+- [ ] `VACUUM`, `ANALYZE` (`ANALYSE`), `CLUSTER`, `REINDEX`, `CHECKPOINT`, every form and option; names and option combinations checked (ADR 0075 Decisions 9.1, 9.2). Parsed (PGS-06-2).
 - [ ] `CLUSTER … USING` sets the clustering index (the partitions' indexes for a partitioned table); `CLUSTER table` needs one; `REINDEX (TABLESPACE …)` moves the indexes (Decision 9.3).
 - [ ] Cost preview for `VACUUM FULL`, `CLUSTER` and `REINDEX` (Decision 9.4).
-- [ ] `DISCARD` every form (`TEMP` drops temporary tables, `ALL` resets the session state), `LOAD`, `LISTEN`, `NOTIFY`, `UNLISTEN` (Decision 11).
+- [ ] `DISCARD` every form (`TEMP` drops temporary tables, `ALL` resets the session state), `LOAD`, `LISTEN`, `NOTIFY`, `UNLISTEN` (Decision 11). Parsed (PGS-06-2).
 - [ ] These forms join the transaction-block rules (25001 for `VACUUM`, `CLUSTER` without a table or on a partitioned table, `REINDEX SCHEMA | DATABASE | SYSTEM | CONCURRENTLY` or on a partitioned relation, `DISCARD ALL`).
 
 **Status:** in progress 2026-12-25; planner decisions M1 to M10 recorded, see [Maintenance in `libs/postgresql/DEVELOPMENT.md`](../../libs/postgresql/DEVELOPMENT.md#maintenance-discard-load-and-notifications-adr-0075-decisions-9-and-11-pgs-06).

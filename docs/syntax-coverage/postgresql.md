@@ -6,9 +6,9 @@ Each form of the PostgreSQL 18 grammar has example statements (probes) that the 
 
 ## Summary
 
-Coverage: **96.1%**. Of 1856 forms, 1784 are covered, 1 partial and 71 missing; 3794 of 3989 probes parse.
+Coverage: **98.7%**. Of 1856 forms, 1831 are covered, 1 partial and 24 missing; 3914 of 3989 probes parse.
 
-Modelled: **95.9%**. Of 3989 probes, 3770 are modelled, 17 refused by design, 0 not modelled yet, 7 blocked by setup and 0 defects; 195 do not parse.
+Modelled: **95.9%**. Of 3989 probes, 3770 are modelled, 17 refused by design, 118 not modelled yet, 9 blocked by setup and 0 defects; 75 do not parse.
 
 Rejection probes: the dialect refuses 1219 of 1219.
 
@@ -90,12 +90,12 @@ Model defects: none.
 | [COPY](#copy) | 100.0% | 33 | 33 | 0 | 0 | 73 / 73 | 100.0% | 73 / 73 | 0 | 0 | 0 | 0 |
 | [Transactions](#transactions) | 100.0% | 24 | 24 | 0 | 0 | 71 / 71 | 100.0% | 71 / 71 | 2 | 0 | 0 | 0 |
 | [Session: SET, RESET, SHOW](#session-set-reset-show) | 100.0% | 23 | 23 | 0 | 0 | 61 / 61 | 100.0% | 61 / 61 | 0 | 0 | 0 | 0 |
-| [Session: DISCARD, LOAD, notifications](#session-discard-load-notifications) | 0.0% | 5 | 0 | 0 | 5 | 0 / 13 | 0.0% | 0 / 13 | 0 | 0 | 0 | 0 |
+| [Session: DISCARD, LOAD, notifications](#session-discard-load-notifications) | 100.0% | 5 | 5 | 0 | 0 | 13 / 13 | 0.0% | 0 / 13 | 0 | 11 | 2 | 0 |
 | [Prepared statements](#prepared-statements) | 100.0% | 4 | 4 | 0 | 0 | 16 / 16 | 100.0% | 16 / 16 | 0 | 0 | 0 | 0 |
 | [Cursors](#cursors) | 100.0% | 22 | 22 | 0 | 0 | 58 / 58 | 100.0% | 58 / 58 | 0 | 0 | 0 | 0 |
 | [DO and CALL](#do-and-call) | 0.0% | 4 | 0 | 0 | 4 | 0 / 9 | 0.0% | 0 / 9 | 0 | 0 | 0 | 0 |
-| [Maintenance: VACUUM and ANALYZE](#maintenance-vacuum-and-analyze) | 0.0% | 26 | 0 | 0 | 26 | 0 / 74 | 0.0% | 0 / 74 | 0 | 0 | 0 | 0 |
-| [Maintenance: CLUSTER, REINDEX, CHECKPOINT](#maintenance-cluster-reindex-checkpoint) | 0.0% | 16 | 0 | 0 | 16 | 0 / 33 | 0.0% | 0 / 33 | 0 | 0 | 0 | 0 |
+| [Maintenance: VACUUM and ANALYZE](#maintenance-vacuum-and-analyze) | 100.0% | 26 | 26 | 0 | 0 | 74 / 74 | 0.0% | 0 / 74 | 0 | 74 | 0 | 0 |
+| [Maintenance: CLUSTER, REINDEX, CHECKPOINT](#maintenance-cluster-reindex-checkpoint) | 100.0% | 16 | 16 | 0 | 0 | 33 / 33 | 0.0% | 0 / 33 | 0 | 33 | 0 | 0 |
 | [EXPLAIN](#explain) | 0.0% | 16 | 0 | 0 | 16 | 0 / 49 | 0.0% | 0 / 49 | 0 | 0 | 0 | 0 |
 | [LOCK and REFRESH MATERIALIZED VIEW](#lock-and-refresh-materialized-view) | 39.1% | 8 | 3 | 1 | 4 | 7 / 24 | 39.1% | 7 / 24 | 0 | 0 | 0 | 0 |
 | [Lexical structure](#lexical-structure) | 100.0% | 46 | 46 | 0 | 0 | 131 / 131 | 100.0% | 131 / 131 | 0 | 0 | 0 | 0 |
@@ -114,7 +114,7 @@ Model defects: none.
 | [XML functions and predicates](#xml-functions-and-predicates) | 100.0% | 19 | 19 | 0 | 0 | 42 / 42 | 100.0% | 42 / 42 | 0 | 0 | 0 | 0 |
 | [SQL/JSON](#sqljson) | 100.0% | 37 | 37 | 0 | 0 | 139 / 139 | 100.0% | 139 / 139 | 0 | 0 | 0 | 0 |
 | [Data types](#data-types) | 100.0% | 122 | 122 | 0 | 0 | 160 / 160 | 100.0% | 160 / 160 | 0 | 0 | 0 | 0 |
-| **All** | 96.1% | 1856 | 1784 | 1 | 71 | 3794 / 3989 | 95.9% | 3787 / 3989 | 17 | 0 | 7 | 0 |
+| **All** | 98.7% | 1856 | 1831 | 1 | 24 | 3914 / 3989 | 95.9% | 3787 / 3989 | 17 | 118 | 9 | 0 |
 
 ## CREATE TABLE
 
@@ -1817,27 +1817,32 @@ Model defects: none.
 
 | Form | Status | Parsed | Model | Modelled |
 | ---- | ------ | ------ | ----- | -------- |
-| [DISCARD { ALL \| PLANS \| SEQUENCES \| TEMPORARY \| TEMP }](https://www.postgresql.org/docs/18/sql-discard.html) | missing | 0 / 5 | not modelled | 0 / 5 |
-| [LOAD 'filename'](https://www.postgresql.org/docs/18/sql-load.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [LISTEN channel](https://www.postgresql.org/docs/18/sql-listen.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [NOTIFY channel [ , payload ]](https://www.postgresql.org/docs/18/sql-notify.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [UNLISTEN { channel \| * }](https://www.postgresql.org/docs/18/sql-unlisten.html) | missing | 0 / 2 | not modelled | 0 / 2 |
+| [DISCARD { ALL \| PLANS \| SEQUENCES \| TEMPORARY \| TEMP }](https://www.postgresql.org/docs/18/sql-discard.html) | covered | 5 / 5 | not modelled | 0 / 5 |
+| [LOAD 'filename'](https://www.postgresql.org/docs/18/sql-load.html) | covered | 2 / 2 | not modelled | 0 / 2 |
+| [LISTEN channel](https://www.postgresql.org/docs/18/sql-listen.html) | covered | 2 / 2 | not modelled | 0 / 2 |
+| [NOTIFY channel [ , payload ]](https://www.postgresql.org/docs/18/sql-notify.html) | covered | 2 / 2 | not modelled | 0 / 2 |
+| [UNLISTEN { channel \| * }](https://www.postgresql.org/docs/18/sql-unlisten.html) | covered | 2 / 2 | not modelled | 0 / 2 |
 
-<details><summary>Probes not parsed yet</summary>
+<details><summary>Probes not modelled yet</summary>
 
-- DISCARD { ALL \| PLANS \| SEQUENCES \| TEMPORARY \| TEMP }: `DISCARD ALL;`
-- DISCARD { ALL \| PLANS \| SEQUENCES \| TEMPORARY \| TEMP }: `DISCARD PLANS;`
-- DISCARD { ALL \| PLANS \| SEQUENCES \| TEMPORARY \| TEMP }: `DISCARD SEQUENCES;`
-- DISCARD { ALL \| PLANS \| SEQUENCES \| TEMPORARY \| TEMP }: `DISCARD TEMPORARY;`
-- DISCARD { ALL \| PLANS \| SEQUENCES \| TEMPORARY \| TEMP }: `DISCARD TEMP;`
-- LOAD 'filename': `LOAD 'plpgsql';`
-- LOAD 'filename': `LOAD '$libdir/plpgsql';`
-- LISTEN channel: `LISTEN st_channel;`
-- LISTEN channel: `LISTEN "St Channel";`
-- NOTIFY channel [ , payload ]: `NOTIFY st_channel;`
-- NOTIFY channel [ , payload ]: `NOTIFY st_channel, 'payload';`
-- UNLISTEN { channel \| * }: `UNLISTEN st_channel;`
-- UNLISTEN { channel \| * }: `UNLISTEN *;`
+- DISCARD { ALL \| PLANS \| SEQUENCES \| TEMPORARY \| TEMP }: `DISCARD ALL;` — NotModelledYet: DISCARD, LOAD, LISTEN, NOTIFY and UNLISTEN are not supported yet
+- DISCARD { ALL \| PLANS \| SEQUENCES \| TEMPORARY \| TEMP }: `DISCARD PLANS;` — NotModelledYet: DISCARD, LOAD, LISTEN, NOTIFY and UNLISTEN are not supported yet
+- DISCARD { ALL \| PLANS \| SEQUENCES \| TEMPORARY \| TEMP }: `DISCARD SEQUENCES;` — NotModelledYet: DISCARD, LOAD, LISTEN, NOTIFY and UNLISTEN are not supported yet
+- DISCARD { ALL \| PLANS \| SEQUENCES \| TEMPORARY \| TEMP }: `DISCARD TEMPORARY;` — NotModelledYet: DISCARD, LOAD, LISTEN, NOTIFY and UNLISTEN are not supported yet
+- DISCARD { ALL \| PLANS \| SEQUENCES \| TEMPORARY \| TEMP }: `DISCARD TEMP;` — NotModelledYet: DISCARD, LOAD, LISTEN, NOTIFY and UNLISTEN are not supported yet
+- LOAD 'filename': `LOAD 'plpgsql';` — NotModelledYet: DISCARD, LOAD, LISTEN, NOTIFY and UNLISTEN are not supported yet
+- LOAD 'filename': `LOAD '$libdir/plpgsql';` — NotModelledYet: DISCARD, LOAD, LISTEN, NOTIFY and UNLISTEN are not supported yet
+- LISTEN channel: `LISTEN st_channel;` — NotModelledYet: DISCARD, LOAD, LISTEN, NOTIFY and UNLISTEN are not supported yet
+- LISTEN channel: `LISTEN "St Channel";` — NotModelledYet: DISCARD, LOAD, LISTEN, NOTIFY and UNLISTEN are not supported yet
+- NOTIFY channel [ , payload ]: `NOTIFY st_channel;` — NotModelledYet: DISCARD, LOAD, LISTEN, NOTIFY and UNLISTEN are not supported yet
+- NOTIFY channel [ , payload ]: `NOTIFY st_channel, 'payload';` — NotModelledYet: DISCARD, LOAD, LISTEN, NOTIFY and UNLISTEN are not supported yet
+
+</details>
+
+<details><summary>Probes blocked by setup</summary>
+
+- UNLISTEN { channel \| * }: `UNLISTEN st_channel;` — setup statement 1: DISCARD, LOAD, LISTEN, NOTIFY and UNLISTEN are not supported yet
+- UNLISTEN { channel \| * }: `UNLISTEN *;` — setup statement 1: DISCARD, LOAD, LISTEN, NOTIFY and UNLISTEN are not supported yet
 
 </details>
 
@@ -1904,109 +1909,109 @@ Model defects: none.
 
 | Form | Status | Parsed | Model | Modelled |
 | ---- | ------ | ------ | ----- | -------- |
-| [VACUUM](https://www.postgresql.org/docs/18/sql-vacuum.html) | missing | 0 / 1 | not modelled | 0 / 1 |
-| [VACUUM table_and_columns [, ...]](https://www.postgresql.org/docs/18/sql-vacuum.html) | missing | 0 / 3 | not modelled | 0 / 3 |
-| [VACUUM [ ONLY ] table_name [ * ]](https://www.postgresql.org/docs/18/sql-vacuum.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [VACUUM … table_name ( column_name [, ...] )](https://www.postgresql.org/docs/18/sql-vacuum.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [VACUUM [ FULL ] [ FREEZE ] [ VERBOSE ] [ ANALYZE ] (legacy syntax)](https://www.postgresql.org/docs/18/sql-vacuum.html) | missing | 0 / 6 | not modelled | 0 / 6 |
-| [VACUUM ( option [, ...] )](https://www.postgresql.org/docs/18/sql-vacuum.html) | missing | 0 / 3 | not modelled | 0 / 3 |
-| [VACUUM option VERBOSE [ boolean ]](https://www.postgresql.org/docs/18/sql-vacuum.html) | missing | 0 / 7 | not modelled | 0 / 7 |
-| [VACUUM option FULL [ boolean ]](https://www.postgresql.org/docs/18/sql-vacuum.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [VACUUM option FREEZE [ boolean ]](https://www.postgresql.org/docs/18/sql-vacuum.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [VACUUM option ANALYZE [ boolean ]](https://www.postgresql.org/docs/18/sql-vacuum.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [VACUUM option DISABLE_PAGE_SKIPPING [ boolean ]](https://www.postgresql.org/docs/18/sql-vacuum.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [VACUUM option SKIP_LOCKED [ boolean ]](https://www.postgresql.org/docs/18/sql-vacuum.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [VACUUM option INDEX_CLEANUP { AUTO \| ON \| OFF }](https://www.postgresql.org/docs/18/sql-vacuum.html) | missing | 0 / 4 | not modelled | 0 / 4 |
-| [VACUUM option PROCESS_MAIN [ boolean ]](https://www.postgresql.org/docs/18/sql-vacuum.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [VACUUM option PROCESS_TOAST [ boolean ]](https://www.postgresql.org/docs/18/sql-vacuum.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [VACUUM option TRUNCATE [ boolean ]](https://www.postgresql.org/docs/18/sql-vacuum.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [VACUUM option PARALLEL integer](https://www.postgresql.org/docs/18/sql-vacuum.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [VACUUM option SKIP_DATABASE_STATS [ boolean ]](https://www.postgresql.org/docs/18/sql-vacuum.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [VACUUM option ONLY_DATABASE_STATS [ boolean ]](https://www.postgresql.org/docs/18/sql-vacuum.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [VACUUM option BUFFER_USAGE_LIMIT size](https://www.postgresql.org/docs/18/sql-vacuum.html) | missing | 0 / 3 | not modelled | 0 / 3 |
-| [ANALYZE](https://www.postgresql.org/docs/18/sql-analyze.html) | missing | 0 / 1 | not modelled | 0 / 1 |
-| [ANALYZE table_and_columns [, ...]](https://www.postgresql.org/docs/18/sql-analyze.html) | missing | 0 / 4 | not modelled | 0 / 4 |
-| [ANALYZE [ ONLY ] table_name [ * ]](https://www.postgresql.org/docs/18/sql-analyze.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [ANALYZE VERBOSE (legacy syntax)](https://www.postgresql.org/docs/18/sql-analyze.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [ANALYSE (alternative spelling)](https://www.postgresql.org/docs/18/sql-analyze.html) | missing | 0 / 6 | not modelled | 0 / 6 |
-| [ANALYZE ( option [, ...] )](https://www.postgresql.org/docs/18/sql-analyze.html) | missing | 0 / 6 | not modelled | 0 / 6 |
+| [VACUUM](https://www.postgresql.org/docs/18/sql-vacuum.html) | covered | 1 / 1 | not modelled | 0 / 1 |
+| [VACUUM table_and_columns [, ...]](https://www.postgresql.org/docs/18/sql-vacuum.html) | covered | 3 / 3 | not modelled | 0 / 3 |
+| [VACUUM [ ONLY ] table_name [ * ]](https://www.postgresql.org/docs/18/sql-vacuum.html) | covered | 2 / 2 | not modelled | 0 / 2 |
+| [VACUUM … table_name ( column_name [, ...] )](https://www.postgresql.org/docs/18/sql-vacuum.html) | covered | 2 / 2 | not modelled | 0 / 2 |
+| [VACUUM [ FULL ] [ FREEZE ] [ VERBOSE ] [ ANALYZE ] (legacy syntax)](https://www.postgresql.org/docs/18/sql-vacuum.html) | covered | 6 / 6 | not modelled | 0 / 6 |
+| [VACUUM ( option [, ...] )](https://www.postgresql.org/docs/18/sql-vacuum.html) | covered | 3 / 3 | not modelled | 0 / 3 |
+| [VACUUM option VERBOSE [ boolean ]](https://www.postgresql.org/docs/18/sql-vacuum.html) | covered | 7 / 7 | not modelled | 0 / 7 |
+| [VACUUM option FULL [ boolean ]](https://www.postgresql.org/docs/18/sql-vacuum.html) | covered | 2 / 2 | not modelled | 0 / 2 |
+| [VACUUM option FREEZE [ boolean ]](https://www.postgresql.org/docs/18/sql-vacuum.html) | covered | 2 / 2 | not modelled | 0 / 2 |
+| [VACUUM option ANALYZE [ boolean ]](https://www.postgresql.org/docs/18/sql-vacuum.html) | covered | 2 / 2 | not modelled | 0 / 2 |
+| [VACUUM option DISABLE_PAGE_SKIPPING [ boolean ]](https://www.postgresql.org/docs/18/sql-vacuum.html) | covered | 2 / 2 | not modelled | 0 / 2 |
+| [VACUUM option SKIP_LOCKED [ boolean ]](https://www.postgresql.org/docs/18/sql-vacuum.html) | covered | 2 / 2 | not modelled | 0 / 2 |
+| [VACUUM option INDEX_CLEANUP { AUTO \| ON \| OFF }](https://www.postgresql.org/docs/18/sql-vacuum.html) | covered | 4 / 4 | not modelled | 0 / 4 |
+| [VACUUM option PROCESS_MAIN [ boolean ]](https://www.postgresql.org/docs/18/sql-vacuum.html) | covered | 2 / 2 | not modelled | 0 / 2 |
+| [VACUUM option PROCESS_TOAST [ boolean ]](https://www.postgresql.org/docs/18/sql-vacuum.html) | covered | 2 / 2 | not modelled | 0 / 2 |
+| [VACUUM option TRUNCATE [ boolean ]](https://www.postgresql.org/docs/18/sql-vacuum.html) | covered | 2 / 2 | not modelled | 0 / 2 |
+| [VACUUM option PARALLEL integer](https://www.postgresql.org/docs/18/sql-vacuum.html) | covered | 2 / 2 | not modelled | 0 / 2 |
+| [VACUUM option SKIP_DATABASE_STATS [ boolean ]](https://www.postgresql.org/docs/18/sql-vacuum.html) | covered | 2 / 2 | not modelled | 0 / 2 |
+| [VACUUM option ONLY_DATABASE_STATS [ boolean ]](https://www.postgresql.org/docs/18/sql-vacuum.html) | covered | 2 / 2 | not modelled | 0 / 2 |
+| [VACUUM option BUFFER_USAGE_LIMIT size](https://www.postgresql.org/docs/18/sql-vacuum.html) | covered | 3 / 3 | not modelled | 0 / 3 |
+| [ANALYZE](https://www.postgresql.org/docs/18/sql-analyze.html) | covered | 1 / 1 | not modelled | 0 / 1 |
+| [ANALYZE table_and_columns [, ...]](https://www.postgresql.org/docs/18/sql-analyze.html) | covered | 4 / 4 | not modelled | 0 / 4 |
+| [ANALYZE [ ONLY ] table_name [ * ]](https://www.postgresql.org/docs/18/sql-analyze.html) | covered | 2 / 2 | not modelled | 0 / 2 |
+| [ANALYZE VERBOSE (legacy syntax)](https://www.postgresql.org/docs/18/sql-analyze.html) | covered | 2 / 2 | not modelled | 0 / 2 |
+| [ANALYSE (alternative spelling)](https://www.postgresql.org/docs/18/sql-analyze.html) | covered | 6 / 6 | not modelled | 0 / 6 |
+| [ANALYZE ( option [, ...] )](https://www.postgresql.org/docs/18/sql-analyze.html) | covered | 6 / 6 | not modelled | 0 / 6 |
 
-<details><summary>Probes not parsed yet</summary>
+<details><summary>Probes not modelled yet</summary>
 
-- VACUUM: `VACUUM;`
-- VACUUM table_and_columns [, ...]: `VACUUM st_t;`
-- VACUUM table_and_columns [, ...]: `VACUUM st_t, st_u;`
-- VACUUM table_and_columns [, ...]: `VACUUM public.st_t;`
-- VACUUM [ ONLY ] table_name [ * ]: `VACUUM ONLY st_t;`
-- VACUUM [ ONLY ] table_name [ * ]: `VACUUM st_t *;`
-- VACUUM … table_name ( column_name [, ...] ): `VACUUM ANALYZE st_t (a);`
-- VACUUM … table_name ( column_name [, ...] ): `VACUUM (ANALYZE) st_t (a, b), st_u (c);`
-- VACUUM [ FULL ] [ FREEZE ] [ VERBOSE ] [ ANALYZE ] (legacy syntax): `VACUUM FULL;`
-- VACUUM [ FULL ] [ FREEZE ] [ VERBOSE ] [ ANALYZE ] (legacy syntax): `VACUUM FREEZE st_t;`
-- VACUUM [ FULL ] [ FREEZE ] [ VERBOSE ] [ ANALYZE ] (legacy syntax): `VACUUM VERBOSE st_t;`
-- VACUUM [ FULL ] [ FREEZE ] [ VERBOSE ] [ ANALYZE ] (legacy syntax): `VACUUM ANALYZE;`
-- VACUUM [ FULL ] [ FREEZE ] [ VERBOSE ] [ ANALYZE ] (legacy syntax): `VACUUM FULL FREEZE VERBOSE ANALYZE st_t;`
-- VACUUM [ FULL ] [ FREEZE ] [ VERBOSE ] [ ANALYZE ] (legacy syntax): `VACUUM FULL ANALYZE st_t (a);`
-- VACUUM ( option [, ...] ): `VACUUM (VERBOSE) st_t;`
-- VACUUM ( option [, ...] ): `VACUUM (FULL, VERBOSE, ANALYZE) st_t;`
-- VACUUM ( option [, ...] ): `VACUUM (VERBOSE);`
-- VACUUM option VERBOSE [ boolean ]: `VACUUM (VERBOSE true) st_t;`
-- VACUUM option VERBOSE [ boolean ]: `VACUUM (VERBOSE false) st_t;`
-- VACUUM option VERBOSE [ boolean ]: `VACUUM (VERBOSE on) st_t;`
-- VACUUM option VERBOSE [ boolean ]: `VACUUM (VERBOSE off) st_t;`
-- VACUUM option VERBOSE [ boolean ]: `VACUUM (VERBOSE 1) st_t;`
-- VACUUM option VERBOSE [ boolean ]: `VACUUM (VERBOSE 0) st_t;`
-- VACUUM option VERBOSE [ boolean ]: `VACUUM (VERBOSE 'true') st_t;`
-- VACUUM option FULL [ boolean ]: `VACUUM (FULL) st_t;`
-- VACUUM option FULL [ boolean ]: `VACUUM (FULL false) st_t;`
-- VACUUM option FREEZE [ boolean ]: `VACUUM (FREEZE) st_t;`
-- VACUUM option FREEZE [ boolean ]: `VACUUM (FREEZE true) st_t;`
-- VACUUM option ANALYZE [ boolean ]: `VACUUM (ANALYZE) st_t;`
-- VACUUM option ANALYZE [ boolean ]: `VACUUM (ANALYZE false) st_t;`
-- VACUUM option DISABLE_PAGE_SKIPPING [ boolean ]: `VACUUM (DISABLE_PAGE_SKIPPING) st_t;`
-- VACUUM option DISABLE_PAGE_SKIPPING [ boolean ]: `VACUUM (DISABLE_PAGE_SKIPPING false) st_t;`
-- VACUUM option SKIP_LOCKED [ boolean ]: `VACUUM (SKIP_LOCKED) st_t;`
-- VACUUM option SKIP_LOCKED [ boolean ]: `VACUUM (SKIP_LOCKED true) st_t;`
-- VACUUM option INDEX_CLEANUP { AUTO \| ON \| OFF }: `VACUUM (INDEX_CLEANUP AUTO) st_t;`
-- VACUUM option INDEX_CLEANUP { AUTO \| ON \| OFF }: `VACUUM (INDEX_CLEANUP ON) st_t;`
-- VACUUM option INDEX_CLEANUP { AUTO \| ON \| OFF }: `VACUUM (INDEX_CLEANUP OFF) st_t;`
-- VACUUM option INDEX_CLEANUP { AUTO \| ON \| OFF }: `VACUUM (INDEX_CLEANUP) st_t;`
-- VACUUM option PROCESS_MAIN [ boolean ]: `VACUUM (PROCESS_MAIN) st_t;`
-- VACUUM option PROCESS_MAIN [ boolean ]: `VACUUM (PROCESS_MAIN false) st_t;`
-- VACUUM option PROCESS_TOAST [ boolean ]: `VACUUM (PROCESS_TOAST) st_t;`
-- VACUUM option PROCESS_TOAST [ boolean ]: `VACUUM (PROCESS_TOAST false) st_t;`
-- VACUUM option TRUNCATE [ boolean ]: `VACUUM (TRUNCATE) st_t;`
-- VACUUM option TRUNCATE [ boolean ]: `VACUUM (TRUNCATE false) st_t;`
-- VACUUM option PARALLEL integer: `VACUUM (PARALLEL 2) st_t;`
-- VACUUM option PARALLEL integer: `VACUUM (PARALLEL 0) st_t;`
-- VACUUM option SKIP_DATABASE_STATS [ boolean ]: `VACUUM (SKIP_DATABASE_STATS) st_t;`
-- VACUUM option SKIP_DATABASE_STATS [ boolean ]: `VACUUM (SKIP_DATABASE_STATS false) st_t;`
-- VACUUM option ONLY_DATABASE_STATS [ boolean ]: `VACUUM (ONLY_DATABASE_STATS);`
-- VACUUM option ONLY_DATABASE_STATS [ boolean ]: `VACUUM (ONLY_DATABASE_STATS true, VERBOSE);`
-- VACUUM option BUFFER_USAGE_LIMIT size: `VACUUM (BUFFER_USAGE_LIMIT '256kB') st_t;`
-- VACUUM option BUFFER_USAGE_LIMIT size: `VACUUM (BUFFER_USAGE_LIMIT 512) st_t;`
-- VACUUM option BUFFER_USAGE_LIMIT size: `VACUUM (BUFFER_USAGE_LIMIT 0) st_t;`
-- ANALYZE: `ANALYZE;`
-- ANALYZE table_and_columns [, ...]: `ANALYZE st_t;`
-- ANALYZE table_and_columns [, ...]: `ANALYZE st_t (a);`
-- ANALYZE table_and_columns [, ...]: `ANALYZE st_t (a, b), st_u;`
-- ANALYZE table_and_columns [, ...]: `ANALYZE public.st_t;`
-- ANALYZE [ ONLY ] table_name [ * ]: `ANALYZE ONLY st_t;`
-- ANALYZE [ ONLY ] table_name [ * ]: `ANALYZE st_t *;`
-- ANALYZE VERBOSE (legacy syntax): `ANALYZE VERBOSE;`
-- ANALYZE VERBOSE (legacy syntax): `ANALYZE VERBOSE st_t (a);`
-- ANALYSE (alternative spelling): `ANALYSE;`
-- ANALYSE (alternative spelling): `ANALYSE st_t;`
-- ANALYSE (alternative spelling): `ANALYSE VERBOSE st_t;`
-- ANALYSE (alternative spelling): `ANALYSE (VERBOSE) st_t;`
-- ANALYSE (alternative spelling): `VACUUM ANALYSE st_t;`
-- ANALYSE (alternative spelling): `VACUUM (ANALYSE) st_t;`
-- ANALYZE ( option [, ...] ): `ANALYZE (VERBOSE) st_t;`
-- ANALYZE ( option [, ...] ): `ANALYZE (VERBOSE false) st_t;`
-- ANALYZE ( option [, ...] ): `ANALYZE (SKIP_LOCKED) st_t;`
-- ANALYZE ( option [, ...] ): `ANALYZE (SKIP_LOCKED true, VERBOSE) st_t;`
-- ANALYZE ( option [, ...] ): `ANALYZE (BUFFER_USAGE_LIMIT '1MB') st_t;`
-- ANALYZE ( option [, ...] ): `ANALYZE (VERBOSE);`
+- VACUUM: `VACUUM;` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- VACUUM table_and_columns [, ...]: `VACUUM st_t;` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- VACUUM table_and_columns [, ...]: `VACUUM st_t, st_u;` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- VACUUM table_and_columns [, ...]: `VACUUM public.st_t;` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- VACUUM [ ONLY ] table_name [ * ]: `VACUUM ONLY st_t;` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- VACUUM [ ONLY ] table_name [ * ]: `VACUUM st_t *;` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- VACUUM … table_name ( column_name [, ...] ): `VACUUM ANALYZE st_t (a);` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- VACUUM … table_name ( column_name [, ...] ): `VACUUM (ANALYZE) st_t (a, b), st_u (c);` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- VACUUM [ FULL ] [ FREEZE ] [ VERBOSE ] [ ANALYZE ] (legacy syntax): `VACUUM FULL;` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- VACUUM [ FULL ] [ FREEZE ] [ VERBOSE ] [ ANALYZE ] (legacy syntax): `VACUUM FREEZE st_t;` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- VACUUM [ FULL ] [ FREEZE ] [ VERBOSE ] [ ANALYZE ] (legacy syntax): `VACUUM VERBOSE st_t;` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- VACUUM [ FULL ] [ FREEZE ] [ VERBOSE ] [ ANALYZE ] (legacy syntax): `VACUUM ANALYZE;` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- VACUUM [ FULL ] [ FREEZE ] [ VERBOSE ] [ ANALYZE ] (legacy syntax): `VACUUM FULL FREEZE VERBOSE ANALYZE st_t;` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- VACUUM [ FULL ] [ FREEZE ] [ VERBOSE ] [ ANALYZE ] (legacy syntax): `VACUUM FULL ANALYZE st_t (a);` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- VACUUM ( option [, ...] ): `VACUUM (VERBOSE) st_t;` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- VACUUM ( option [, ...] ): `VACUUM (FULL, VERBOSE, ANALYZE) st_t;` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- VACUUM ( option [, ...] ): `VACUUM (VERBOSE);` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- VACUUM option VERBOSE [ boolean ]: `VACUUM (VERBOSE true) st_t;` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- VACUUM option VERBOSE [ boolean ]: `VACUUM (VERBOSE false) st_t;` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- VACUUM option VERBOSE [ boolean ]: `VACUUM (VERBOSE on) st_t;` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- VACUUM option VERBOSE [ boolean ]: `VACUUM (VERBOSE off) st_t;` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- VACUUM option VERBOSE [ boolean ]: `VACUUM (VERBOSE 1) st_t;` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- VACUUM option VERBOSE [ boolean ]: `VACUUM (VERBOSE 0) st_t;` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- VACUUM option VERBOSE [ boolean ]: `VACUUM (VERBOSE 'true') st_t;` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- VACUUM option FULL [ boolean ]: `VACUUM (FULL) st_t;` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- VACUUM option FULL [ boolean ]: `VACUUM (FULL false) st_t;` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- VACUUM option FREEZE [ boolean ]: `VACUUM (FREEZE) st_t;` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- VACUUM option FREEZE [ boolean ]: `VACUUM (FREEZE true) st_t;` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- VACUUM option ANALYZE [ boolean ]: `VACUUM (ANALYZE) st_t;` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- VACUUM option ANALYZE [ boolean ]: `VACUUM (ANALYZE false) st_t;` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- VACUUM option DISABLE_PAGE_SKIPPING [ boolean ]: `VACUUM (DISABLE_PAGE_SKIPPING) st_t;` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- VACUUM option DISABLE_PAGE_SKIPPING [ boolean ]: `VACUUM (DISABLE_PAGE_SKIPPING false) st_t;` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- VACUUM option SKIP_LOCKED [ boolean ]: `VACUUM (SKIP_LOCKED) st_t;` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- VACUUM option SKIP_LOCKED [ boolean ]: `VACUUM (SKIP_LOCKED true) st_t;` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- VACUUM option INDEX_CLEANUP { AUTO \| ON \| OFF }: `VACUUM (INDEX_CLEANUP AUTO) st_t;` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- VACUUM option INDEX_CLEANUP { AUTO \| ON \| OFF }: `VACUUM (INDEX_CLEANUP ON) st_t;` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- VACUUM option INDEX_CLEANUP { AUTO \| ON \| OFF }: `VACUUM (INDEX_CLEANUP OFF) st_t;` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- VACUUM option INDEX_CLEANUP { AUTO \| ON \| OFF }: `VACUUM (INDEX_CLEANUP) st_t;` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- VACUUM option PROCESS_MAIN [ boolean ]: `VACUUM (PROCESS_MAIN) st_t;` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- VACUUM option PROCESS_MAIN [ boolean ]: `VACUUM (PROCESS_MAIN false) st_t;` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- VACUUM option PROCESS_TOAST [ boolean ]: `VACUUM (PROCESS_TOAST) st_t;` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- VACUUM option PROCESS_TOAST [ boolean ]: `VACUUM (PROCESS_TOAST false) st_t;` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- VACUUM option TRUNCATE [ boolean ]: `VACUUM (TRUNCATE) st_t;` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- VACUUM option TRUNCATE [ boolean ]: `VACUUM (TRUNCATE false) st_t;` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- VACUUM option PARALLEL integer: `VACUUM (PARALLEL 2) st_t;` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- VACUUM option PARALLEL integer: `VACUUM (PARALLEL 0) st_t;` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- VACUUM option SKIP_DATABASE_STATS [ boolean ]: `VACUUM (SKIP_DATABASE_STATS) st_t;` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- VACUUM option SKIP_DATABASE_STATS [ boolean ]: `VACUUM (SKIP_DATABASE_STATS false) st_t;` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- VACUUM option ONLY_DATABASE_STATS [ boolean ]: `VACUUM (ONLY_DATABASE_STATS);` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- VACUUM option ONLY_DATABASE_STATS [ boolean ]: `VACUUM (ONLY_DATABASE_STATS true, VERBOSE);` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- VACUUM option BUFFER_USAGE_LIMIT size: `VACUUM (BUFFER_USAGE_LIMIT '256kB') st_t;` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- VACUUM option BUFFER_USAGE_LIMIT size: `VACUUM (BUFFER_USAGE_LIMIT 512) st_t;` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- VACUUM option BUFFER_USAGE_LIMIT size: `VACUUM (BUFFER_USAGE_LIMIT 0) st_t;` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- ANALYZE: `ANALYZE;` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- ANALYZE table_and_columns [, ...]: `ANALYZE st_t;` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- ANALYZE table_and_columns [, ...]: `ANALYZE st_t (a);` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- ANALYZE table_and_columns [, ...]: `ANALYZE st_t (a, b), st_u;` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- ANALYZE table_and_columns [, ...]: `ANALYZE public.st_t;` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- ANALYZE [ ONLY ] table_name [ * ]: `ANALYZE ONLY st_t;` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- ANALYZE [ ONLY ] table_name [ * ]: `ANALYZE st_t *;` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- ANALYZE VERBOSE (legacy syntax): `ANALYZE VERBOSE;` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- ANALYZE VERBOSE (legacy syntax): `ANALYZE VERBOSE st_t (a);` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- ANALYSE (alternative spelling): `ANALYSE;` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- ANALYSE (alternative spelling): `ANALYSE st_t;` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- ANALYSE (alternative spelling): `ANALYSE VERBOSE st_t;` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- ANALYSE (alternative spelling): `ANALYSE (VERBOSE) st_t;` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- ANALYSE (alternative spelling): `VACUUM ANALYSE st_t;` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- ANALYSE (alternative spelling): `VACUUM (ANALYSE) st_t;` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- ANALYZE ( option [, ...] ): `ANALYZE (VERBOSE) st_t;` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- ANALYZE ( option [, ...] ): `ANALYZE (VERBOSE false) st_t;` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- ANALYZE ( option [, ...] ): `ANALYZE (SKIP_LOCKED) st_t;` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- ANALYZE ( option [, ...] ): `ANALYZE (SKIP_LOCKED true, VERBOSE) st_t;` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- ANALYZE ( option [, ...] ): `ANALYZE (BUFFER_USAGE_LIMIT '1MB') st_t;` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- ANALYZE ( option [, ...] ): `ANALYZE (VERBOSE);` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
 
 </details>
 
@@ -2014,58 +2019,58 @@ Model defects: none.
 
 | Form | Status | Parsed | Model | Modelled |
 | ---- | ------ | ------ | ----- | -------- |
-| [CLUSTER table_name USING index_name](https://www.postgresql.org/docs/18/sql-cluster.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [CLUSTER table_name](https://www.postgresql.org/docs/18/sql-cluster.html) | missing | 0 / 1 | not modelled | 0 / 1 |
-| [CLUSTER (all previously clustered tables)](https://www.postgresql.org/docs/18/sql-cluster.html) | missing | 0 / 1 | not modelled | 0 / 1 |
-| [CLUSTER VERBOSE (legacy syntax)](https://www.postgresql.org/docs/18/sql-cluster.html) | missing | 0 / 3 | not modelled | 0 / 3 |
-| [CLUSTER ( option [, ...] )](https://www.postgresql.org/docs/18/sql-cluster.html) | missing | 0 / 3 | not modelled | 0 / 3 |
-| [CLUSTER index_name ON table_name (pre-8.3 syntax)](https://www.postgresql.org/docs/18/sql-cluster.html) | missing | 0 / 1 | not modelled | 0 / 1 |
-| [REINDEX INDEX name](https://www.postgresql.org/docs/18/sql-reindex.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [REINDEX TABLE name](https://www.postgresql.org/docs/18/sql-reindex.html) | missing | 0 / 1 | not modelled | 0 / 1 |
-| [REINDEX SCHEMA name](https://www.postgresql.org/docs/18/sql-reindex.html) | missing | 0 / 1 | not modelled | 0 / 1 |
-| [REINDEX DATABASE [ name ]](https://www.postgresql.org/docs/18/sql-reindex.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [REINDEX SYSTEM [ name ]](https://www.postgresql.org/docs/18/sql-reindex.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [REINDEX … CONCURRENTLY name](https://www.postgresql.org/docs/18/sql-reindex.html) | missing | 0 / 5 | not modelled | 0 / 5 |
-| [REINDEX option CONCURRENTLY [ boolean ]](https://www.postgresql.org/docs/18/sql-reindex.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [REINDEX option TABLESPACE new_tablespace](https://www.postgresql.org/docs/18/sql-reindex.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [REINDEX option VERBOSE [ boolean ]](https://www.postgresql.org/docs/18/sql-reindex.html) | missing | 0 / 4 | not modelled | 0 / 4 |
-| [CHECKPOINT](https://www.postgresql.org/docs/18/sql-checkpoint.html) | missing | 0 / 1 | not modelled | 0 / 1 |
+| [CLUSTER table_name USING index_name](https://www.postgresql.org/docs/18/sql-cluster.html) | covered | 2 / 2 | not modelled | 0 / 2 |
+| [CLUSTER table_name](https://www.postgresql.org/docs/18/sql-cluster.html) | covered | 1 / 1 | not modelled | 0 / 1 |
+| [CLUSTER (all previously clustered tables)](https://www.postgresql.org/docs/18/sql-cluster.html) | covered | 1 / 1 | not modelled | 0 / 1 |
+| [CLUSTER VERBOSE (legacy syntax)](https://www.postgresql.org/docs/18/sql-cluster.html) | covered | 3 / 3 | not modelled | 0 / 3 |
+| [CLUSTER ( option [, ...] )](https://www.postgresql.org/docs/18/sql-cluster.html) | covered | 3 / 3 | not modelled | 0 / 3 |
+| [CLUSTER index_name ON table_name (pre-8.3 syntax)](https://www.postgresql.org/docs/18/sql-cluster.html) | covered | 1 / 1 | not modelled | 0 / 1 |
+| [REINDEX INDEX name](https://www.postgresql.org/docs/18/sql-reindex.html) | covered | 2 / 2 | not modelled | 0 / 2 |
+| [REINDEX TABLE name](https://www.postgresql.org/docs/18/sql-reindex.html) | covered | 1 / 1 | not modelled | 0 / 1 |
+| [REINDEX SCHEMA name](https://www.postgresql.org/docs/18/sql-reindex.html) | covered | 1 / 1 | not modelled | 0 / 1 |
+| [REINDEX DATABASE [ name ]](https://www.postgresql.org/docs/18/sql-reindex.html) | covered | 2 / 2 | not modelled | 0 / 2 |
+| [REINDEX SYSTEM [ name ]](https://www.postgresql.org/docs/18/sql-reindex.html) | covered | 2 / 2 | not modelled | 0 / 2 |
+| [REINDEX … CONCURRENTLY name](https://www.postgresql.org/docs/18/sql-reindex.html) | covered | 5 / 5 | not modelled | 0 / 5 |
+| [REINDEX option CONCURRENTLY [ boolean ]](https://www.postgresql.org/docs/18/sql-reindex.html) | covered | 2 / 2 | not modelled | 0 / 2 |
+| [REINDEX option TABLESPACE new_tablespace](https://www.postgresql.org/docs/18/sql-reindex.html) | covered | 2 / 2 | not modelled | 0 / 2 |
+| [REINDEX option VERBOSE [ boolean ]](https://www.postgresql.org/docs/18/sql-reindex.html) | covered | 4 / 4 | not modelled | 0 / 4 |
+| [CHECKPOINT](https://www.postgresql.org/docs/18/sql-checkpoint.html) | covered | 1 / 1 | not modelled | 0 / 1 |
 
-<details><summary>Probes not parsed yet</summary>
+<details><summary>Probes not modelled yet</summary>
 
-- CLUSTER table_name USING index_name: `CLUSTER st_t USING st_t_a;`
-- CLUSTER table_name USING index_name: `CLUSTER public.st_t USING st_t_a;`
-- CLUSTER table_name: `CLUSTER st_t;`
-- CLUSTER (all previously clustered tables): `CLUSTER;`
-- CLUSTER VERBOSE (legacy syntax): `CLUSTER VERBOSE st_t USING st_t_a;`
-- CLUSTER VERBOSE (legacy syntax): `CLUSTER VERBOSE;`
-- CLUSTER VERBOSE (legacy syntax): `CLUSTER VERBOSE st_t;`
-- CLUSTER ( option [, ...] ): `CLUSTER (VERBOSE) st_t USING st_t_a;`
-- CLUSTER ( option [, ...] ): `CLUSTER (VERBOSE false) st_t;`
-- CLUSTER ( option [, ...] ): `CLUSTER (VERBOSE);`
-- CLUSTER index_name ON table_name (pre-8.3 syntax): `CLUSTER st_t_a ON st_t;`
-- REINDEX INDEX name: `REINDEX INDEX st_t_a;`
-- REINDEX INDEX name: `REINDEX INDEX public.st_t_a;`
-- REINDEX TABLE name: `REINDEX TABLE st_t;`
-- REINDEX SCHEMA name: `REINDEX SCHEMA public;`
-- REINDEX DATABASE [ name ]: `REINDEX DATABASE;`
-- REINDEX DATABASE [ name ]: `REINDEX DATABASE uncutsql_syntax_probe;`
-- REINDEX SYSTEM [ name ]: `REINDEX SYSTEM;`
-- REINDEX SYSTEM [ name ]: `REINDEX SYSTEM uncutsql_syntax_probe;`
-- REINDEX … CONCURRENTLY name: `REINDEX INDEX CONCURRENTLY st_t_a;`
-- REINDEX … CONCURRENTLY name: `REINDEX TABLE CONCURRENTLY st_t;`
-- REINDEX … CONCURRENTLY name: `REINDEX SCHEMA CONCURRENTLY public;`
-- REINDEX … CONCURRENTLY name: `REINDEX DATABASE CONCURRENTLY;`
-- REINDEX … CONCURRENTLY name: `REINDEX DATABASE CONCURRENTLY uncutsql_syntax_probe;`
-- REINDEX option CONCURRENTLY [ boolean ]: `REINDEX (CONCURRENTLY) TABLE st_t;`
-- REINDEX option CONCURRENTLY [ boolean ]: `REINDEX (CONCURRENTLY false) INDEX st_t_a;`
-- REINDEX option TABLESPACE new_tablespace: `REINDEX (TABLESPACE pg_default) TABLE st_t;`
-- REINDEX option TABLESPACE new_tablespace: `REINDEX (TABLESPACE pg_default) INDEX st_t_a;`
-- REINDEX option VERBOSE [ boolean ]: `REINDEX (VERBOSE) TABLE st_t;`
-- REINDEX option VERBOSE [ boolean ]: `REINDEX (VERBOSE false) INDEX st_t_a;`
-- REINDEX option VERBOSE [ boolean ]: `REINDEX (VERBOSE, TABLESPACE pg_default, CONCURRENTLY) TABLE st_t;`
-- REINDEX option VERBOSE [ boolean ]: `REINDEX (VERBOSE) SYSTEM;`
-- CHECKPOINT: `CHECKPOINT;`
+- CLUSTER table_name USING index_name: `CLUSTER st_t USING st_t_a;` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- CLUSTER table_name USING index_name: `CLUSTER public.st_t USING st_t_a;` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- CLUSTER table_name: `CLUSTER st_t;` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- CLUSTER (all previously clustered tables): `CLUSTER;` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- CLUSTER VERBOSE (legacy syntax): `CLUSTER VERBOSE st_t USING st_t_a;` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- CLUSTER VERBOSE (legacy syntax): `CLUSTER VERBOSE;` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- CLUSTER VERBOSE (legacy syntax): `CLUSTER VERBOSE st_t;` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- CLUSTER ( option [, ...] ): `CLUSTER (VERBOSE) st_t USING st_t_a;` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- CLUSTER ( option [, ...] ): `CLUSTER (VERBOSE false) st_t;` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- CLUSTER ( option [, ...] ): `CLUSTER (VERBOSE);` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- CLUSTER index_name ON table_name (pre-8.3 syntax): `CLUSTER st_t_a ON st_t;` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- REINDEX INDEX name: `REINDEX INDEX st_t_a;` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- REINDEX INDEX name: `REINDEX INDEX public.st_t_a;` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- REINDEX TABLE name: `REINDEX TABLE st_t;` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- REINDEX SCHEMA name: `REINDEX SCHEMA public;` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- REINDEX DATABASE [ name ]: `REINDEX DATABASE;` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- REINDEX DATABASE [ name ]: `REINDEX DATABASE uncutsql_syntax_probe;` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- REINDEX SYSTEM [ name ]: `REINDEX SYSTEM;` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- REINDEX SYSTEM [ name ]: `REINDEX SYSTEM uncutsql_syntax_probe;` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- REINDEX … CONCURRENTLY name: `REINDEX INDEX CONCURRENTLY st_t_a;` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- REINDEX … CONCURRENTLY name: `REINDEX TABLE CONCURRENTLY st_t;` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- REINDEX … CONCURRENTLY name: `REINDEX SCHEMA CONCURRENTLY public;` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- REINDEX … CONCURRENTLY name: `REINDEX DATABASE CONCURRENTLY;` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- REINDEX … CONCURRENTLY name: `REINDEX DATABASE CONCURRENTLY uncutsql_syntax_probe;` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- REINDEX option CONCURRENTLY [ boolean ]: `REINDEX (CONCURRENTLY) TABLE st_t;` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- REINDEX option CONCURRENTLY [ boolean ]: `REINDEX (CONCURRENTLY false) INDEX st_t_a;` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- REINDEX option TABLESPACE new_tablespace: `REINDEX (TABLESPACE pg_default) TABLE st_t;` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- REINDEX option TABLESPACE new_tablespace: `REINDEX (TABLESPACE pg_default) INDEX st_t_a;` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- REINDEX option VERBOSE [ boolean ]: `REINDEX (VERBOSE) TABLE st_t;` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- REINDEX option VERBOSE [ boolean ]: `REINDEX (VERBOSE false) INDEX st_t_a;` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- REINDEX option VERBOSE [ boolean ]: `REINDEX (VERBOSE, TABLESPACE pg_default, CONCURRENTLY) TABLE st_t;` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- REINDEX option VERBOSE [ boolean ]: `REINDEX (VERBOSE) SYSTEM;` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
+- CHECKPOINT: `CHECKPOINT;` — NotModelledYet: VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet
 
 </details>
 

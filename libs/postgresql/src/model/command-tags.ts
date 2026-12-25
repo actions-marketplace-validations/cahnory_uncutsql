@@ -61,6 +61,8 @@ export const commandTag = (statement: Statement): string => {
       return "DEALLOCATE";
     case "DeallocateAll":
       return "DEALLOCATE ALL";
+    case "Discard":
+      return `DISCARD ${statement.target}`;
     case "DeclareCursor":
       return "DECLARE CURSOR";
     case "Fetch":

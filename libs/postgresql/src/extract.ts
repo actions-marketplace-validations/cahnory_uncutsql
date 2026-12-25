@@ -1320,6 +1320,16 @@ const assignment = (
       case "Deallocate":
       case "DeallocateAll":
       case "DeclareCursor":
+      case "Analyze":
+      case "Checkpoint":
+      case "Cluster":
+      case "Discard":
+      case "Listen":
+      case "Load":
+      case "Notify":
+      case "Reindex":
+      case "Unlisten":
+      case "Vacuum":
       case "Fetch":
       case "CloseCursor":
       case "CloseAllCursors":

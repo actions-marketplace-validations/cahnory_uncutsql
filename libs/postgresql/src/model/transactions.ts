@@ -87,10 +87,13 @@ const openModes = (statement: Statement): readonly TransactionMode[] =>
 const takesSnapshot = (statement: Statement): boolean => {
   switch (statement._tag) {
     case "Begin":
+    case "Checkpoint":
     case "Commit":
     case "CommitPrepared":
     case "Fetch":
+    case "Listen":
     case "LockTable":
+    case "Notify":
     case "PrepareTransaction":
     case "Release":
     case "ResetAllSettings":
@@ -108,6 +111,7 @@ const takesSnapshot = (statement: Statement): boolean => {
     case "SetTransaction":
     case "ShowAllSettings":
     case "ShowSetting":
+    case "Unlisten":
       return false;
     default:
       return !statement._tag.startsWith("DeclareExternal");
@@ -189,7 +193,9 @@ export interface TransactionPosition {
  * T11). `SELECT … INTO`, which creates a table, is structural.
  */
 const nonStructural: ReadonlySet<Statement["_tag"]> = new Set([
+  "Analyze",
   "Begin",
+  "Checkpoint",
   "CloseAllCursors",
   "CloseCursor",
   "Commit",
@@ -200,11 +206,15 @@ const nonStructural: ReadonlySet<Statement["_tag"]> = new Set([
   "DeallocateAll",
   "DeclareCursor",
   "Delete",
+  "Discard",
   "Execute",
   "Fetch",
   "Insert",
+  "Listen",
+  "Load",
   "LockTable",
   "Merge",
+  "Notify",
   "Prepare",
   "PrepareTransaction",
   "RefreshMaterializedView",
@@ -226,13 +236,24 @@ const nonStructural: ReadonlySet<Statement["_tag"]> = new Set([
   "ShowAllSettings",
   "ShowSetting",
   "Truncate",
+  "Unlisten",
   "Update",
+  "Vacuum",
 ]);
 
-const isStructural = (statement: Statement): boolean =>
-  statement._tag === "QueryStatement"
-    ? selectIntoTable(statement) !== undefined
-    : !nonStructural.has(statement._tag);
+const isStructural = (statement: Statement): boolean => {
+  switch (statement._tag) {
+    case "QueryStatement":
+      return selectIntoTable(statement) !== undefined;
+    // `CLUSTER … USING` and `REINDEX (TABLESPACE …)` change a property of the model (M6).
+    case "Cluster":
+      return statement.index !== undefined;
+    case "Reindex":
+      return statement.tablespace !== undefined;
+    default:
+      return !nonStructural.has(statement._tag);
+  }
+};
 
 /** The statements that only move the transaction: they have nothing to hold. */
 const transactionControl: ReadonlySet<Statement["_tag"]> = new Set([

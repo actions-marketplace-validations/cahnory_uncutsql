@@ -2278,6 +2278,26 @@ const strayParameter = (statement: Statement): number | undefined => {
   return taggedNodes(held, "ParameterReference")[0]?.["index"] as number | undefined;
 };
 
+/** Why replay does not model a maintenance or session command yet (PGS-06). */
+const unmodelledCommand = ({ _tag }: Statement): string | undefined => {
+  switch (_tag) {
+    case "Analyze":
+    case "Checkpoint":
+    case "Cluster":
+    case "Reindex":
+    case "Vacuum":
+      return "VACUUM, ANALYZE, CLUSTER, REINDEX and CHECKPOINT are not supported yet";
+    case "Discard":
+    case "Listen":
+    case "Load":
+    case "Notify":
+    case "Unlisten":
+      return "DISCARD, LOAD, LISTEN, NOTIFY and UNLISTEN are not supported yet";
+    default:
+      return undefined;
+  }
+};
+
 /** The object a statement's diagnostics are reported on. */
 const statementIdentity = (statement: Statement): TableIdentity => {
   switch (statement._tag) {
@@ -2510,6 +2530,25 @@ const statementIdentity = (statement: Statement): TableIdentity => {
       return statement.name === undefined
         ? { name: "" }
         : relationIdentity(statement.schema, statement.name);
+    case "Analyze":
+    case "Vacuum": {
+      const first = statement.tables?.[0];
+      return first === undefined ? { name: "" } : relationIdentity(first.schema, first.name);
+    }
+    case "Cluster":
+      return statement.table === undefined
+        ? { name: "" }
+        : relationIdentity(statement.schema, statement.table);
+    case "Reindex":
+      return statement.kind === "INDEX" || statement.kind === "TABLE"
+        ? relationIdentity(statement.schema, statement.name!)
+        : { name: statement.name ?? "" };
+    case "Checkpoint":
+    case "Discard":
+    case "Listen":
+    case "Load":
+    case "Notify":
+    case "Unlisten":
     case "CloseAllCursors":
     case "DeallocateAll":
     case "SetRole":
@@ -15564,6 +15603,13 @@ const replayWalk = (
         } else {
           report(statementIdentity(statement), refused.code, refused.message);
         }
+        locate(before, position);
+        continue;
+      }
+      // Until the rest of PGS-06: reported once, changing nothing.
+      const unmodelled = unmodelledCommand(statement);
+      if (unmodelled !== undefined) {
+        report(statementIdentity(statement), NotModelledYet, unmodelled);
         locate(before, position);
         continue;
       }

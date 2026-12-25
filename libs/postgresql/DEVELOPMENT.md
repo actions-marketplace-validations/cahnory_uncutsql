@@ -6642,3 +6642,14 @@ M8. `DISCARD ALL` is, for every reader, the statements PostgreSQL documents as i
 M9. Notifications. They change nothing. `PREPARE TRANSACTION` of a transaction that ran `LISTEN`, `UNLISTEN` or `NOTIFY` is `IncompatibleChange` (0A000), as in PostgreSQL and as E8 and T11 decide for held cursors and temporary objects; what a `ROLLBACK TO` undid does not count. A payload PostgreSQL finds too long is `IncompatibleChange` (22023). A `pg_notify` call before `PREPARE TRANSACTION` is not seen: a known limit.
 
 M10. Interim state. Until the task that models a form lands, replay answers `NotModelledYet` for it; none is left when PGS-06 closes. The driver does not change before PGS-08.
+
+### Parse (PGS-06-2)
+
+`codecs/maintenance.ts` and `codecs/session-commands.ts` (with the `Notify` codec that rule actions use); `codecs/utility-options.ts` holds the option values `COPY` shares. Tests: `tests/maintenance-statements.test.ts`, `tests/session-commands.test.ts`, `tests/native/maintenance.ts`.
+
+- AST: as M1. A written `false` is kept. `INDEX_CLEANUP` without a value is `AUTO`. `bufferUsageLimit` is the text of the value.
+- Dropped: `*`, the parentheses of `ONLY (name)`, the legacy spellings, the order and spelling of options and values, all but the last of an option written twice (PostgreSQL 18.7 takes the last in all four commands).
+- Refused at parse with PostgreSQL's messages: an unknown option, and a value the option cannot hold (not a Boolean, `PARALLEL` without an integer, `TABLESPACE` or `BUFFER_USAGE_LIMIT` without a value). Forms outside the grammar fail to parse.
+- Left to replay: the ranges of `PARALLEL` and `BUFFER_USAGE_LIMIT`, option combinations.
+- Interim replay: `NotModelledYet`, one message for the maintenance statements and one for the session commands. The driver still refuses them. The transaction-block rules (M4) and the steps (M5) are not applied yet.
+- Breaking: these statements no longer fail to parse; `Statement` has their tags.

@@ -516,6 +516,9 @@ To apply those migrations, also install
   reads (the role, `search_path`, the transaction modes and the like), with a computed argument or
   where it may not run exactly once: it must be in the output list of a `SELECT` (or of
   `CREATE TABLE … AS`) without `FROM`, `WHERE`, grouping, `LIMIT`, `OFFSET` or set operation.
+- **Maintenance and session commands** (`VACUUM`, `ANALYZE`, `CLUSTER`, `REINDEX`, `CHECKPOINT`,
+  `DISCARD`, `LOAD`, `LISTEN`, `NOTIFY`, `UNLISTEN`) are read, with PostgreSQL's refusals of their
+  options, but not supported yet (`NotModelledYet`).
 - **Not supported yet**: other statements on a temporary table, its foreign keys, other lock modes,
   and `DO` blocks, refused with "DO blocks are not supported yet: their body is PL/pgSQL, so write the
   statements directly".

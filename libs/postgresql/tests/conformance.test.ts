@@ -1741,6 +1741,46 @@ const copy = {
   ],
   rejected: ["COPY t", "COPY t TO STDOUT WHERE a", "COPY (SELECT 1) FROM STDIN"],
 };
+const analyze = {
+  accepted: ["ANALYZE", "analyse verbose t (a)", "ANALYZE (SKIP_LOCKED false) ONLY s.t"],
+  rejected: ["ANALYZE (full) t", "ANALYZE ()", "ANALYZE FULL t"],
+};
+const checkpoint = {
+  accepted: ["CHECKPOINT", "checkpoint"],
+  rejected: ["CHECK", "SELECT 1"],
+};
+const cluster = {
+  accepted: ["CLUSTER", "cluster verbose t using i", "CLUSTER i ON s.t"],
+  rejected: ["CLUSTER (nope) t", "CLUSTER ONLY t", "CLUSTER t USING"],
+};
+const discard = {
+  accepted: ["DISCARD ALL", "discard temporary"],
+  rejected: ["DISCARD", "DISCARD CURSORS"],
+};
+const listen = {
+  accepted: ["LISTEN c"],
+  rejected: ["LISTEN", "LISTEN *"],
+};
+const load = {
+  accepted: ["LOAD 'auto_explain'"],
+  rejected: ["LOAD", "LOAD auto_explain"],
+};
+const notify = {
+  accepted: ["NOTIFY c", "notify c, 'p'"],
+  rejected: ["NOTIFY", "NOTIFY c, 1"],
+};
+const reindex = {
+  accepted: ["REINDEX TABLE t", "reindex (verbose) database concurrently"],
+  rejected: ["REINDEX", "REINDEX TABLE", "REINDEX (nope) TABLE t"],
+};
+const unlisten = {
+  accepted: ["UNLISTEN c", "UNLISTEN *"],
+  rejected: ["UNLISTEN"],
+};
+const vacuum = {
+  accepted: ["VACUUM", "vacuum full analyze t (a)", "VACUUM (PARALLEL 2) ONLY t"],
+  rejected: ["VACUUM ()", "VACUUM (nope) t", "VACUUM VERBOSE FULL t"],
+};
 const sequencePositionCopy = {
   accepted: [
     "SELECT setval('t_c_seq', last_value, is_called) FROM old",
@@ -1983,8 +2023,11 @@ const postgresqlCorpus: RuleCorpus = {
   alterType,
   alterUserMapping,
   alterView,
+  analyze,
   begin,
+  checkpoint,
   closeCursor,
+  cluster,
   columnConstraint: {
     accepted: [
       "NOT NULL",
@@ -2393,6 +2436,7 @@ const postgresqlCorpus: RuleCorpus = {
     rejected: ["a AND b", "a IS NULL", "1 +", "(SELECT 1)"],
   },
   deleteStatement,
+  discard,
   dropAccessMethod,
   dropCast,
   dropCollation,
@@ -2440,6 +2484,8 @@ const postgresqlCorpus: RuleCorpus = {
   grantRole,
   importForeignSchema,
   insert,
+  listen,
+  load,
   lockTable,
   merge,
   "names.columnId": {
@@ -2458,6 +2504,7 @@ const postgresqlCorpus: RuleCorpus = {
     accepted: ["a", "left", `"Quoted"`],
     rejected: ["select", "1a", "between"],
   },
+  notify,
   prepare,
   prepareTransaction: {
     accepted: ["PREPARE TRANSACTION 'g'"],
@@ -2493,6 +2540,7 @@ const postgresqlCorpus: RuleCorpus = {
   },
   reassignOwned,
   refreshMaterializedView,
+  reindex,
   release,
   resetSetting,
   revokePrivileges,
@@ -2755,12 +2803,17 @@ const postgresqlCorpus: RuleCorpus = {
   },
   "statements.SERVER.codec": createServer,
   "statements.STATEMENT_ABORT.codec": rollback,
+  "statements.STATEMENT_ANALYSE.codec": analyze,
+  "statements.STATEMENT_ANALYZE.codec": analyze,
   "statements.STATEMENT_BEGIN.codec": begin,
+  "statements.STATEMENT_CHECKPOINT.codec": checkpoint,
   "statements.STATEMENT_CLOSE.codec": closeCursor,
+  "statements.STATEMENT_CLUSTER.codec": cluster,
   "statements.STATEMENT_COMMIT.codec": commit,
   "statements.STATEMENT_COPY.codec": copy,
   "statements.STATEMENT_DEALLOCATE.codec": deallocate,
   "statements.STATEMENT_DELETE.codec": deleteStatement,
+  "statements.STATEMENT_DISCARD.codec": discard,
   "statements.STATEMENT_END.codec": commit,
   "statements.STATEMENT_EXECUTE.codec": execute,
   "statements.STATEMENT_FETCH.codec": fetch,
@@ -2770,12 +2823,16 @@ const postgresqlCorpus: RuleCorpus = {
   ]),
   "statements.STATEMENT_IMPORT.codec": importForeignSchema,
   "statements.STATEMENT_INSERT.codec": insert,
+  "statements.STATEMENT_LISTEN.codec": listen,
+  "statements.STATEMENT_LOAD.codec": load,
   "statements.STATEMENT_LOCK.codec": lockTable,
   "statements.STATEMENT_MERGE.codec": merge,
   "statements.STATEMENT_MOVE.codec": fetch,
+  "statements.STATEMENT_NOTIFY.codec": notify,
   "statements.STATEMENT_PREPARE.codec": prepare,
   "statements.STATEMENT_REASSIGN.codec": reassignOwned,
   "statements.STATEMENT_REFRESH.codec": refreshMaterializedView,
+  "statements.STATEMENT_REINDEX.codec": reindex,
   "statements.STATEMENT_RELEASE.codec": release,
   "statements.STATEMENT_RESET.codec": resetSetting,
   "statements.STATEMENT_REVOKE.codec": sharedKey(revokePrivileges, revokeRole, [
@@ -2802,7 +2859,9 @@ const postgresqlCorpus: RuleCorpus = {
   "statements.STATEMENT_SHOW.codec": showSetting,
   "statements.STATEMENT_START.codec": begin,
   "statements.STATEMENT_TRUNCATE.codec": truncate,
+  "statements.STATEMENT_UNLISTEN.codec": unlisten,
   "statements.STATEMENT_UPDATE.codec": update,
+  "statements.STATEMENT_VACUUM.codec": vacuum,
   "statements.STATISTICS.codec": createStatistics,
   "statements.SUBSCRIPTION.codec": createSubscription,
   "statements.TABLE.codec": {
@@ -2911,7 +2970,9 @@ const postgresqlCorpus: RuleCorpus = {
     accepted: ["integer", "varchar(10)", "timestamp with time zone[]"],
     rejected: ["serial", "pg_catalog.integer", "pg_catalog.nothing"],
   },
+  unlisten,
   update,
+  vacuum,
 };
 
 // ---------------------------------------------------------------------------

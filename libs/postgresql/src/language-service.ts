@@ -1227,12 +1227,23 @@ const walk = (
         }
         return true;
       }
-      // Settings, prepared statement names and cursor names are no schema objects.
+      // Settings, prepared statement names and cursor names are no schema objects; maintenance and
+      // session commands declare and outline nothing.
       case "CloseAllCursors":
       case "CloseCursor":
       case "Deallocate":
       case "DeallocateAll":
       case "Fetch":
+      case "Analyze":
+      case "Checkpoint":
+      case "Cluster":
+      case "Discard":
+      case "Listen":
+      case "Load":
+      case "Notify":
+      case "Reindex":
+      case "Unlisten":
+      case "Vacuum":
       case "ResetAllSettings":
       case "ResetSetting":
       case "SetSetting":
