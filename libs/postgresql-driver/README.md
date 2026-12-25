@@ -116,9 +116,9 @@ for a Unix socket, or libpq `options`. Error messages never show the password.
   database.
 - **One transaction per migration.** Data statements (`INSERT`, `UPDATE`, `DELETE`, `TRUNCATE`)
   run in it with the schema changes. If a statement fails, the error names the statement and
-  includes PostgreSQL's details, and that migration is rolled back. Concurrent index statements
-  after `COMMIT` are the exception (see below). Earlier migrations of the
-  same run stay applied.
+  includes PostgreSQL's details, and that migration is rolled back. The
+  [statements after `COMMIT`](#statements-after-commit) are the exception. Earlier migrations of
+  the same run stay applied.
 - **Functions and procedures.** Functions, procedures and window functions of managed schemas are
   migrated and checked for drift, with their options (`LEAKPROOF`, `SUPPORT`, every `SET`), the
   languages `internal` and `c`, `VARIADIC` arguments and `RETURN` or `BEGIN ATOMIC` bodies; a
@@ -330,7 +330,7 @@ allowed in a migration: …`), as it does a statement the PostgreSQL dialect can
 | `IMPORT FOREIGN SCHEMA`, `DECLARE EXTERNAL`, large-object statements                                                                          | Write `CREATE FOREIGN TABLE`; keep `DECLARE EXTERNAL` in schema files; large objects are not managed.                               |
 
 `CREATE INDEX CONCURRENTLY` and `DROP INDEX CONCURRENTLY` are refused between `BEGIN` and
-`COMMIT`, and run after `COMMIT` (see Concurrent indexes above).
+`COMMIT`, and run after `COMMIT` (see [Statements after `COMMIT`](#statements-after-commit)).
 
 Limits:
 

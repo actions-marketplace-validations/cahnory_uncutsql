@@ -4377,7 +4377,7 @@ Every form below is read where PostgreSQL reads it and decodes to its value. Not
 
 **Parameters.** `$n` is the token `parameterValue` (`./tokens`, node kind `Parameter`) and the primary `ParameterReference` (`index`); a number past int4 is `parameter number too large`, a word right after it `trailing junk after parameter`; `$0` parses. Replay gives it a value only in a SQL-standard function body (the n-th input argument, named or not, `OUT` excluded) and in `PREPARE`; elsewhere, or past the last parameter, it is `IncompatibleChange` with `there is no parameter $n` (42P02, checked natively). A `$n` in a function's argument default is refused too.
 
-**`PREPARE name [(type, …)] AS statement`** is the statement `Prepare` (`statement` is a `Preparable`: query, `VALUES`, `INSERT`, `UPDATE`, `DELETE` or `MERGE`). Replay checks the statement's names as at its run and does nothing else: no structure change, no prepared-name registry, no data flow (`dataFacts` is not fed; the flow is an empty `StructureFlow`). `$n` is typed by the declared types and is untyped past them. Replay of `EXECUTE`, `DEALLOCATE` and the prepared names: [Prepared statements (PGS-04-3)](#prepared-statements-pgs-04-3). The PostgreSQL driver still refuses `PREPARE`.
+**`PREPARE name [(type, …)] AS statement`** is the statement `Prepare` (`statement` is a `Preparable`: query, `VALUES`, `INSERT`, `UPDATE`, `DELETE` or `MERGE`). Replay checks the statement's names as at its run and does nothing else (the registry came with PGS-04-3): no structure change, no prepared-name registry, no data flow (`dataFacts` is not fed; the flow is an empty `StructureFlow`). `$n` is typed by the declared types and is untyped past them. Replay of `EXECUTE`, `DEALLOCATE` and the prepared names: [Prepared statements (PGS-04-3)](#prepared-statements-pgs-04-3). The PostgreSQL driver still refuses `PREPARE` (ended by PGS-08-3).
 
 **Subscripts and field selection.** `SubscriptExpression` (`subscripts`: `{ kind: "index" }` or `{ kind: "slice", lower?, upper? }`, one node per run of `[…]`) and `FieldSelection` (`field`) are read after a column, a parameter or a parenthesized expression, as `opt_indirection` of `gram.y` has it: `f(x)[1]` and `ARRAY[1][1]` are not read. One slice makes the whole run slices, and a plain `[n]` in it reads as `[1:n]`, as PostgreSQL reads it (`a[1:2][3]` prints `a[1:2][1:3]`). The printer writes a column in parentheses before `.field` (`(a).f`; `a.f` is a column of table `a`) and a slice run in parentheses before another (`(a[1:2])[3]`). `(expr).*` and a subscript or field after a subquery `(SELECT …)[1]` are not read yet (PGE-06). `queryResultTypes` types an array element as its element type and a slice as the array, a `point` element as `double precision`, a field by the composite type's attribute, `$n` by its parameter; the result column is named as `FigureColname` does (`ia[1]` is `ia`, `(p).x` is `x`). `analyseQuery` returns the refusals found while typing, reported where a query is typed (`CREATE TABLE … AS`, a function body, `PREPARE`): a subscript of a built-in type or a user type that has none is `IncompatibleChange` with `cannot subscript type T because it does not support subscripting` (42804, checked natively), a field the composite type lacks is `UndeclaredColumn` with `column "f" not found in data type T` (42703). A field of a non-composite type, other types' subscripts (`jsonb`, `int2vector`, `box`…) and `ROW(…)::composite` fields over an unresolved cast type stay untyped (PGE-06). In data flows these values are `Opaque` over their reads, and never a key value.
 
@@ -6243,7 +6243,7 @@ above 12 on each of its two runs, and this run agrees. The existing medians are 
 - Kept: mode order and repeats; `SET LOCAL SESSION CHARACTERISTICS` (`local`: on PostgreSQL 18.7 the defaults end with the transaction).
 - Dropped: `WORK`, `TRANSACTION`, `SAVEPOINT` as noise words, `AND NO CHAIN`, `SESSION` and `LOCAL` before `SET TRANSACTION`; `START TRANSACTION`, `END` and `ABORT` become `BEGIN`, `COMMIT` and `ROLLBACK`; modes are joined by `, `.
 - Refused at parse as on the engine: `SET LOCAL TRANSACTION SNAPSHOT`, `SET LOCAL CONSTRAINTS`, `ABORT TO`.
-- Interim replay: the new tags, `BEGIN` with modes and `COMMIT AND CHAIN` are `NotModelledYet`.
+- Interim replay (ended by PGS-02-4, PGS-02-6 and PGS-02-7): the new tags, `BEGIN` with modes and `COMMIT AND CHAIN` are `NotModelledYet`.
 - Breaking: `Begin` and `Commit` moved from `codecs/session-data.ts`; the `commit` codec also reads `COMMIT PREPARED` (type `Codec<CommitStatement>`); the parse refusals "… is not supported yet" of `SAVEPOINT`, `ROLLBACK` and of `BEGIN` and `COMMIT` options are replaced by syntax errors or replay diagnostics.
 
 ### Replay (PGS-02-4)
@@ -6255,7 +6255,7 @@ above 12 on each of its two runs, and this run agrees. The existing medians are 
 - **Flows:** an undone statement gives a `StructureFlow` without steps that keeps its costs.
 - **Envelope** (T6): it starts at the first `BEGIN` whose transaction is not rolled back and ends at its first `COMMIT` without `AND CHAIN`.
 - **Limits:** the scans of a whole document skip undone statements, so a message about a name of an undone part may say "not declared" where it would say "declared later", and a `DECLARE EXTERNAL` there serves only the statements after it. The language service restores temporary tables only; other names of an undone part may stay known.
-- **Left for later tasks:** the 25P01 refusals (until then `SAVEPOINT` and `AND CHAIN` outside a transaction are `UnmatchedTransaction`), and `NotModelledYet` for `BEGIN` with modes, `SET TRANSACTION`, `SET SESSION CHARACTERISTICS`, `SET CONSTRAINTS` and two-phase commit.
+- **Left for later tasks** (ended by PGS-02-5, PGS-02-6 and PGS-02-7): the 25P01 refusals (until then `SAVEPOINT` and `AND CHAIN` outside a transaction are `UnmatchedTransaction`), and `NotModelledYet` for `BEGIN` with modes, `SET TRANSACTION`, `SET SESSION CHARACTERISTICS`, `SET CONSTRAINTS` and two-phase commit.
 - **Breaking:** `COMMIT` or `ROLLBACK` without a transaction and `BEGIN` inside one are now `UnmatchedTransaction`.
 
 ### Block rules (PGS-02-5)
@@ -6318,7 +6318,7 @@ T11. Two-phase commit. `PREPARE TRANSACTION` of a transaction that used temporar
 
 T12. Codes. `InTransactionBlock`, `StatementAfterCommit` and `ReadOnlyTransaction` are replay diagnostics, not lowering codes: `MigrationDiagnosticCode` is the union of the codes `generate`'s lowering raises and stays unchanged, as decided for ADR 0074's codes. The language service shows the three codes at their statement.
 
-T13. Interim state. Until the task that models a form lands, replay answers `NotModelledYet` for it; none is left when PGS-02 closes.
+T13. Interim state. Until the task that models a form lands, replay answers `NotModelledYet` for it; none is left when PGS-02 closes (ended by PGS-02-7).
 
 ## Session settings (ADR 0075 Decision 5, PGS-03)
 
@@ -6346,7 +6346,7 @@ S10. Settings of Decision 5.5. The driver does not set them, so their start valu
 
 S11. Transaction parameters. `default_transaction_read_only`, `default_transaction_isolation` and `default_transaction_deferrable` go through `defaultModes` of `model/transactions.ts`, as `SET SESSION CHARACTERISTICS`; `transaction_read_only`, `transaction_isolation` and `transaction_deferrable` are `SET TRANSACTION`, with its refusals. They cannot be reset (55P02 in PostgreSQL is `IncompatibleChange`).
 
-S12. Interim state. Until the task that models a setting lands, setting it to a value other than its start value is `NotModelledYet`; none is left when PGS-03 closes. The driver's allowlist does not change before PGS-08: it refuses every `SET`, `RESET` and `SHOW`.
+S12. Interim state. Until the task that models a setting lands, setting it to a value other than its start value is `NotModelledYet`; none is left when PGS-03 closes (ended by PGS-03-9). The driver's allowlist does not change before PGS-08: it refuses every `SET`, `RESET` and `SHOW` (ended by PGS-08-3).
 
 ### Parse (PGS-03-2)
 
@@ -6360,7 +6360,7 @@ Names are folded unless quoted; `timezone`, `role` and `session_authorization` i
 
 Dropped: `SESSION` (kept by the role switches), `=` (printed `TO`), a `+` sign. `SET TIME ZONE` (except an interval), `SCHEMA`, `NAMES`, `XML OPTION`, `RESET TIME ZONE` and the three `SHOW` phrases print by parameter name.
 
-Refused: `SET role` or `session_authorization` with several values or an empty name; an interval field other than `HOUR`, `HOUR TO MINUTE` or `MINUTE`; an unquoted key word as a `TIME ZONE` value. Parameter names and values are not checked yet.
+Refused: `SET role` or `session_authorization` with several values or an empty name; an interval field other than `HOUR`, `HOUR TO MINUTE` or `MINUTE`; an unquoted key word as a `TIME ZONE` value. Parameter names and values are not checked yet (ended by PGS-03-3).
 
 The driver refuses all of them as `not allowed in a migration`, and the role parameters with the role-switch reason.
 
@@ -6501,7 +6501,7 @@ E10. Flows. `DECLARE` gives the flows of its query. `FETCH`, `MOVE` and `CLOSE` 
 
 E11. `WHERE CURRENT OF`. One flow on the target; rows `filtered` by an `OpaqueCondition` over the reads of the cursor's query; `mayAbort: true`, since the position and the plan are known only at run time. Refused: a missing cursor (34000, `UndeclaredCursor`); a cursor not positioned, held from an earlier transaction, or whose query cannot be a simply updatable scan of the target (24000, `IncompatibleChange`); a view as the target (0A000, `IncompatibleChange`). With a locking clause the target must be locked exactly once; without one, replay refuses only the queries PostgreSQL refuses whatever the plan. The cursor is looked up when the statement runs: not in a `PREPARE`, a `BEGIN ATOMIC` body or a rule action.
 
-E12. Limits and interim state. PostgreSQL refuses `ALTER`, `DROP` and `TRUNCATE` of a table that an open cursor reads (55006); replay accepts them, a known limit: the migration rolls back. Until the task that models a form lands, replay answers `NotModelledYet` for it; none is left when PGS-04 closes. The driver's allowlist does not change before PGS-08.
+E12. Limits and interim state. PostgreSQL refuses `ALTER`, `DROP` and `TRUNCATE` of a table that an open cursor reads (55006); replay accepts them, a known limit: the migration rolls back. Until the task that models a form lands, replay answers `NotModelledYet` for it; none is left when PGS-04 closes (ended by PGS-04-5). The driver's allowlist does not change before PGS-08 (ended by PGS-08-3).
 
 ### Parse (PGS-04-2)
 
@@ -6511,7 +6511,7 @@ E12. Limits and interim state. PostgreSQL refuses `ALTER`, `DROP` and `TRUNCATE`
 - Dropped: `PREPARE` after `DEALLOCATE`, `WITHOUT HOLD`, repeated options and their order, the spelling of a direction, `IN` (printed `FROM`), a `+` sign.
 - Refused at parse as PostgreSQL: `SCROLL` with `NO SCROLL` and `ASENSITIVE` with `INSENSITIVE` (42P11), a data-modifying `WITH` in a `DECLARE` (0A000, ahead of the other refusals of Decision 7.1), `SELECT … INTO` there, `EXECUTE name ()`, a count beyond 32 bits.
 - Every `DECLARE` but `DECLARE EXTERNAL <kind>` is a cursor, `DECLARE external CURSOR …` included.
-- Interim replay: the new tags are `NotModelledYet`, one message per family. The driver still refuses them.
+- Interim replay (ended by PGS-04-3, PGS-04-4 and PGS-04-5): the new tags are `NotModelledYet`, one message per family. The driver still refuses them (ended by PGS-08-3).
 - Breaking: `DECLARE` no longer fails with "EXTERNAL (other DECLARE statements are not supported)"; `Statement` has the new tags.
 
 ### Prepared statements (PGS-04-3)
@@ -6573,7 +6573,7 @@ C7. Transactions. In a read-only transaction `COPY … FROM` a table that is not
 
 C8. Known limits. Row security: PostgreSQL refuses `COPY … FROM` a table whose policies apply to the role (0A000); the migration role has no name in replay, so replay accepts it and the migration rolls back. An open cursor makes PostgreSQL refuse `FREEZE` (25000): accepted by replay. No file is read, so `HEADER MATCH`, bad input and the number of columns are run-time refusals.
 
-C9. Interim state. Until the task that models a form lands, replay answers `NotModelledYet` for it; none is left when PGS-05 closes. The driver keeps refusing every `COPY` (ADR 0075 Decision 13.2).
+C9. Interim state. Until the task that models a form lands, replay answers `NotModelledYet` for it; none is left when PGS-05 closes (ended by PGS-05-4). The driver keeps refusing every `COPY` (ADR 0075 Decision 13.2).
 
 ### Parse (PGS-05-2)
 
@@ -6584,7 +6584,7 @@ C9. Interim state. Until the task that models a form lands, replay answers `NotM
 - Refused at parse with PostgreSQL's messages: those of C1 and C2, `COPY (query) FROM`, `PROGRAM` with `STDIN` or `STDOUT`, and an argument its option cannot hold (missing, not a Boolean, not a column list, a `REJECT_LIMIT` that is no positive `bigint`).
 - Left to replay: encoding names, `HEADER match` or `ON_ERROR` with `TO`, `COPY (SELECT … INTO)`, the other combinations.
 - Not read: `convert_selectively`, which PostgreSQL accepts but neither documents nor does ADR 0075 list (`option "convert_selectively" not recognized`).
-- Interim replay: `NotModelledYet`, after the read-only refusal (C7). The driver still refuses every `COPY`.
+- Interim replay (ended by PGS-05-3 and PGS-05-4): `NotModelledYet`, after the read-only refusal (C7). The driver still refuses every `COPY`.
 - Breaking: `COPY` no longer fails to parse; `Statement` has `CopyFrom` and `CopyTo`.
 
 ### COPY … TO and options (PGS-05-3)
@@ -6593,7 +6593,7 @@ C9. Interim state. Until the task that models a form lands, replay answers `NotM
 
 - The walk gives `COPY … TO` to replay and data flows as the statement it runs: `SELECT columns FROM ONLY table`, or its query. `copiedStatement` gives the query to the other readers (transaction and read-only rules, cursors, settings, call placement, `$n`). The data facts keep the `COPY` print, with the query's condition.
 - Refusals follow PostgreSQL's order: the column list, the kind of relation, the options, the query, then the `FORCE_*` columns. Their messages start with `COPY schema.table:`, or `COPY:` for a query; names inside the query are refused as in that statement. A temporary view is refused as any other view.
-- `COPY … FROM` gets the column and option checks where its target is a declared table or view, then `NotModelledYet` (C9).
+- `COPY … FROM` gets the column and option checks where its target is a declared table or view, then `NotModelledYet` (C9; ended by PGS-05-4).
 - Changed messages: `COPY … TO` is no longer `NotModelledYet`.
 
 Known limits, besides C8:
@@ -6631,7 +6631,7 @@ M3. Names. `VACUUM` and `ANALYZE` accept every relation that exists: PostgreSQL 
 
 M4. Transaction block. `VACUUM`, `CLUSTER` without a table, `REINDEX SCHEMA`, `DATABASE`, `SYSTEM` and `CONCURRENTLY`, and `DISCARD ALL` are refused before anything else; `CLUSTER` and `REINDEX` of a partitioned relation after the object is found (`checkedFirst`). All are accepted in a read-only transaction, as `ClassifyUtilityCommandAsReadOnly` does.
 
-M5. Steps. `VACUUM`, `ANALYZE`, `CLUSTER` and `REINDEX` are steps for replay from PGS-06 on (planner decision T6 of PGS-02): they are accepted after `COMMIT`. The driver accepts them there with PGS-09 and in the body with PGS-08; until then it refuses them.
+M5. Steps. `VACUUM`, `ANALYZE`, `CLUSTER` and `REINDEX` are steps for replay from PGS-06 on (planner decision T6 of PGS-02): they are accepted after `COMMIT`. The driver accepts them there with PGS-09 and in the body with PGS-08; until then it refuses them (ended by PGS-08-3 and PGS-09-2).
 
 M6. Structure. For two-phase commit (T11), `CLUSTER … USING` and `REINDEX (TABLESPACE …)` are structural, since they change a property of the model; the other statements here are not. `CLUSTER … USING` runs the checks and stores the property of `ALTER TABLE … CLUSTER ON`, and `REINDEX (TABLESPACE …)` those of `ALTER INDEX … SET TABLESPACE`, through the same helpers. `generate` writes neither statement: a migration still gets `ALTER TABLE … CLUSTER ON` and `ALTER INDEX … SET TABLESPACE`.
 
@@ -6641,7 +6641,7 @@ M8. `DISCARD ALL` is, for every reader, the statements PostgreSQL documents as i
 
 M9. Notifications. They change nothing. `PREPARE TRANSACTION` of a transaction that ran `LISTEN` or `NOTIFY` is `IncompatibleChange` (0A000), as in PostgreSQL and as E8 and T11 decide for held cursors and temporary objects; what a `ROLLBACK TO` undid does not count. `UNLISTEN` counts only after a `LISTEN` of the document that was not rolled back, in the same transaction or an earlier one: PostgreSQL ignores it in a session that never listened (`Async_Unlisten`), so `BEGIN; UNLISTEN c; PREPARE TRANSACTION 'g'` succeeds. Each document starts as a session that never listened. A payload PostgreSQL finds too long is `IncompatibleChange` (22023). A `pg_notify` call before `PREPARE TRANSACTION` is not seen: a known limit.
 
-M10. Interim state. Until the task that models a form lands, replay answers `NotModelledYet` for it; none is left when PGS-06 closes. The driver does not change before PGS-08.
+M10. Interim state. Until the task that models a form lands, replay answers `NotModelledYet` for it; none is left when PGS-06 closes (ended by PGS-06-5). The driver does not change before PGS-08 (ended by PGS-08-3).
 
 ### Parse (PGS-06-2)
 
@@ -6651,7 +6651,7 @@ M10. Interim state. Until the task that models a form lands, replay answers `Not
 - Dropped: `*`, the parentheses of `ONLY (name)`, the legacy spellings, the order and spelling of options and values, all but the last of an option written twice (PostgreSQL 18.7 takes the last in all four commands).
 - Refused at parse with PostgreSQL's messages: an unknown option, and a value the option cannot hold (not a Boolean, `PARALLEL` without an integer, `TABLESPACE` or `BUFFER_USAGE_LIMIT` without a value). Forms outside the grammar fail to parse.
 - Left to replay: the ranges of `PARALLEL` and `BUFFER_USAGE_LIMIT`, option combinations.
-- Interim replay: `NotModelledYet`, one message for the maintenance statements and one for the session commands. The driver still refuses them. The transaction-block rules (M4) and the steps (M5) are not applied yet.
+- Interim replay (ended by PGS-06-3 to PGS-06-5): `NotModelledYet`, one message for the maintenance statements and one for the session commands. The driver still refuses them (ended by PGS-08-3 for the forms it runs). The transaction-block rules (M4) and the steps (M5) are not applied yet (ended by PGS-06-5).
 - Breaking: these statements no longer fail to parse; `Statement` has their tags.
 
 ### DISCARD, LOAD and notifications (PGS-06-3)
@@ -6673,7 +6673,7 @@ Tests: `tests/session-commands-replay.test.ts`, `tests/native/session-commands.t
 - Order (checked natively): option refusals, then the transaction block of `VACUUM` (narrower than M4's "before anything else"), then every relation, then each column list.
 - Columns are checked on tables, partitioned, foreign, temporary and external ones and materialized views; the relations PostgreSQL skips have theirs unread.
 - `VACUUM FULL` costs the same with `PROCESS_MAIN false`: PostgreSQL then rewrites the TOAST table.
-- Breaking: `VACUUM`, `ANALYZE` and `CHECKPOINT` are no longer `NotModelledYet`; the message of that code is `CLUSTER and REINDEX are not supported yet`.
+- Breaking: `VACUUM`, `ANALYZE` and `CHECKPOINT` are no longer `NotModelledYet`; the message of that code is `CLUSTER and REINDEX are not supported yet` (ended by PGS-06-5).
 
 Limits:
 
@@ -6720,7 +6720,7 @@ X8. `EXPLAIN [ANALYZE] REFRESH MATERIALIZED VIEW` has no effect: PostgreSQL has 
 
 X9. Options. `ANALYZE` with `GENERIC_PLAN`, and `SERIALIZE` (other than `NONE`), `WAL` or `TIMING` true without `ANALYZE`, are `IncompatibleChange` (22023) with PostgreSQL's messages, checked in the order `WAL`, `TIMING`, `SERIALIZE`, `GENERIC_PLAN`, after the statement is analysed (names, `DECLARE` options) and before it is planned or, for a utility, run. `GENERIC_PLAN` admits `$n`, untyped and `Opaque`; without it `$n` is refused as elsewhere. `EXPLAIN` counts as a query for `SET TRANSACTION`, is not structural for two-phase commit unless `ANALYZE` runs a structural statement, and is `StatementAfterCommit` after the envelope.
 
-X10. `DO` and `CALL`. Checked, then refused with `OpaqueStatement`, "write the statements directly". `DO`: the language (`plpgsql` when omitted) must exist (`UndeclaredLanguage`) and have an inline handler (0A000, `language "…" does not support inline code execution`, `IncompatibleChange`). `CALL`: a missing procedure is `UndeclaredFunction` (42883), a function, aggregate or window function `WrongObjectKind` (42809); `OUT` parameters count as arguments and named arguments must be parameters; the arguments hold no column, subquery, aggregate, window or set-returning call. Neither gives a flow. Until the task that models a form lands, replay answers `NotModelledYet` for it; none is left when PGS-07 closes. The driver does not change before PGS-08.
+X10. `DO` and `CALL`. Checked, then refused with `OpaqueStatement`, "write the statements directly". `DO`: the language (`plpgsql` when omitted) must exist (`UndeclaredLanguage`) and have an inline handler (0A000, `language "…" does not support inline code execution`, `IncompatibleChange`). `CALL`: a missing procedure is `UndeclaredFunction` (42883), a function, aggregate or window function `WrongObjectKind` (42809); `OUT` parameters count as arguments and named arguments must be parameters; the arguments hold no column, subquery, aggregate, window or set-returning call. Neither gives a flow. Until the task that models a form lands, replay answers `NotModelledYet` for it; none is left when PGS-07 closes (ended by PGS-07-3). The driver does not change before PGS-08 (ended by PGS-08-3).
 
 ### LOCK (PGS-07-2)
 
@@ -6732,7 +6732,7 @@ Breaking: the AST is `LockTable { tables, mode, nowait? }`. The "not supported y
 
 ### DO and CALL (PGS-07-3)
 
-Every form parses (`codecs/routine-calls.ts`); replay runs the checks of X10 (`model/routine-calls.ts`), reports the first that fails, then always `OpaqueStatement`, with no effect and no flow. `CALL` counts the `OUT` parameters of a procedure, here and when `search_path` chooses it; its values are checked as those of `EXECUTE`. Both run in a read-only transaction and count as a query. The driver is unchanged.
+Every form parses (`codecs/routine-calls.ts`); replay runs the checks of X10 (`model/routine-calls.ts`), reports the first that fails, then always `OpaqueStatement`, with no effect and no flow. `CALL` counts the `OUT` parameters of a procedure, here and when `search_path` chooses it; its values are checked as those of `EXECUTE`. Both run in a read-only transaction and count as a query. The driver is unchanged (ended by PGS-08-3, which classifies them from the AST).
 
 Limits: procedures are chosen by name, arity and argument names, not by argument types; a `DO` in a language that an extension outside the catalog may provide is not checked.
 
@@ -6742,7 +6742,7 @@ Breaking: `Do { code, language? }` and `Call { schema?, name, arguments }` are n
 
 Every form parses (`codecs/explain.ts`) and prints as X2 says; a parenthesized query is told from an option list by what follows `(`. Without `ANALYZE`, replay checks the statement (`explain` in `database.ts`, `model/explain.ts`), gives a structure flow without steps, or the flows of writing `EXECUTE` arguments, and reports no data statement. Script editor features read the explained statement and declare nothing.
 
-Limits: with refused options, a refusal replay makes while resolving names may come first where PostgreSQL gives it at planning. The driver refuses `EXPLAIN` until PGS-08.
+Limits: with refused options, a refusal replay makes while resolving names may come first where PostgreSQL gives it at planning. The driver refuses `EXPLAIN` until PGS-08 (ended by PGS-08-3).
 
 Breaking: `Explain { options?, statement }` is a new statement.
 
