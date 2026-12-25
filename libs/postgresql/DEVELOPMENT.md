@@ -6760,3 +6760,23 @@ It also skips event triggers (replay fires none) and the security restriction on
 Limit: `EXPLAIN ANALYZE CREATE TABLE … AS EXECUTE` of a prepared write is `WrongObjectKind`, as in place (ADR 0075 Decision 6.5). PostgreSQL runs the write there, and creates a table only from `RETURNING` rows.
 
 Breaking: `EXPLAIN ANALYZE` no longer gives `NotModelledYet`; `withPreparedStatements` is `withRunStatements`.
+
+## What a migration may run (ADR 0075 Decision 13, PGS-08)
+
+### Planner decisions (PGS-08)
+
+W1. **One classifier.** The driver parses every body statement with `dialect.parse` and an exhaustive switch over `Statement["_tag"]` (type of `@uncutsql/postgresql`, no default that accepts) answers "allowed" or a reason. It replaces the key-word allowlist (`allowed` and its helpers), `checkTransactionForm`, `transactionRefusal` and `detachesConcurrently` of `src/script.ts`. Token code stays only for what the AST does not give: splitting, the exact `BEGIN` / `COMMIT` envelope, the reserved names and drop guards, the history schema, `excerpt`, extension pins, and the steps until PGS-09.
+
+W2. **Unparsed statements are refused.** A statement the dialect does not parse is refused before anything runs, naming it: the dialect parses all of PostgreSQL 18, so there is nothing left for a key-word check to let through. The parser's message is not printed, since it may quote a password; `excerpt` masks the statement.
+
+W3. **Other statements keep their outcome.** Statements outside ADR 0075's table keep their outcome: everything the key-word allowlist took stays allowed; `IMPORT FOREIGN SCHEMA`, the large-object statements it refused, `CREATE` and `DROP INDEX CONCURRENTLY`, `DO`, `CALL` and `DECLARE EXTERNAL …` stay refused.
+
+W4. **Statements that hold a statement.** `EXPLAIN` (with or without `ANALYZE`) and `PREPARE` get the outcome of the statement they hold, with its reason. `EXECUTE` is allowed: its statement was classified at its `PREPARE`.
+
+W5. **`set_config`.** `set_config` is `SET` or `SET LOCAL` (ADR 0075 Decision 5.7), so the driver classifies it the same way, from the dialect's `settingEffects`: `is_local` false, a role, `client_encoding`, a `transaction_*` or a `default_transaction_*` setting is refused; `is_local` true is allowed. The calls replay refuses (`refusals`) are left to replay. A call inside a routine or a view is not seen; W6 undoes its effect.
+
+W6. **The body does not change the driver's own work.** After the last body statement, in the same transaction, the driver runs `CLOSE ALL` and `RESET ALL`, then its transaction settings again, before it reads the catalog: a `SET LOCAL search_path`, `quote_all_identifiers`, `DateStyle` or `statement_timeout` of the migration would otherwise change what inspection reads. `RESET ALL` gives the startup values (ADR 0075 Decision 13.3), keeps the role, and also undoes a session-level setting made by a routine. Limit: deferred constraint triggers that run at `COMMIT` see the driver's settings, not the migration's `SET LOCAL`.
+
+W7. **`DEALLOCATE ALL` before each body.** It runs right before the body of each migration, so that it also separates the migrations that a replay (`adopt`, `compact`) runs in one transaction. With W6 each replayed migration starts from the state `apply` gives it. Limit: in a replay, `SET CONSTRAINTS` of one migration lasts into the next ones, since PostgreSQL has no statement that restores the declared modes.
+
+W8. **`session_replication_role` check.** It runs right after the server version check, before the migration lock, on every connection that runs or records migrations: `apply`, `down`, `adopt`, and the replay databases of `adopt` and `compact`. `checkpoint` and `extract` only read and do not check it.
