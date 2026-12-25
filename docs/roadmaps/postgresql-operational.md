@@ -234,7 +234,6 @@ Green nodes are done, yellow nodes are in progress. The task that starts a miles
 - [x] Native tests, as ADR 0030 Decision 8: `VACUUM` and `REINDEX CONCURRENTLY` steps applied; `REINDEX CONCURRENTLY` interrupted by lock timeout, then resumed; `DETACH … CONCURRENTLY` cancelled while it waits, then resumed through `FINALIZE`; a lost progress update. PGS-09-3 and PGS-09-4.
 
 **Status:** done 2026-12-25; planner decisions Y1 to Y9 recorded in [Statements after the transaction](../../libs/postgresql/DEVELOPMENT.md#statements-after-the-transaction-adr-0075-decision-14-pgs-09).
-
 **Acceptance:** a hand-written migration with a data change in its transaction and `VACUUM ANALYZE`, `REINDEX INDEX CONCURRENTLY` and `DETACH PARTITION … CONCURRENTLY` after `COMMIT` applies, survives an interruption of each step and resumes to the state replay predicts. `libs/postgresql-driver/README.md` documents steps, failure and resumption.
 **Depends on:** PGS-08
 **Design:** ADR 0075 Decision 14; ADR 0030 Decisions 4 and 5; ADR 0056 Decision 5.6.
