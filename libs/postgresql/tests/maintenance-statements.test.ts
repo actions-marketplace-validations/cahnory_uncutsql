@@ -7,7 +7,7 @@ import { Effect, Result } from "effect";
 
 import { document } from "@uncutsql/codec";
 
-import { dialect, schema } from "../src/index.ts";
+import { schema } from "../src/index.ts";
 import { commandTag } from "../src/model/command-tags.ts";
 import { transactionsOf } from "../src/model/transactions.ts";
 import { trivia } from "../src/tokens.ts";
@@ -189,17 +189,6 @@ test("command tags, structure and interim replay", () => {
     "REINDEX",
     "CHECKPOINT",
   ]);
-  const result = Effect.runSync(
-    Effect.result(dialect.toDatabaseSchema(parse("CLUSTER; REINDEX SYSTEM"))),
-  );
-  assert.ok(Result.isFailure(result));
-  const { diagnostics } = result.failure as {
-    diagnostics: readonly { code: string; message: string }[];
-  };
-  assert.deepEqual(
-    diagnostics.map(({ code, message }) => `${code}: ${message}`),
-    Array.from({ length: 2 }, () => "NotModelledYet: CLUSTER and REINDEX are not supported yet"),
-  );
   // Only `CLUSTER … USING` and `REINDEX (TABLESPACE …)` change the structure.
   const held = (statement: string) =>
     transactionsOf(parse(`BEGIN; PREPARE TRANSACTION 'g'; ${statement}; COMMIT PREPARED 'g'`)).at(

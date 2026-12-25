@@ -516,16 +516,20 @@ To apply those migrations, also install
   reads (the role, `search_path`, the transaction modes and the like), with a computed argument or
   where it may not run exactly once: it must be in the output list of a `SELECT` (or of
   `CREATE TABLE … AS`) without `FROM`, `WHERE`, grouping, `LIMIT`, `OFFSET` or set operation.
-- **`DISCARD`, `LOAD`, `LISTEN`, `NOTIFY`, `UNLISTEN`**: `DISCARD ALL` closes the cursors, removes
-  the prepared statements, gives every setting and the role their start value and drops the
-  temporary objects; in a transaction block it is refused. `DISCARD TEMP` drops the temporary
-  objects, which a rollback brings back. The others change nothing. As in PostgreSQL, a `NOTIFY`
-  payload of 8000 bytes or more is refused, and so is `PREPARE TRANSACTION` after `LISTEN` or
-  `NOTIFY`, or after `UNLISTEN` when the script ran a `LISTEN` before it that was not rolled
-  back. A `pg_notify` call or a rule's `NOTIFY` is not seen there. The migration runner refuses
-  these statements.
-- **Maintenance commands** (`VACUUM`, `ANALYZE`, `CLUSTER`, `REINDEX`, `CHECKPOINT`) are read, with
-  PostgreSQL's refusals of their options, but not supported yet (`NotModelledYet`).
+- **Maintenance, `DISCARD`, `LOAD` and notifications** are replayed with PostgreSQL's refusals.
+  The migration runner refuses them for now.
+  - `VACUUM`, `ANALYZE` and `CHECKPOINT` change nothing. `CLUSTER … USING` sets the clustering
+    index (on each partition of a partitioned table), `CLUSTER table` needs one, and
+    `REINDEX (TABLESPACE …)` moves the indexes it rebuilds. The cost preview reports `VACUUM FULL`,
+    `CLUSTER` and `REINDEX`. The forms PostgreSQL refuses in a transaction block are refused
+    there.
+  - `DISCARD ALL` closes the cursors, removes the prepared statements, gives every setting and the
+    role their start value and drops the temporary objects; in a transaction block it is refused.
+    `DISCARD TEMP` drops the temporary objects, which a rollback brings back.
+  - `LOAD`, `LISTEN`, `NOTIFY` and `UNLISTEN` change nothing. A `NOTIFY` payload of 8000 bytes
+    or more is refused, and so is `PREPARE TRANSACTION` after `LISTEN` or `NOTIFY`, or after
+    `UNLISTEN` when the script ran a `LISTEN` before it that was not rolled back. A `pg_notify`
+    call or a rule's `NOTIFY` is not seen there.
 - **Not supported yet**: other statements on a temporary table, its foreign keys, other lock modes,
   and `DO` blocks, refused with "DO blocks are not supported yet: their body is PL/pgSQL, so write the
   statements directly".

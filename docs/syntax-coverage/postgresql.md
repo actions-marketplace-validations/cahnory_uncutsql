@@ -8,7 +8,7 @@ Each form of the PostgreSQL 18 grammar has example statements (probes) that the 
 
 Coverage: **98.7%**. Of 1856 forms, 1831 are covered, 1 partial and 24 missing; 3914 of 3989 probes parse.
 
-Modelled: **97.6%**. Of 3989 probes, 3858 are modelled, 17 refused by design, 32 not modelled yet, 7 blocked by setup and 0 defects; 75 do not parse.
+Modelled: **98.4%**. Of 3989 probes, 3890 are modelled, 17 refused by design, 0 not modelled yet, 7 blocked by setup and 0 defects; 75 do not parse.
 
 Rejection probes: the dialect refuses 1219 of 1219.
 
@@ -95,7 +95,7 @@ Model defects: none.
 | [Cursors](#cursors) | 100.0% | 22 | 22 | 0 | 0 | 58 / 58 | 100.0% | 58 / 58 | 0 | 0 | 0 | 0 |
 | [DO and CALL](#do-and-call) | 0.0% | 4 | 0 | 0 | 4 | 0 / 9 | 0.0% | 0 / 9 | 0 | 0 | 0 | 0 |
 | [Maintenance: VACUUM and ANALYZE](#maintenance-vacuum-and-analyze) | 100.0% | 26 | 26 | 0 | 0 | 74 / 74 | 100.0% | 74 / 74 | 0 | 0 | 0 | 0 |
-| [Maintenance: CLUSTER, REINDEX, CHECKPOINT](#maintenance-cluster-reindex-checkpoint) | 100.0% | 16 | 16 | 0 | 0 | 33 / 33 | 6.3% | 1 / 33 | 0 | 32 | 0 | 0 |
+| [Maintenance: CLUSTER, REINDEX, CHECKPOINT](#maintenance-cluster-reindex-checkpoint) | 100.0% | 16 | 16 | 0 | 0 | 33 / 33 | 100.0% | 33 / 33 | 0 | 0 | 0 | 0 |
 | [EXPLAIN](#explain) | 0.0% | 16 | 0 | 0 | 16 | 0 / 49 | 0.0% | 0 / 49 | 0 | 0 | 0 | 0 |
 | [LOCK and REFRESH MATERIALIZED VIEW](#lock-and-refresh-materialized-view) | 39.1% | 8 | 3 | 1 | 4 | 7 / 24 | 39.1% | 7 / 24 | 0 | 0 | 0 | 0 |
 | [Lexical structure](#lexical-structure) | 100.0% | 46 | 46 | 0 | 0 | 131 / 131 | 100.0% | 131 / 131 | 0 | 0 | 0 | 0 |
@@ -114,7 +114,7 @@ Model defects: none.
 | [XML functions and predicates](#xml-functions-and-predicates) | 100.0% | 19 | 19 | 0 | 0 | 42 / 42 | 100.0% | 42 / 42 | 0 | 0 | 0 | 0 |
 | [SQL/JSON](#sqljson) | 100.0% | 37 | 37 | 0 | 0 | 139 / 139 | 100.0% | 139 / 139 | 0 | 0 | 0 | 0 |
 | [Data types](#data-types) | 100.0% | 122 | 122 | 0 | 0 | 160 / 160 | 100.0% | 160 / 160 | 0 | 0 | 0 | 0 |
-| **All** | 98.7% | 1856 | 1831 | 1 | 24 | 3914 / 3989 | 97.6% | 3875 / 3989 | 17 | 32 | 7 | 0 |
+| **All** | 98.7% | 1856 | 1831 | 1 | 24 | 3914 / 3989 | 98.4% | 3907 / 3989 | 17 | 0 | 7 | 0 |
 
 ## CREATE TABLE
 
@@ -1917,59 +1917,22 @@ Model defects: none.
 
 | Form | Status | Parsed | Model | Modelled |
 | ---- | ------ | ------ | ----- | -------- |
-| [CLUSTER table_name USING index_name](https://www.postgresql.org/docs/18/sql-cluster.html) | covered | 2 / 2 | not modelled | 0 / 2 |
-| [CLUSTER table_name](https://www.postgresql.org/docs/18/sql-cluster.html) | covered | 1 / 1 | not modelled | 0 / 1 |
-| [CLUSTER (all previously clustered tables)](https://www.postgresql.org/docs/18/sql-cluster.html) | covered | 1 / 1 | not modelled | 0 / 1 |
-| [CLUSTER VERBOSE (legacy syntax)](https://www.postgresql.org/docs/18/sql-cluster.html) | covered | 3 / 3 | not modelled | 0 / 3 |
-| [CLUSTER ( option [, ...] )](https://www.postgresql.org/docs/18/sql-cluster.html) | covered | 3 / 3 | not modelled | 0 / 3 |
-| [CLUSTER index_name ON table_name (pre-8.3 syntax)](https://www.postgresql.org/docs/18/sql-cluster.html) | covered | 1 / 1 | not modelled | 0 / 1 |
-| [REINDEX INDEX name](https://www.postgresql.org/docs/18/sql-reindex.html) | covered | 2 / 2 | not modelled | 0 / 2 |
-| [REINDEX TABLE name](https://www.postgresql.org/docs/18/sql-reindex.html) | covered | 1 / 1 | not modelled | 0 / 1 |
-| [REINDEX SCHEMA name](https://www.postgresql.org/docs/18/sql-reindex.html) | covered | 1 / 1 | not modelled | 0 / 1 |
-| [REINDEX DATABASE [ name ]](https://www.postgresql.org/docs/18/sql-reindex.html) | covered | 2 / 2 | not modelled | 0 / 2 |
-| [REINDEX SYSTEM [ name ]](https://www.postgresql.org/docs/18/sql-reindex.html) | covered | 2 / 2 | not modelled | 0 / 2 |
-| [REINDEX … CONCURRENTLY name](https://www.postgresql.org/docs/18/sql-reindex.html) | covered | 5 / 5 | not modelled | 0 / 5 |
-| [REINDEX option CONCURRENTLY [ boolean ]](https://www.postgresql.org/docs/18/sql-reindex.html) | covered | 2 / 2 | not modelled | 0 / 2 |
-| [REINDEX option TABLESPACE new_tablespace](https://www.postgresql.org/docs/18/sql-reindex.html) | covered | 2 / 2 | not modelled | 0 / 2 |
-| [REINDEX option VERBOSE [ boolean ]](https://www.postgresql.org/docs/18/sql-reindex.html) | covered | 4 / 4 | not modelled | 0 / 4 |
+| [CLUSTER table_name USING index_name](https://www.postgresql.org/docs/18/sql-cluster.html) | covered | 2 / 2 | modelled | 2 / 2 |
+| [CLUSTER table_name](https://www.postgresql.org/docs/18/sql-cluster.html) | covered | 1 / 1 | modelled | 1 / 1 |
+| [CLUSTER (all previously clustered tables)](https://www.postgresql.org/docs/18/sql-cluster.html) | covered | 1 / 1 | modelled | 1 / 1 |
+| [CLUSTER VERBOSE (legacy syntax)](https://www.postgresql.org/docs/18/sql-cluster.html) | covered | 3 / 3 | modelled | 3 / 3 |
+| [CLUSTER ( option [, ...] )](https://www.postgresql.org/docs/18/sql-cluster.html) | covered | 3 / 3 | modelled | 3 / 3 |
+| [CLUSTER index_name ON table_name (pre-8.3 syntax)](https://www.postgresql.org/docs/18/sql-cluster.html) | covered | 1 / 1 | modelled | 1 / 1 |
+| [REINDEX INDEX name](https://www.postgresql.org/docs/18/sql-reindex.html) | covered | 2 / 2 | modelled | 2 / 2 |
+| [REINDEX TABLE name](https://www.postgresql.org/docs/18/sql-reindex.html) | covered | 1 / 1 | modelled | 1 / 1 |
+| [REINDEX SCHEMA name](https://www.postgresql.org/docs/18/sql-reindex.html) | covered | 1 / 1 | modelled | 1 / 1 |
+| [REINDEX DATABASE [ name ]](https://www.postgresql.org/docs/18/sql-reindex.html) | covered | 2 / 2 | modelled | 2 / 2 |
+| [REINDEX SYSTEM [ name ]](https://www.postgresql.org/docs/18/sql-reindex.html) | covered | 2 / 2 | modelled | 2 / 2 |
+| [REINDEX … CONCURRENTLY name](https://www.postgresql.org/docs/18/sql-reindex.html) | covered | 5 / 5 | modelled | 5 / 5 |
+| [REINDEX option CONCURRENTLY [ boolean ]](https://www.postgresql.org/docs/18/sql-reindex.html) | covered | 2 / 2 | modelled | 2 / 2 |
+| [REINDEX option TABLESPACE new_tablespace](https://www.postgresql.org/docs/18/sql-reindex.html) | covered | 2 / 2 | modelled | 2 / 2 |
+| [REINDEX option VERBOSE [ boolean ]](https://www.postgresql.org/docs/18/sql-reindex.html) | covered | 4 / 4 | modelled | 4 / 4 |
 | [CHECKPOINT](https://www.postgresql.org/docs/18/sql-checkpoint.html) | covered | 1 / 1 | modelled | 1 / 1 |
-
-<details><summary>Probes not modelled yet</summary>
-
-- CLUSTER table_name USING index_name: `CLUSTER st_t USING st_t_a;` — NotModelledYet: CLUSTER and REINDEX are not supported yet
-- CLUSTER table_name USING index_name: `CLUSTER public.st_t USING st_t_a;` — NotModelledYet: CLUSTER and REINDEX are not supported yet
-- CLUSTER table_name: `CLUSTER st_t;` — NotModelledYet: CLUSTER and REINDEX are not supported yet
-- CLUSTER (all previously clustered tables): `CLUSTER;` — NotModelledYet: CLUSTER and REINDEX are not supported yet
-- CLUSTER VERBOSE (legacy syntax): `CLUSTER VERBOSE st_t USING st_t_a;` — NotModelledYet: CLUSTER and REINDEX are not supported yet
-- CLUSTER VERBOSE (legacy syntax): `CLUSTER VERBOSE;` — NotModelledYet: CLUSTER and REINDEX are not supported yet
-- CLUSTER VERBOSE (legacy syntax): `CLUSTER VERBOSE st_t;` — NotModelledYet: CLUSTER and REINDEX are not supported yet
-- CLUSTER ( option [, ...] ): `CLUSTER (VERBOSE) st_t USING st_t_a;` — NotModelledYet: CLUSTER and REINDEX are not supported yet
-- CLUSTER ( option [, ...] ): `CLUSTER (VERBOSE false) st_t;` — NotModelledYet: CLUSTER and REINDEX are not supported yet
-- CLUSTER ( option [, ...] ): `CLUSTER (VERBOSE);` — NotModelledYet: CLUSTER and REINDEX are not supported yet
-- CLUSTER index_name ON table_name (pre-8.3 syntax): `CLUSTER st_t_a ON st_t;` — NotModelledYet: CLUSTER and REINDEX are not supported yet
-- REINDEX INDEX name: `REINDEX INDEX st_t_a;` — NotModelledYet: CLUSTER and REINDEX are not supported yet
-- REINDEX INDEX name: `REINDEX INDEX public.st_t_a;` — NotModelledYet: CLUSTER and REINDEX are not supported yet
-- REINDEX TABLE name: `REINDEX TABLE st_t;` — NotModelledYet: CLUSTER and REINDEX are not supported yet
-- REINDEX SCHEMA name: `REINDEX SCHEMA public;` — NotModelledYet: CLUSTER and REINDEX are not supported yet
-- REINDEX DATABASE [ name ]: `REINDEX DATABASE;` — NotModelledYet: CLUSTER and REINDEX are not supported yet
-- REINDEX DATABASE [ name ]: `REINDEX DATABASE uncutsql_syntax_probe;` — NotModelledYet: CLUSTER and REINDEX are not supported yet
-- REINDEX SYSTEM [ name ]: `REINDEX SYSTEM;` — NotModelledYet: CLUSTER and REINDEX are not supported yet
-- REINDEX SYSTEM [ name ]: `REINDEX SYSTEM uncutsql_syntax_probe;` — NotModelledYet: CLUSTER and REINDEX are not supported yet
-- REINDEX … CONCURRENTLY name: `REINDEX INDEX CONCURRENTLY st_t_a;` — NotModelledYet: CLUSTER and REINDEX are not supported yet
-- REINDEX … CONCURRENTLY name: `REINDEX TABLE CONCURRENTLY st_t;` — NotModelledYet: CLUSTER and REINDEX are not supported yet
-- REINDEX … CONCURRENTLY name: `REINDEX SCHEMA CONCURRENTLY public;` — NotModelledYet: CLUSTER and REINDEX are not supported yet
-- REINDEX … CONCURRENTLY name: `REINDEX DATABASE CONCURRENTLY;` — NotModelledYet: CLUSTER and REINDEX are not supported yet
-- REINDEX … CONCURRENTLY name: `REINDEX DATABASE CONCURRENTLY uncutsql_syntax_probe;` — NotModelledYet: CLUSTER and REINDEX are not supported yet
-- REINDEX option CONCURRENTLY [ boolean ]: `REINDEX (CONCURRENTLY) TABLE st_t;` — NotModelledYet: CLUSTER and REINDEX are not supported yet
-- REINDEX option CONCURRENTLY [ boolean ]: `REINDEX (CONCURRENTLY false) INDEX st_t_a;` — NotModelledYet: CLUSTER and REINDEX are not supported yet
-- REINDEX option TABLESPACE new_tablespace: `REINDEX (TABLESPACE pg_default) TABLE st_t;` — NotModelledYet: CLUSTER and REINDEX are not supported yet
-- REINDEX option TABLESPACE new_tablespace: `REINDEX (TABLESPACE pg_default) INDEX st_t_a;` — NotModelledYet: CLUSTER and REINDEX are not supported yet
-- REINDEX option VERBOSE [ boolean ]: `REINDEX (VERBOSE) TABLE st_t;` — NotModelledYet: CLUSTER and REINDEX are not supported yet
-- REINDEX option VERBOSE [ boolean ]: `REINDEX (VERBOSE false) INDEX st_t_a;` — NotModelledYet: CLUSTER and REINDEX are not supported yet
-- REINDEX option VERBOSE [ boolean ]: `REINDEX (VERBOSE, TABLESPACE pg_default, CONCURRENTLY) TABLE st_t;` — NotModelledYet: CLUSTER and REINDEX are not supported yet
-- REINDEX option VERBOSE [ boolean ]: `REINDEX (VERBOSE) SYSTEM;` — NotModelledYet: CLUSTER and REINDEX are not supported yet
-
-</details>
 
 ## EXPLAIN
 

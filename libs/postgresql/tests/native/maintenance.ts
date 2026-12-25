@@ -1,7 +1,8 @@
 // Maintenance and session commands (ADR 0075 Decisions 9 and 11, PGS-06-2): the parse refusals are
 // PostgreSQL's, an option written twice takes the last value, and a read-only transaction accepts
 // them all. Replay of VACUUM, ANALYZE and CHECKPOINT (PGS-06-4) refuses what PostgreSQL refuses and
-// costs the relations it rewrites. Registered by `native.test.ts`.
+// costs the relations it rewrites; that of CLUSTER and REINDEX (PGS-06-5) leaves the clustering
+// indexes and index tablespaces PostgreSQL leaves. Registered by `native.test.ts`.
 import assert from "node:assert/strict";
 
 import { Effect, Result } from "effect";
@@ -10,11 +11,20 @@ import type pg from "pg";
 import type { DiffDiagnostic } from "@uncutsql/core";
 
 import { dialect } from "../../src/index.ts";
+import { indexState } from "../index-maintenance-state.ts";
 import { optionRefusals, syntaxRefusals } from "../maintenance-forms.ts";
 import {
   optionRefusals as acceptedOptions,
+  beforeBlock,
+  blockedRuns,
+  clusterRuns,
   costTables,
+  indexAccepted,
+  indexedTables,
+  indexRefusals,
+  lockRuns,
   nameRefusals,
+  reindexRuns,
   rewriteCases,
   skipped,
   vacuumOptionRefusals,
@@ -68,7 +78,143 @@ const setup = async (client: pg.Client) => {
   await client.query("CREATE INDEX i ON t (a)");
 };
 
+/** The tablespace of the runs, in place of the `fast` they write. */
+const space = "uncutsql_reindex_ts";
+
+/** The clustering indexes and index tablespaces of the catalog, as `indexState` lists them. */
+const catalogState = async (client: pg.Client) => {
+  const names = async (sql: string) =>
+    (await client.query<{ name: string }>(sql)).rows.map(({ name }) => name).toSorted();
+  return {
+    clustered: await names(
+      `SELECT t.relname || '.' || c.relname AS name FROM pg_index x
+       JOIN pg_class c ON c.oid = x.indexrelid JOIN pg_class t ON t.oid = x.indrelid
+       WHERE x.indisclustered AND c.relnamespace = 'public'::regnamespace`,
+    ),
+    moved: await names(
+      `SELECT c.relname || ':' || s.spcname AS name FROM pg_class c
+       JOIN pg_tablespace s ON s.oid = c.reltablespace
+       WHERE c.relkind IN ('i', 'I')
+         AND c.relnamespace IN ('public'::regnamespace, 'sc'::regnamespace)`,
+    ),
+  };
+};
+
+const replayedState = (statements: readonly string[]) =>
+  indexState(
+    Effect.runSync(
+      dialect.toDatabaseSchema(
+        Effect.runSync(
+          dialect.parse(
+            [`DECLARE EXTERNAL TABLESPACE ${space}`, indexedTables, ...statements].join(";\n"),
+          ),
+        ),
+        "after",
+      ),
+    ),
+  );
+
+/** The strongest lock replay costs on each relation, as `pg_locks` names the modes. */
+const costedLocks = (sql: string) =>
+  (
+    Effect.runSync(
+      dialect.toDataFlow!(Effect.runSync(dialect.parse(`${indexedTables}; ${sql};`))),
+    ).at(-1)!.costs ?? []
+  )
+    .flatMap((item) =>
+      item._tag === "Lock"
+        ? [`${item.table!.name}:${item.mode === "SHARE" ? "ShareLock" : "AccessExclusiveLock"}`]
+        : [],
+    )
+    .toSorted();
+
 export const maintenanceTests = (native: Native, server: NativeServer) => {
+  const compareRuns = (runs: readonly (readonly string[])[]) =>
+    server.withDatabase(async (client) => {
+      if (server.config.kind !== "embedded") {
+        return;
+      }
+      await client.query("SET allow_in_place_tablespaces = on");
+      await client.query(`CREATE TABLESPACE ${space} LOCATION ''`);
+      try {
+        for (const written of runs) {
+          const statements = written.map((sql) =>
+            sql.replace("TABLESPACE fast", `TABLESPACE ${space}`),
+          );
+          await server.withDatabase(async (own) => {
+            for (const sql of [indexedTables, ...statements]) {
+              await own.query(sql);
+            }
+            assert.deepEqual(
+              replayedState(statements),
+              await catalogState(own),
+              written.join("; "),
+            );
+          });
+        }
+      } finally {
+        await client.query(`DROP TABLESPACE ${space}`);
+      }
+    });
+
+  native("CLUSTER leaves the clustering indexes replay leaves", () => compareRuns(clusterRuns));
+
+  native("REINDEX (TABLESPACE) leaves the index tablespaces replay leaves", () =>
+    compareRuns(reindexRuns),
+  );
+
+  native("replay refuses CLUSTER and REINDEX as PostgreSQL does", () =>
+    server.withDatabase(async (client) => {
+      await client.query(indexedTables);
+      for (const [sql, state, diagnostic] of indexRefusals) {
+        const message = diagnostic.slice(diagnostic.lastIndexOf(": ") + 2);
+        await assert.rejects(client.query(sql), { code: state, message }, sql);
+      }
+      for (const sql of indexAccepted) {
+        await client.query(sql);
+      }
+      for (const [sql, what] of blockedRuns) {
+        await client.query("BEGIN");
+        await assert.rejects(
+          client.query(sql),
+          { code: "25001", message: `${what} cannot run inside a transaction block` },
+          sql,
+        );
+        await client.query("ROLLBACK");
+      }
+      for (const sql of beforeBlock) {
+        await client.query("BEGIN");
+        const message = await refusal(client, sql);
+        await client.query("ROLLBACK");
+        const [diagnostic] = replayed(`${indexedTables}; BEGIN; ${sql}; COMMIT;`);
+        assert.ok(message !== undefined && diagnostic!.endsWith(message), sql);
+      }
+    }),
+  );
+
+  native("the locks of CLUSTER and REINDEX are those replay costs", () =>
+    server.withDatabase(async (client) => {
+      await client.query(indexedTables);
+      for (const sql of lockRuns) {
+        await client.query("BEGIN");
+        await client.query(sql);
+        // CLUSTER's cost names its tables, not the indexes it rebuilds with them.
+        const kinds = sql.startsWith("CLUSTER") ? ["r", "m"] : ["r", "m", "i"];
+        const { rows } = await client.query<{ mode: string; name: string }>(
+          `SELECT c.relname AS name, max(l.mode) FILTER (WHERE l.mode = 'AccessExclusiveLock') AS mode
+           FROM pg_locks l JOIN pg_class c ON c.oid = l.relation
+           WHERE l.pid = pg_backend_pid() AND c.relnamespace = 'public'::regnamespace
+             AND c.relkind::text = ANY($1) AND l.mode IN ('ShareLock', 'AccessExclusiveLock')
+           GROUP BY c.relname`,
+          [kinds],
+        );
+        await client.query("ROLLBACK");
+        const held = rows.map(({ mode, name }) => `${name}:${mode ?? "ShareLock"}`).toSorted();
+        assert.deepEqual(costedLocks(sql), held, sql);
+      }
+    }),
+  );
+
   native("the parse refusals of maintenance commands are PostgreSQL's", () =>
     server.withDatabase(async (client) => {
       await setup(client);

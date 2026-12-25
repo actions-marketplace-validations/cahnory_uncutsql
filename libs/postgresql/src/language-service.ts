@@ -1230,23 +1230,32 @@ const walk = (
       }
       // Settings, prepared statement names and cursor names are no schema objects; maintenance and
       // session commands declare and outline nothing.
+      case "Checkpoint":
       case "CloseAllCursors":
       case "CloseCursor":
       case "Deallocate":
       case "DeallocateAll":
       case "Fetch":
-      case "Checkpoint":
-      case "Cluster":
       case "Listen":
       case "Load":
       case "Notify":
-      case "Reindex":
       case "Unlisten":
       case "ResetAllSettings":
       case "ResetSetting":
       case "SetSetting":
       case "ShowAllSettings":
       case "ShowSetting": {
+        return true;
+      }
+      // Index, schema and tablespace names are not document names; replay reports them.
+      case "Cluster":
+      case "Reindex": {
+        // The table is the last qualified name: `CLUSTER index ON table` writes the index first.
+        const named = node.children.findLast((child) => child.kind === "QualifiedName");
+        const table = value._tag === "Cluster" ? value.table !== undefined : value.kind === "TABLE";
+        if (named !== undefined && table) {
+          addTarget(references, named, statement);
+        }
         return true;
       }
       case "Analyze":

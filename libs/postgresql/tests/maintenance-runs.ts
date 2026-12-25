@@ -1,4 +1,4 @@
-// The VACUUM, ANALYZE and CHECKPOINT runs that the replay tests and the native tests share. The
+// The maintenance runs that the replay tests and the native tests share. The
 // messages are PostgreSQL 18.7's.
 
 /** Option combinations and ranges PostgreSQL refuses, on a table `t (a integer, b text)`. */
@@ -130,4 +130,215 @@ export const rewriteCases: readonly (readonly [sql: string, rewritten: readonly 
   ["VACUUM FULL ONLY p", []],
   ["VACUUM (FULL) m, v, parent, child", ["child", "m", "parent"]],
   ["VACUUM FULL", ["child", "m", "p1", "p3", "parent", "t"]],
+];
+
+/** Tables, keys, a materialized view, partitioned relations and a schema to cluster and reindex. */
+export const indexedTables = `CREATE TABLE t (a integer PRIMARY KEY, r int4range, EXCLUDE USING gist (r WITH &&));
+  CREATE INDEX i ON t (a);
+  CREATE INDEX part ON t (a) WHERE a > 0;
+  CREATE INDEX h ON t USING hash (a);
+  CREATE TABLE u (a integer);
+  CREATE VIEW v AS SELECT a FROM t;
+  CREATE MATERIALIZED VIEW m AS SELECT a FROM t;
+  CREATE INDEX mi ON m (a);
+  CREATE TABLE p (a integer PRIMARY KEY) PARTITION BY RANGE (a);
+  CREATE INDEX pi ON p (a);
+  CREATE TABLE p1 PARTITION OF p FOR VALUES FROM (0) TO (10);
+  CREATE TABLE p2 PARTITION OF p FOR VALUES FROM (10) TO (20) PARTITION BY RANGE (a);
+  CREATE TABLE p3 PARTITION OF p2 FOR VALUES FROM (10) TO (15);
+  CREATE TABLE q (a integer) PARTITION BY RANGE (a);
+  CREATE TABLE q1 PARTITION OF q FOR VALUES FROM (0) TO (10);
+  CREATE INDEX qi ON ONLY q (a);
+  CREATE SCHEMA sc;
+  CREATE TABLE sc.x (a integer);
+  CREATE INDEX xi ON sc.x (a)`;
+
+/** Runs after `indexedTables` that change, or restore, clustering indexes. */
+export const clusterRuns: readonly (readonly string[])[] = [
+  ["CLUSTER t USING i"],
+  ["CLUSTER i ON t"],
+  ["CLUSTER t USING i", "CLUSTER t USING t_pkey", "CLUSTER t"],
+  ["CLUSTER m USING mi", "CLUSTER m"],
+  ["CLUSTER p USING pi"],
+  ["CLUSTER p USING pi", "CLUSTER p USING p_pkey", "CLUSTER p1", "CLUSTER"],
+  ["CLUSTER t USING i", "BEGIN", "CLUSTER t USING t_pkey", "ROLLBACK"],
+];
+
+/** Runs after `indexedTables` that move indexes into the tablespace `fast`. */
+export const reindexRuns: readonly (readonly string[])[] = [
+  ...[
+    "INDEX i",
+    "INDEX t_pkey",
+    "INDEX t_r_excl",
+    "INDEX pi",
+    "INDEX p_pkey",
+    "INDEX qi",
+    "TABLE t",
+    "TABLE CONCURRENTLY t",
+    "TABLE m",
+    "TABLE p",
+    "TABLE q",
+    "SCHEMA public",
+    "SCHEMA CONCURRENTLY public",
+    "DATABASE",
+    "SYSTEM",
+  ].map((target) => [`REINDEX (TABLESPACE fast) ${target}`]),
+  ["REINDEX (TABLESPACE fast) TABLE t", "REINDEX (TABLESPACE pg_default) INDEX i"],
+  ["BEGIN", "REINDEX (TABLESPACE fast) TABLE t", "ROLLBACK"],
+];
+
+/** Refusals after `indexedTables`: PostgreSQL's SQLSTATE and replay's diagnostic. */
+export const indexRefusals: readonly (readonly [sql: string, state: string, diagnostic: string])[] =
+  [
+    ...[
+      ["u", "u"],
+      ["p", "p"],
+      ["m", "m"],
+    ].map(
+      ([name]) =>
+        [
+          `CLUSTER ${name}`,
+          "42704",
+          `UndeclaredIndex: CLUSTER public.${name}: there is no previously clustered index for table "${name}"`,
+        ] as const,
+    ),
+    [
+      "CLUSTER nope",
+      "42P01",
+      'UndeclaredTable: CLUSTER public.nope: relation "nope" does not exist',
+    ],
+    [
+      "CLUSTER nope.t",
+      "3F000",
+      'UndeclaredNamespace: CLUSTER nope.t: schema "nope" does not exist',
+    ],
+    [
+      "CLUSTER v USING i",
+      "42809",
+      'WrongObjectKind: CLUSTER public.v: "v" is not a table or materialized view',
+    ],
+    [
+      "CLUSTER i",
+      "42809",
+      'WrongObjectKind: CLUSTER public.i: "i" is not a table or materialized view',
+    ],
+    [
+      "CLUSTER u USING i",
+      "42809",
+      'IncompatibleChange: CLUSTER public.u: "i" is not an index for table "u"',
+    ],
+    [
+      "CLUSTER u USING nope",
+      "42704",
+      'UndeclaredIndex: CLUSTER public.u: index "nope" for table "u" does not exist',
+    ],
+    [
+      "CLUSTER t USING part",
+      "0A000",
+      'IncompatibleChange: CLUSTER public.t: cannot cluster on partial index "part"',
+    ],
+    [
+      "CLUSTER t USING h",
+      "0A000",
+      'IncompatibleChange: CLUSTER public.t: cannot cluster on index "h" because access method does not support clustering',
+    ],
+    [
+      "CLUSTER q USING qi",
+      "0A000",
+      'IncompatibleChange: CLUSTER public.q: cannot cluster on invalid index "qi"',
+    ],
+    [
+      "REINDEX INDEX nope",
+      "42P01",
+      'UndeclaredIndex: REINDEX INDEX public.nope: relation "nope" does not exist',
+    ],
+    ["REINDEX INDEX t", "42809", 'WrongObjectKind: REINDEX INDEX public.t: "t" is not an index'],
+    [
+      "REINDEX INDEX nope.i",
+      "3F000",
+      'UndeclaredNamespace: REINDEX INDEX nope.i: schema "nope" does not exist',
+    ],
+    [
+      "REINDEX TABLE nope",
+      "42P01",
+      'UndeclaredTable: REINDEX TABLE public.nope: relation "nope" does not exist',
+    ],
+    [
+      "REINDEX TABLE i",
+      "42809",
+      'WrongObjectKind: REINDEX TABLE public.i: "i" is not a table or materialized view',
+    ],
+    [
+      "REINDEX SCHEMA nope",
+      "3F000",
+      'UndeclaredNamespace: REINDEX SCHEMA nope: schema "nope" does not exist',
+    ],
+    [
+      "REINDEX SYSTEM CONCURRENTLY",
+      "0A000",
+      "IncompatibleChange: REINDEX SYSTEM: cannot reindex system catalogs concurrently",
+    ],
+    [
+      "REINDEX (TABLESPACE nope) INDEX nope",
+      "42704",
+      'UndeclaredTablespace: REINDEX INDEX nope: tablespace "nope" does not exist',
+    ],
+    [
+      "REINDEX (TABLESPACE pg_global) TABLE t",
+      "22023",
+      "IncompatibleChange: REINDEX TABLE public.t: only shared relations can be placed in pg_global tablespace",
+    ],
+    [
+      "REINDEX (TABLESPACE pg_global) TABLE CONCURRENTLY t",
+      "0A000",
+      'IncompatibleChange: REINDEX TABLE public.t: cannot move non-shared relation to tablespace "pg_global"',
+    ],
+    [
+      "REINDEX INDEX CONCURRENTLY t_r_excl",
+      "0A000",
+      "IncompatibleChange: REINDEX INDEX public.t_r_excl: concurrent index creation for exclusion constraints is not supported",
+    ],
+  ];
+
+/** Accepted forms at the edge of a refusal. */
+export const indexAccepted: readonly string[] = [
+  "REINDEX (TABLESPACE pg_global) TABLE u",
+  "REINDEX (TABLESPACE pg_global) SYSTEM",
+  "REINDEX (TABLESPACE pg_default) SYSTEM",
+  "REINDEX SCHEMA pg_catalog",
+];
+
+/** What PostgreSQL says of each form in a transaction block. */
+export const blockedRuns: readonly (readonly [sql: string, what: string])[] = [
+  ["CLUSTER", "CLUSTER"],
+  ["CLUSTER p USING pi", "CLUSTER"],
+  ["CLUSTER q USING qi", "CLUSTER"],
+  ["REINDEX SCHEMA public", "REINDEX SCHEMA"],
+  ["REINDEX SCHEMA nope", "REINDEX SCHEMA"],
+  ["REINDEX DATABASE", "REINDEX DATABASE"],
+  ["REINDEX SYSTEM", "REINDEX SYSTEM"],
+  ["REINDEX TABLE CONCURRENTLY t", "REINDEX CONCURRENTLY"],
+  ["REINDEX (TABLESPACE nope) TABLE CONCURRENTLY t", "REINDEX CONCURRENTLY"],
+  ["REINDEX INDEX pi", "REINDEX INDEX"],
+  ["REINDEX TABLE p", "REINDEX TABLE"],
+  ["REINDEX (TABLESPACE pg_global) TABLE p", "REINDEX TABLE"],
+];
+
+/** In a block, the refusals PostgreSQL gives before the block one. */
+export const beforeBlock: readonly string[] = [
+  "CLUSTER p",
+  "CLUSTER p USING nope",
+  "CLUSTER nope",
+  "REINDEX TABLE nope",
+  "REINDEX (TABLESPACE nope) SCHEMA public",
+];
+
+/** Statements whose locks replay can compare with `pg_locks`. */
+export const lockRuns: readonly string[] = [
+  "REINDEX INDEX i",
+  "REINDEX INDEX t_pkey",
+  "REINDEX TABLE t",
+  "REINDEX TABLE u",
+  "REINDEX TABLE m",
+  "CLUSTER t USING i",
 ];

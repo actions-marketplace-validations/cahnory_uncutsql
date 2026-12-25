@@ -71,18 +71,18 @@ Decided 2026-12-12 (Claude, under the user's delegation for the PostgreSQL roadm
 
 ## Milestones
 
-| ID     | Owner                | Depends on             | Deliverable                                                                      | Relative effort | Status         |
-| ------ | -------------------- | ---------------------- | -------------------------------------------------------------------------------- | --------------- | -------------- |
-| PGS-01 | Docs                 | —                      | ADR 0075 accepted, speed budget, earlier roadmaps hand-over                      | Low             | ✅ Done        |
-| PGS-02 | PostgreSQL / harness | PGS-01                 | Transactions, savepoints, two-phase commit, transaction-block rules              | Medium–high     | ✅ Done        |
-| PGS-03 | PostgreSQL           | PGS-02                 | Session settings: `SET`, `RESET`, `SHOW`, `set_config`                           | Medium–high     | ✅ Done        |
-| PGS-04 | PostgreSQL / harness | PGS-03                 | Prepared statements and cursors, `WHERE CURRENT OF`, `CREATE TABLE … AS EXECUTE` | Medium–high     | ✅ Done        |
-| PGS-05 | PostgreSQL           | PGS-02                 | `COPY`                                                                           | Medium          | ✅ Done        |
-| PGS-06 | PostgreSQL           | PGS-02                 | Maintenance; `DISCARD`, `LOAD` and notifications                                 | Medium          | 🚧 In progress |
-| PGS-07 | PostgreSQL           | PGS-04, PGS-05, PGS-06 | `EXPLAIN`, `LOCK`, `DO` and `CALL`                                               | Medium          | ⏳ Pending     |
-| PGS-08 | Driver               | PGS-07                 | What a migration may run: allowlist, refusals, session start                     | Medium          | ⏳ Pending     |
-| PGS-09 | Driver / PostgreSQL  | PGS-08                 | Statements after the transaction: steps, progress, cleanup, resumption           | High            | ⏳ Pending     |
-| PGS-10 | Harness / all        | PGS-02..09             | Rejection probes, 100%, end state, documentation, release                        | Medium          | ⏳ Pending     |
+| ID     | Owner                | Depends on             | Deliverable                                                                      | Relative effort | Status     |
+| ------ | -------------------- | ---------------------- | -------------------------------------------------------------------------------- | --------------- | ---------- |
+| PGS-01 | Docs                 | —                      | ADR 0075 accepted, speed budget, earlier roadmaps hand-over                      | Low             | ✅ Done    |
+| PGS-02 | PostgreSQL / harness | PGS-01                 | Transactions, savepoints, two-phase commit, transaction-block rules              | Medium–high     | ✅ Done    |
+| PGS-03 | PostgreSQL           | PGS-02                 | Session settings: `SET`, `RESET`, `SHOW`, `set_config`                           | Medium–high     | ✅ Done    |
+| PGS-04 | PostgreSQL / harness | PGS-03                 | Prepared statements and cursors, `WHERE CURRENT OF`, `CREATE TABLE … AS EXECUTE` | Medium–high     | ✅ Done    |
+| PGS-05 | PostgreSQL           | PGS-02                 | `COPY`                                                                           | Medium          | ✅ Done    |
+| PGS-06 | PostgreSQL           | PGS-02                 | Maintenance; `DISCARD`, `LOAD` and notifications                                 | Medium          | ✅ Done    |
+| PGS-07 | PostgreSQL           | PGS-04, PGS-05, PGS-06 | `EXPLAIN`, `LOCK`, `DO` and `CALL`                                               | Medium          | ⏳ Pending |
+| PGS-08 | Driver               | PGS-07                 | What a migration may run: allowlist, refusals, session start                     | Medium          | ⏳ Pending |
+| PGS-09 | Driver / PostgreSQL  | PGS-08                 | Statements after the transaction: steps, progress, cleanup, resumption           | High            | ⏳ Pending |
+| PGS-10 | Harness / all        | PGS-02..09             | Rejection probes, 100%, end state, documentation, release                        | Medium          | ⏳ Pending |
 
 ```mermaid
 flowchart TD
@@ -97,8 +97,7 @@ flowchart TD
     S9 --> S10[PGS-10 Rejection probes, 100%, release]
     classDef done fill:#d3f9d8,stroke:#2b8a3e,color:#1b4332
     classDef active fill:#fff3bf,stroke:#e67700,color:#5c3c00
-    class S1,S2,S3,S4,S5 done
-    class S6 active
+    class S1,S2,S3,S4,S5,S6 done
 ```
 
 Green nodes are done, yellow nodes are in progress. The task that starts a milestone marks it in progress, and the task that ticks its last checklist item marks it done.
@@ -189,14 +188,15 @@ Green nodes are done, yellow nodes are in progress. The task that starts a miles
 
 ### PGS-06 — Maintenance; `DISCARD`, `LOAD` and notifications
 
-- [ ] `VACUUM`, `ANALYZE` (`ANALYSE`), `CLUSTER`, `REINDEX`, `CHECKPOINT`, every form and option; names and option combinations checked (ADR 0075 Decisions 9.1, 9.2). Parsed (PGS-06-2).
+- [x] `VACUUM`, `ANALYZE` (`ANALYSE`), `CLUSTER`, `REINDEX`, `CHECKPOINT`, every form and option; names and option combinations checked (ADR 0075 Decisions 9.1, 9.2). Parsed (PGS-06-2).
   - `VACUUM`, `ANALYZE` and `CHECKPOINT` replayed, with the `VACUUM FULL` costs (PGS-06-4), see [the record](../../libs/postgresql/DEVELOPMENT.md#vacuum-analyze-and-checkpoint-pgs-06-4).
-- [ ] `CLUSTER … USING` sets the clustering index (the partitions' indexes for a partitioned table); `CLUSTER table` needs one; `REINDEX (TABLESPACE …)` moves the indexes (Decision 9.3).
-- [ ] Cost preview for `VACUUM FULL`, `CLUSTER` and `REINDEX` (Decision 9.4).
+- [x] `CLUSTER … USING` sets the clustering index (the partitions' indexes for a partitioned table); `CLUSTER table` needs one; `REINDEX (TABLESPACE …)` moves the indexes (Decision 9.3).
+  - Replayed (PGS-06-5), see [the record](../../libs/postgresql/DEVELOPMENT.md#cluster-and-reindex-pgs-06-5).
+- [x] Cost preview for `VACUUM FULL`, `CLUSTER` and `REINDEX` (Decision 9.4).
 - [x] `DISCARD` every form (`TEMP` drops temporary tables, `ALL` resets the session state), `LOAD`, `LISTEN`, `NOTIFY`, `UNLISTEN` (Decision 11). Parsed (PGS-06-2). Replayed (PGS-06-3), see [the record](../../libs/postgresql/DEVELOPMENT.md#discard-load-and-notifications-pgs-06-3).
-- [ ] These forms join the transaction-block rules (25001 for `VACUUM`, `CLUSTER` without a table or on a partitioned table, `REINDEX SCHEMA | DATABASE | SYSTEM | CONCURRENTLY` or on a partitioned relation, `DISCARD ALL`).
+- [x] These forms join the transaction-block rules (25001 for `VACUUM`, `CLUSTER` without a table or on a partitioned table, `REINDEX SCHEMA | DATABASE | SYSTEM | CONCURRENTLY` or on a partitioned relation, `DISCARD ALL`).
 
-**Status:** in progress 2026-12-25; planner decisions M1 to M10 recorded (M9 corrected: `UNLISTEN` stops `PREPARE TRANSACTION` only after a `LISTEN`), see [Maintenance in `libs/postgresql/DEVELOPMENT.md`](../../libs/postgresql/DEVELOPMENT.md#maintenance-discard-load-and-notifications-adr-0075-decisions-9-and-11-pgs-06).
+**Status:** done 2026-12-25; planner decisions M1 to M10 recorded (M9 corrected: `UNLISTEN` stops `PREPARE TRANSACTION` only after a `LISTEN`), see [Maintenance in `libs/postgresql/DEVELOPMENT.md`](../../libs/postgresql/DEVELOPMENT.md#maintenance-discard-load-and-notifications-adr-0075-decisions-9-and-11-pgs-06).
 
 **Acceptance:** the coverage report shows `Maintenance: VACUUM and ANALYZE`, `Maintenance: CLUSTER, REINDEX, CHECKPOINT` and `Session: DISCARD, LOAD, notifications` covered and modelled. Native tests compare the clustering index after `CLUSTER … USING` and the index tablespace after `REINDEX (TABLESPACE …)` with replay's.
 **Depends on:** PGS-02

@@ -3,6 +3,7 @@
 // gids are held and the
 // modes depend only on the statements, so they are read from them. Each document starts with no
 // transaction and the session's default modes.
+import type { Cluster, Reindex } from "../codecs/maintenance.ts";
 import type { Statement } from "../codecs/schema.ts";
 import type { TransactionMode } from "../codecs/transaction.ts";
 import { statementLocation } from "../documents.ts";
@@ -565,6 +566,8 @@ export interface BlockedForm {
 export interface BlockContext {
   /** Whether the model holds a subscription of that name with a slot name. */
   readonly hasSlot: (subscription: string) => boolean;
+  /** Whether `CLUSTER` or `REINDEX` names a partitioned table or an index of one. */
+  readonly isPartitionedTarget: (statement: Cluster | Reindex) => boolean;
 }
 
 type BlockedForms = {
@@ -586,7 +589,7 @@ const detachesConcurrently = (statement: Statement): boolean =>
     (action) => action._tag === "DetachPartition" && action.mode === "CONCURRENTLY",
   );
 
-/** A subscription statement that refreshes, which the engine checks against the subscription. */
+/** A form the engine refuses only once it has checked the object: a subscription, a relation. */
 const afterChecks = (what: string): BlockedForm => ({ checkedFirst: true, what });
 
 /** The forms refused in a transaction block; a new form is a new entry. */
@@ -604,6 +607,12 @@ const blockedForms: BlockedForms = {
   AlterSystem: () => ({ what: "ALTER SYSTEM" }),
   AlterTable: (statement) =>
     detachesConcurrently(statement) ? { what: "ALTER TABLE ... DETACH CONCURRENTLY" } : undefined,
+  Cluster: (statement, { isPartitionedTarget }) =>
+    statement.table === undefined
+      ? { what: "CLUSTER" }
+      : isPartitionedTarget(statement)
+        ? afterChecks("CLUSTER")
+        : undefined,
   CommitPrepared: () => ({ what: "COMMIT PREPARED" }),
   CreateDatabase: () => ({ what: "CREATE DATABASE" }),
   CreateIndex: ({ concurrently }) =>
@@ -620,6 +629,13 @@ const blockedForms: BlockedForms = {
   DropSubscription: ({ name }, { hasSlot }) =>
     hasSlot(name) ? afterChecks("DROP SUBSCRIPTION") : undefined,
   DropTablespace: () => ({ what: "DROP TABLESPACE" }),
+  // PostgreSQL looks up the tablespace of `SCHEMA`, `DATABASE` and `SYSTEM` first.
+  Reindex: (statement, { isPartitionedTarget }) =>
+    statement.concurrently === true
+      ? { what: "REINDEX CONCURRENTLY" }
+      : (statement.kind !== "INDEX" && statement.kind !== "TABLE") || isPartitionedTarget(statement)
+        ? afterChecks(`REINDEX ${statement.kind}`)
+        : undefined,
   RollbackPrepared: () => ({ what: "ROLLBACK PREPARED" }),
   // PostgreSQL refuses the options before it looks for the block.
   Vacuum: (statement) =>
@@ -644,6 +660,8 @@ export const isStep = (statement: Statement): boolean =>
   (statement._tag === "CommentOn" && statement.target.kind === "INDEX") ||
   statement._tag === "Vacuum" ||
   statement._tag === "Analyze" ||
+  statement._tag === "Cluster" ||
+  statement._tag === "Reindex" ||
   detachesConcurrently(statement);
 
 /**

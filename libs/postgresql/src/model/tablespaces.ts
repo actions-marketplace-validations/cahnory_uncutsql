@@ -19,7 +19,7 @@ import { defaultTablespace, partitionByOption, tablespaceOption } from "./table-
 import { temporarySchema } from "./temporary-tables.ts";
 
 /** The tablespace of the shared catalogs, which no relation of a database can be placed in. */
-const globalTablespace = "pg_global";
+export const globalTablespace = "pg_global";
 
 /** The current names of the two system tablespaces, which `ALTER TABLESPACE` can rename. */
 export interface SystemTablespaces {
@@ -200,6 +200,11 @@ export const tablespaceReferences = (statement: Statement): readonly TablespaceR
             statement.tablespace,
           )
         : [];
+    case "Reindex":
+      return place(
+        `REINDEX ${statement.kind}${statement.name === undefined ? "" : ` ${schemaQualified(statement.name, statement.schema)}`}`,
+        statement.tablespace,
+      );
     case "CreateIndex":
       return place(
         `CREATE INDEX${statement.name === undefined ? "" : ` ${statement.name}`} ON ${schemaQualified(statement.table, statement.schema)}`,

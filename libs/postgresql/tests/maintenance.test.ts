@@ -10,10 +10,18 @@ import { completionCandidates, definitions, referenceAt } from "@uncutsql/core";
 import type { CostItem, DiffDiagnostic, ExternalUse } from "@uncutsql/core";
 
 import { dialect, languageService } from "../src/index.ts";
+import { indexState } from "./index-maintenance-state.ts";
 import {
+  beforeBlock,
+  blockedRuns,
+  clusterRuns,
   costTables,
+  indexAccepted,
+  indexedTables,
+  indexRefusals,
   nameRefusals,
   optionRefusals,
+  reindexRuns,
   rewriteCases,
   skipped,
   vacuumOptionRefusals,
@@ -158,4 +166,191 @@ test("the tables and columns of VACUUM and ANALYZE resolve and complete", () => 
     ]).map((candidate) => candidate.text);
     assert.ok(candidates.includes(expected!), text);
   }
+});
+
+const fast = "DECLARE EXTERNAL TABLESPACE fast";
+const state = (sql: string) => {
+  const result = run(sql);
+  assert.ok(Result.isSuccess(result), `${sql}: ${diagnostics(sql).join("; ")}`);
+  return indexState(result.success);
+};
+const after = (statements: readonly string[]) =>
+  state([fast, indexedTables, ...statements].join(";\n"));
+
+test("CLUSTER sets the clustering index of a table, a view and each leaf partition", () => {
+  assert.deepEqual(
+    clusterRuns.map((statements) => after(statements).clustered),
+    [
+      ["t.i"],
+      ["t.i"],
+      ["t.t_pkey"],
+      ["m.mi"],
+      ["p1.p1_a_idx", "p3.p3_a_idx"],
+      ["p1.p1_pkey", "p3.p3_pkey"],
+      ["t.i"],
+    ],
+  );
+});
+
+test("REINDEX (TABLESPACE) moves the indexes it rebuilds, and nothing else does", () => {
+  const moved = (target: string) =>
+    after([`REINDEX (TABLESPACE fast) ${target}`]).moved.map((item) => item.replace(":fast", ""));
+  const ofT = ["h", "i", "part", "t_pkey", "t_r_excl"];
+  const leaves = ["p1_a_idx", "p1_pkey", "p3_a_idx", "p3_pkey"];
+  assert.deepEqual(moved("INDEX t_pkey"), ["t_pkey"]);
+  assert.deepEqual(moved("INDEX pi"), ["p1_a_idx", "p3_a_idx"]);
+  assert.deepEqual(moved("INDEX p_pkey"), ["p1_pkey", "p3_pkey"]);
+  assert.deepEqual(moved("TABLE t"), ofT);
+  assert.deepEqual(moved("TABLE CONCURRENTLY t"), ofT.slice(0, -1));
+  assert.deepEqual(moved("TABLE p"), leaves);
+  assert.deepEqual(moved("SCHEMA sc"), ["xi"]);
+  assert.deepEqual(moved("DATABASE"), [...ofT, "mi", ...leaves, "xi"].toSorted());
+  assert.deepEqual(moved("SYSTEM"), []);
+  assert.deepEqual(after(reindexRuns.at(-2)!).moved, [
+    "h:fast",
+    "part:fast",
+    "t_pkey:fast",
+    "t_r_excl:fast",
+  ]);
+  assert.deepEqual(after(reindexRuns.at(-1)!).moved, []);
+  assert.deepEqual(after(["REINDEX TABLE t", "REINDEX DATABASE other"]).moved, []);
+});
+
+test("each refusal of CLUSTER and REINDEX is PostgreSQL's", () => {
+  for (const [sql, , diagnostic] of indexRefusals) {
+    assert.deepEqual(diagnostics(`${indexedTables}; ${sql};`), [diagnostic], sql);
+  }
+  for (const sql of [...indexAccepted, "CLUSTER"]) {
+    assert.deepEqual(diagnostics(`${indexedTables}; ${sql};`), [], sql);
+  }
+});
+
+test("the forms of a block are refused there and are steps after COMMIT", () => {
+  for (const [sql, what] of blockedRuns) {
+    assert.deepEqual(
+      diagnostics(`${indexedTables}; BEGIN; ${sql}; COMMIT;`),
+      [`InTransactionBlock: ${what} cannot run inside a transaction block`],
+      sql,
+    );
+  }
+  for (const sql of beforeBlock) {
+    const found = diagnostics(`${indexedTables}; BEGIN; ${sql}; COMMIT;`);
+    assert.equal(found.length, 1, sql);
+    assert.ok(!found[0]!.startsWith("InTransactionBlock"), sql);
+  }
+  for (const sql of [
+    "CLUSTER",
+    "CLUSTER p USING pi",
+    "REINDEX TABLE p",
+    "REINDEX SCHEMA CONCURRENTLY public",
+    "REINDEX DATABASE",
+    "CLUSTER t USING i",
+  ]) {
+    assert.deepEqual(diagnostics(`BEGIN; ${indexedTables}; COMMIT; ${sql};`), [], sql);
+  }
+});
+
+test("temporary and external tables are clustered and reindexed on their own entries", () => {
+  const temporary = "CREATE TEMPORARY TABLE w (a integer PRIMARY KEY)";
+  for (const sql of [
+    "CLUSTER w USING w_pkey; CLUSTER w",
+    "REINDEX (TABLESPACE fast) TABLE CONCURRENTLY w",
+    "REINDEX (TABLESPACE fast) INDEX w_pkey",
+  ]) {
+    assert.deepEqual(diagnostics(`${fast}; ${temporary}; ${sql};`), [], sql);
+  }
+  assert.deepEqual(diagnostics(`${temporary}; CLUSTER w;`), [
+    'UndeclaredIndex: CLUSTER public.w: there is no previously clustered index for table "w"',
+  ]);
+  for (const sql of ["CLUSTER w USING w_pkey", "REINDEX INDEX w_pkey"]) {
+    assert.match(
+      diagnostics(`BEGIN; ${temporary}; ${sql}; PREPARE TRANSACTION 'x';`).join(),
+      /temporary/,
+      sql,
+    );
+  }
+  const external = "DECLARE EXTERNAL TABLE auth.users (id integer)";
+  assert.deepEqual(diagnostics(`${external}; REINDEX TABLE auth.users;`), []);
+});
+
+test("a prepared transaction is stale after CLUSTER USING and REINDEX (TABLESPACE)", () => {
+  for (const sql of ["CLUSTER t USING i", "REINDEX (TABLESPACE fast) TABLE t"]) {
+    const found = diagnostics(
+      `${fast}; ${indexedTables}; BEGIN; PREPARE TRANSACTION 'x'; ${sql}; COMMIT PREPARED 'x';`,
+    );
+    assert.equal(found.length, 1, sql);
+    assert.match(found[0]!, /changed since PREPARE TRANSACTION/, sql);
+  }
+});
+
+test("CLUSTER USING leaves the schema ALTER TABLE CLUSTER ON leaves", () => {
+  const schema = (sql: string) => Result.getOrThrow(run(`${indexedTables}; ${sql};`));
+  assert.deepEqual(schema("CLUSTER t USING i"), schema("ALTER TABLE t CLUSTER ON i"));
+  assert.deepEqual(schema("CLUSTER m USING mi"), schema("ALTER MATERIALIZED VIEW m CLUSTER ON mi"));
+});
+
+test("CLUSTER and REINDEX cost their locks, rewrites and index builds", () => {
+  const costs = (sql: string) =>
+    costsOf(`${indexedTables}; ${sql};`).map((item) =>
+      item._tag === "Lock"
+        ? `${item.mode} ${item.table!.name}`
+        : item._tag === "IndexBuild"
+          ? `build ${item.index} on ${item.table.name}`
+          : `${item._tag} ${"table" in item ? item.table!.name : ""}`,
+    );
+  assert.deepEqual(costs("REINDEX INDEX i"), ["SHARE t", "ACCESS EXCLUSIVE i", "build i on t"]);
+  assert.deepEqual(costs("REINDEX TABLE u"), ["SHARE u"]);
+  assert.deepEqual(costs("CLUSTER t USING i"), ["ACCESS EXCLUSIVE t", "Rewrite t"]);
+  assert.deepEqual(
+    costs("CLUSTER p USING pi").filter((item) => item.startsWith("Rewrite")),
+    ["Rewrite p1", "Rewrite p3"],
+  );
+  assert.deepEqual(
+    costs("CLUSTER t USING i; CLUSTER p USING pi; CLUSTER").filter((item) =>
+      item.startsWith("Rewrite"),
+    ),
+    ["Rewrite t", "Rewrite p1", "Rewrite p3"],
+  );
+  assert.deepEqual(
+    costs("REINDEX INDEX pi").filter((item) => item.startsWith("build")),
+    ["build p1_a_idx on p1", "build p3_a_idx on p3"],
+  );
+  for (const sql of ["REINDEX TABLE CONCURRENTLY t", "REINDEX SYSTEM"]) {
+    assert.deepEqual(costs(sql), [], sql);
+  }
+});
+
+test("the tables of CLUSTER and REINDEX resolve and complete", () => {
+  const source = `${table}; CREATE INDEX i ON t (a); CLUSTER i ON t; REINDEX TABLE t; CLUSTER t USING nope;`;
+  const analysis = languageService.analyze(source);
+  for (const token of ["t; REINDEX", "t; CLUSTER t USING"]) {
+    const reference = referenceAt(analysis, source.indexOf(token));
+    assert.ok(reference, token);
+    assert.deepEqual(
+      definitions(reference, analysis).map((span) => span.start),
+      [source.indexOf("t (a integer")],
+      token,
+    );
+  }
+  assert.deepEqual(
+    analysis.diagnostics.map((item) => item.message),
+    ['CLUSTER public.t: index "nope" for table "t" does not exist'],
+  );
+  for (const text of ["CLUSTER ", "REINDEX TABLE "]) {
+    const completion = languageService.complete!(text, text.length)!;
+    const candidates = completionCandidates(completion, [
+      { declarations: completion.declarations ?? [] },
+      languageService.analyze(`${table};`),
+    ]).map((candidate) => candidate.text);
+    assert.ok(candidates.includes("t"), text);
+  }
+});
+
+test("COPY FREEZE follows a CLUSTER of its block, which rewrites the table", () => {
+  const freeze = (statement: string) =>
+    diagnostics(
+      `CREATE TABLE t (a integer PRIMARY KEY); BEGIN; ${statement}; COPY t FROM '/dev/null' (FREEZE); COMMIT;`,
+    );
+  assert.deepEqual(freeze("CLUSTER t USING t_pkey"), []);
+  assert.equal(freeze("REINDEX TABLE t").length, 1);
 });

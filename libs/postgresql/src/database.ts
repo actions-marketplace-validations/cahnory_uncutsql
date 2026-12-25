@@ -181,7 +181,7 @@ import type {
 } from "./codecs/foreign-data.ts";
 import type { ImportForeignSchema } from "./codecs/import-foreign-schema.ts";
 import type { AlterLanguage, CreateLanguage, DropLanguage } from "./codecs/language.ts";
-import type { Analyze, Vacuum, VacuumTable } from "./codecs/maintenance.ts";
+import type { Analyze, Cluster, Reindex, Vacuum, VacuumTable } from "./codecs/maintenance.ts";
 import type { Merge } from "./codecs/merge.ts";
 import type {
   AlterOperatorClass,
@@ -629,7 +629,13 @@ import {
   relationIdentity,
   reservedNamespaceName,
 } from "./model/identity.ts";
-import { clusterOn, replicaIdentityIndex } from "./model/index-properties.ts";
+import {
+  cluster as clusterRelation,
+  namesPartitioned,
+  reindex,
+} from "./model/index-maintenance.ts";
+import type { IndexMaintenanceScope, OpenedRelation } from "./model/index-maintenance.ts";
+import { clusteredOn, clusterOn, replicaIdentityIndex } from "./model/index-properties.ts";
 import {
   indexModel,
   indexParameterRefusal,
@@ -944,7 +950,6 @@ import { alterSystem } from "./model/system-settings.ts";
 import {
   accessMethodOf,
   alteredTableOptions,
-  clusterOnOption,
   foreignOptionsOption,
   inheritedTablespace,
   movedByAll,
@@ -2281,12 +2286,6 @@ const strayParameter = (statement: Statement): number | undefined => {
       : statement;
   return taggedNodes(held, "ParameterReference")[0]?.["index"] as number | undefined;
 };
-
-/** Why replay does not model a maintenance command yet (PGS-06). */
-const unmodelledCommand = ({ _tag }: Statement): string | undefined =>
-  _tag === "Cluster" || _tag === "Reindex"
-    ? "CLUSTER and REINDEX are not supported yet"
-    : undefined;
 
 /** PostgreSQL's `NOTIFY_PAYLOAD_MAX_LENGTH` (`async.c`): a payload has fewer bytes. */
 const notifyPayloadLimit = 8000;
@@ -6572,10 +6571,7 @@ const replayWalk = (
               refused(identity, verb, refusal);
               return;
             }
-            views.set(at, {
-              ...current,
-              options: { ...current.options, [clusterOnOption]: action.index },
-            });
+            views.set(at, clusteredOn(current, action.index));
             break;
           }
           case "OwnerTo":
@@ -7301,10 +7297,12 @@ const replayWalk = (
           refused(target, verb, problem);
           return;
         }
-        const options = { ...table.options };
         if (action._tag === "ClusterOn") {
-          options[clusterOnOption] = action.index;
-        } else if (action.identity === "DEFAULT") {
+          relations.set(tableKey(target), clusteredOn(table, action.index));
+          return;
+        }
+        const options = { ...table.options };
+        if (action.identity === "DEFAULT") {
           delete options[replicaIdentityOption];
         } else {
           options[replicaIdentityOption] =
@@ -14371,32 +14369,66 @@ const replayWalk = (
       const holder = holderOfName(structure, identity);
       return holder === "a sequence" || holder === "an identity sequence";
     };
-    /** The relation that `VACUUM` or `ANALYZE` opens under a name, if one has it. */
-    const maintainedRelation = ({ name, schema }: VacuumTable): MaintainedRelation | undefined => {
-      const columnNames = (table: DatabaseTable) => table.columns.map((column) => column.name);
+    /** What the maintenance statements open under a name, if anything has it. */
+    const openRelation = (schema: string | undefined, name: string): OpenedRelation | undefined => {
       const temporary = temporaryOf(temporaries, schema, name);
       if (temporary !== undefined) {
-        return temporary.view === true ? {} : { columns: columnNames(temporary.table) };
+        return temporary.view === true
+          ? { kind: "other" }
+          : { kind: "table", table: temporary.table, temporary: true };
       }
       if (temporarySequenceOf(temporarySequences, schema, name) !== undefined) {
-        return {};
+        return { kind: "other" };
       }
       const identity = relationIdentity(schema, name);
       const key = tableKey(identity);
-      const table = relations.get(key) ?? externalTable(structure, key);
+      const table = relations.get(key);
       if (table !== undefined) {
-        return { columns: columnNames(table) };
+        return { kind: "table", table };
+      }
+      const external = externalTable(structure, key);
+      if (external !== undefined) {
+        return { external: true, kind: "table", table: external };
       }
       const view = views.get(key);
       if (view !== undefined && isMaterialized(view)) {
-        const columns = columnsOf(structure)(identity.schema!, name);
-        return columns === undefined ? {} : { columns };
+        return { kind: "materialized view", view };
       }
       return view !== undefined ||
         holderOfName(structure, identity) !== undefined ||
         types.get(key)?.kind === "composite"
-        ? {}
+        ? { kind: "other" }
         : undefined;
+    };
+    /** The relation that `VACUUM` or `ANALYZE` opens under a name, if one has it. */
+    const maintainedRelation = ({ name, schema }: VacuumTable): MaintainedRelation | undefined => {
+      const opened = openRelation(schema, name);
+      if (opened === undefined) {
+        return undefined;
+      }
+      if (opened.kind === "table") {
+        return { columns: opened.table.columns.map((column) => column.name) };
+      }
+      const columns =
+        opened.kind === "materialized view"
+          ? columnsOf(structure)(relationIdentity(schema, name).schema!, name)
+          : undefined;
+      return columns === undefined ? {} : { columns };
+    };
+    const hasSchema = (name: string): boolean =>
+      namespaces.has(name) ||
+      [...predefinedNamespaces, "pg_catalog", "information_schema", temporarySchema].includes(
+        name,
+      ) ||
+      structure.externalTables.some((table) => table.identity.schema === name);
+    const indexMaintenance: IndexMaintenanceScope = {
+      hasSchema,
+      open: openRelation,
+      // Declared below.
+      get structure() {
+        return structure;
+      },
+      temporaries,
     };
     /**
      * `VACUUM` and `ANALYZE` (ADR 0075 Decision 9): the options, then the names. Returns whether
@@ -14428,13 +14460,7 @@ const replayWalk = (
       }
       const asWritten = written.tables![problem.at]!;
       const typed = [asWritten.schema, asWritten.name].filter((part) => part !== undefined);
-      const unknownSchema =
-        asWritten.schema !== undefined &&
-        !namespaces.has(asWritten.schema) &&
-        ![...predefinedNamespaces, "pg_catalog", "information_schema", temporarySchema].includes(
-          asWritten.schema,
-        ) &&
-        !structure.externalTables.some((table) => table.identity.schema === asWritten.schema);
+      const unknownSchema = asWritten.schema !== undefined && !hasSchema(asWritten.schema);
       refused(identity, label, {
         ...(unknownSchema
           ? { code: "UndeclaredNamespace", reason: `schema "${asWritten.schema}" does not exist` }
@@ -14442,6 +14468,57 @@ const replayWalk = (
         missing: tableKey(identity),
       });
       return false;
+    };
+    /**
+     * `CLUSTER` and `REINDEX` (ADR 0075 Decision 9.3): the tablespace, the names, then the
+     * property. Returns the relations `CLUSTER` rewrites, or `undefined` when refused.
+     */
+    const maintainIndexes = (
+      statement: Cluster | Reindex,
+      written: Cluster | Reindex,
+      inBlock: boolean,
+    ): readonly TableIdentity[] | undefined => {
+      const identity = statementIdentity(statement);
+      if (statement._tag === "Reindex") {
+        // PostgreSQL looks the tablespace up first and refuses `pg_global` per rebuilt index.
+        const found = resolveTablespaces(
+          tablespaceReferences(written),
+          clusterTablespaceScope(cluster, [...externalTablespaces, ...declaredTablespaces]),
+        );
+        // `pg_global` is refused only where an index is rebuilt, which `reindex` decides.
+        if ("code" in found) {
+          if (found.code === "UndeclaredTablespace") {
+            report(identity, found.code, found.message);
+            return undefined;
+          }
+        } else {
+          found.externals.forEach((name) => uses.tablespace(name));
+        }
+      }
+      const outcome =
+        statement._tag === "Cluster"
+          ? clusterRelation(indexMaintenance, statement, inBlock)
+          : reindex(indexMaintenance, statement, inBlock);
+      if ("refusal" in outcome) {
+        const { code, identity: on = identity, missing, reason } = outcome.refusal;
+        const kind = statement._tag === "Cluster" ? "CLUSTER" : `REINDEX ${statement.kind}`;
+        const name = statement._tag === "Cluster" ? statement.table : statement.name;
+        // A table or an index is named with its schema; a schema and `SYSTEM` as written.
+        const relation =
+          statement._tag === "Cluster" || statement.kind === "TABLE" || statement.kind === "INDEX";
+        const object = relationIdentity(statement.schema, name ?? "");
+        const label = relation
+          ? `${kind} ${object.schema}.${object.name}`
+          : name === undefined
+            ? kind
+            : `${kind} ${name}`;
+        refused(on, label, { code, reason, ...(missing === undefined ? {} : { missing }) });
+        return undefined;
+      }
+      if (outcome.used !== undefined) {
+        uses.relation(outcome.used);
+      }
+      return outcome.rewritten;
     };
     /**
      * `COPY … FROM` (ADR 0075 Decisions 8.2 and 8.4): one insert, refused in PostgreSQL's order:
@@ -15297,7 +15374,12 @@ const replayWalk = (
           report(identity, readOnlyTransaction, refused.message),
         );
       }
-      const blocked = open ? blockedForm(statement, { hasSlot }) : undefined;
+      const blocked = open
+        ? blockedForm(statement, {
+            hasSlot,
+            isPartitionedTarget: (target) => namesPartitioned(indexMaintenance, target),
+          })
+        : undefined;
       return blocked === undefined
         ? undefined
         : refuse(blocked.checkedFirst, () => reportBlocked(identity, blocked));
@@ -15712,10 +15794,20 @@ const replayWalk = (
         locate(before, position);
         continue;
       }
-      // Until the rest of PGS-06: reported once, changing nothing.
-      const unmodelled = unmodelledCommand(statement);
-      if (unmodelled !== undefined) {
-        report(statementIdentity(statement), NotModelledYet, unmodelled);
+      if (statement._tag === "Cluster" || statement._tag === "Reindex") {
+        // The flows read the state before the statement.
+        const applied = onStatement?.(position, statement, replayState);
+        const { open, since } = transactions[position]!;
+        const rewritten = maintainIndexes(statement, asWritten as Cluster | Reindex, open);
+        if (rewritten !== undefined) {
+          if (since !== undefined) {
+            for (const table of rewritten) {
+              gaveStorage(storageId(table), position);
+            }
+          }
+          applied?.();
+        }
+        concluded?.();
         locate(before, position);
         continue;
       }

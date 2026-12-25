@@ -82,6 +82,9 @@ export interface IndexProperties {
 type Properties = IndexProperties;
 
 /** The index `ALTER INDEX` finds: a plain index, or the index of a key constraint. */
+/** An index of the structure: a plain one, or that of a key constraint. */
+export type IndexEntry = Found;
+
 type Found =
   | { readonly index: DatabaseIndex; readonly kind: "plain"; readonly table: string }
   | { readonly constraint: NamedConstraint; readonly kind: "key"; readonly table: DatabaseTable };
@@ -505,14 +508,59 @@ export const dependIndex = (
   return undefined;
 };
 
+/** The plain indexes of the relation `key`, then those of the keys of `table`. */
+export const indexEntriesOf = (
+  state: Structure,
+  key: string,
+  table: DatabaseTable | undefined,
+): readonly IndexEntry[] => [
+  ...(state.tableIndexes.get(key) ?? []).map((index): Found => ({
+    index,
+    kind: "plain",
+    table: key,
+  })),
+  ...(table === undefined
+    ? []
+    : namedConstraints(table).flatMap((constraint): Found[] =>
+        constraint.constraint !== undefined && hasOwnIndex(constraint.kind)
+          ? [{ constraint, kind: "key", table }]
+          : [],
+      )),
+];
+
+/** The index a statement names, why it names none, or `undefined` when nothing has the name. */
+export const findIndex = (
+  state: Structure,
+  statement: { readonly name: string; readonly schema?: string },
+): IndexEntry | Refusal | undefined => find(state, statement);
+
+/** Moves the index to `tablespace`, as `ALTER INDEX … SET TABLESPACE` does. */
+export const moveIndex = (state: Structure, found: IndexEntry, tablespace: string): void => {
+  const next = applyAction(
+    found,
+    { _tag: "SetTablespace", tablespace },
+    propertiesOf(found),
+    indexEntryName(found),
+  );
+  if (!("reason" in next)) {
+    store(state, found, next);
+  }
+};
+
+export const indexEntryName = (found: IndexEntry): string =>
+  found.kind === "plain" ? found.index.name : found.constraint.name;
+
 /** The identity of an index of `found`. */
 const identityOf = (found: Found, state: Structure): TableIdentity =>
   relationIdentity(
     found.kind === "plain"
       ? indexHolder(state, found.table).identity.schema
       : found.table.identity.schema,
-    found.kind === "plain" ? found.index.name : found.constraint.name,
+    indexEntryName(found),
   );
+
+export const indexEntryIdentity = (state: Structure, found: IndexEntry): TableIdentity =>
+  identityOf(found, state);
 
 /**
  * The indexes `ALTER INDEX ALL IN TABLESPACE` moves: the plain indexes and the indexes of keys of
@@ -536,21 +584,7 @@ const movedBy = (
     if (!ownedByAny(options, statement.owners)) {
       continue;
     }
-    const founds: Found[] = [
-      ...(state.tableIndexes.get(key) ?? []).map((index): Found => ({
-        index,
-        kind: "plain",
-        table: key,
-      })),
-      ...(table === undefined
-        ? []
-        : namedConstraints(table).flatMap((constraint): Found[] =>
-            constraint.constraint !== undefined && hasOwnIndex(constraint.kind)
-              ? [{ constraint, kind: "key", table }]
-              : [],
-          )),
-    ];
-    for (const found of founds) {
+    for (const found of indexEntriesOf(state, key, table)) {
       const properties = propertiesOf(found);
       if ((properties.tablespace ?? defaultTablespace) === statement.tablespace) {
         moved.push({ found, properties });
@@ -672,10 +706,6 @@ export const resetRebuiltIndexes = (state: Structure, key: string, column: strin
 const tableOf = (state: Structure, found: Found): DatabaseTable | undefined =>
   found.kind === "plain" ? state.relations.get(found.table) : found.table;
 
-/** The name of the index `found`. */
-const nameOf = (found: Found): string =>
-  found.kind === "plain" ? found.index.name : found.constraint.name;
-
 /**
  * `ALTER INDEX parent ATTACH PARTITION child` (ADR 0056 Decision 5.5; `ATExecAttachPartitionIdx`,
  * checked natively). The parent must be an index of a partitioned table and the child an index of
@@ -711,7 +741,7 @@ export const attachPartitionIndex = (
   }
   const refuse = () =>
     incompatible(
-      `cannot attach index "${nameOf(child)}" as a partition of index "${nameOf(parent)}"`,
+      `cannot attach index "${indexEntryName(child)}" as a partition of index "${indexEntryName(parent)}"`,
     );
   const childTable = tableOf(state, child);
   if (childTable === undefined) {
@@ -771,7 +801,7 @@ export const attachPartitionIndex = (
     // attachment on plain indexes only (a key's index is its constraint).
     return refusal(
       NotModelledYet,
-      `the index "${nameOf(child)}" of a constraint cannot be attached to the plain index "${nameOf(parent)}": the model holds no attachment of a constraint's index to a plain one yet`,
+      `the index "${indexEntryName(child)}" of a constraint cannot be attached to the plain index "${indexEntryName(parent)}": the model holds no attachment of a constraint's index to a plain one yet`,
     );
   }
   // A plain index never matches the index of a key.

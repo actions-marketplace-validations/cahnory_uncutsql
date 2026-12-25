@@ -6,6 +6,7 @@ import { isRecord } from "@uncutsql/core/utils";
 
 import type { Statement } from "../codecs/schema.ts";
 import type { LockTable } from "../codecs/session-data.ts";
+import { namedConstraints } from "../migration/names.ts";
 import { relationKindOf } from "./alterations.ts";
 import type { Refusal, Structure } from "./alterations.ts";
 import { relationIdentity } from "./identity.ts";
@@ -128,6 +129,20 @@ export const usesTemporaries = (
   // With nothing to drop, `DISCARD TEMP` opens no temporary relation.
   if (dropsTemporaries(statement)) {
     return temporaries.size > 0 || sequences.size > 0;
+  }
+  // `CLUSTER` names its table apart, and `REINDEX INDEX` a temporary index.
+  if (
+    (statement._tag === "Cluster" &&
+      statement.table !== undefined &&
+      temporaryOf(temporaries, statement.schema, statement.table) !== undefined) ||
+    (statement._tag === "Reindex" &&
+      statement.kind === "INDEX" &&
+      (statement.schema === undefined || statement.schema === temporarySchema) &&
+      [...temporaries.values()].some(({ table }) =>
+        namedConstraints(table).some((item) => item.name === statement.name),
+      ))
+  ) {
+    return true;
   }
   const named = ({ name, schema }: Readonly<Record<string, unknown>>): boolean =>
     typeof name === "string" &&

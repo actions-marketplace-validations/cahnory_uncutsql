@@ -15,6 +15,7 @@ import type { Statement } from "../codecs/schema.ts";
 import { binaryCoercible } from "../migration/casts.ts";
 import { derivedIndexName, namedConstraints } from "../migration/names.ts";
 import { indexTablespaceOf, movedIndexes } from "./alter-index.ts";
+import { indexEntryIdentity } from "./alter-index.ts";
 import { applicationOrder, reachedTables } from "./alter-order.ts";
 import { typeContains } from "./alter-types.ts";
 import {
@@ -30,6 +31,7 @@ import { domainChecks, notNullOf } from "./domains.ts";
 import { isForeignTable } from "./foreign-tables.ts";
 import { callableFunctions } from "./functions.ts";
 import { defaultNamespace, relationIdentity } from "./identity.ts";
+import { clustered, reindexed } from "./index-maintenance.ts";
 import { treeDescendantKeys } from "./inheritance.ts";
 import { isPartitioned } from "./partitioning.ts";
 import { partitionKeys, partitionLinkOf } from "./partitions.ts";
@@ -678,6 +680,37 @@ export const structureCosts = (
         unionCosts(
           rewritten.flatMap((table) => [...tableLock(table), { _tag: "Rewrite", table } as const]),
         );
+    }
+    // `CLUSTER` rewrites each table it reaches under ACCESS EXCLUSIVE.
+    case "Cluster": {
+      const { schema, table } = statement;
+      const rewritten =
+        table !== undefined && temporaryOf(temporaries, schema, table)
+          ? []
+          : clustered(structure, statement).map((item) => item.table);
+      return () =>
+        unionCosts(
+          rewritten.flatMap((item) => [
+            ...tableLock(item),
+            { _tag: "Rewrite", table: item } as const,
+          ]),
+        );
+    }
+    // `REINDEX` without `CONCURRENTLY` takes SHARE on each table and ACCESS EXCLUSIVE on each
+    // index it builds (checked natively).
+    case "Reindex": {
+      const { concurrently, kind, name, schema } = statement;
+      const temporary =
+        (kind === "TABLE" || kind === "INDEX") && temporaryOf(temporaries, schema, name!);
+      const relations = concurrently || temporary ? [] : reindexed(structure, statement);
+      const items = relations.flatMap(({ indexes, table }): CostItem[] => [
+        ...locks([[table, "SHARE"]]),
+        ...indexes.flatMap((entry): CostItem[] => {
+          const index = indexEntryIdentity(structure, entry);
+          return [...tableLock(index), { _tag: "IndexBuild", index: index.name, table }];
+        }),
+      ]);
+      return () => unionCosts(items);
     }
     case "CreateTable": {
       const key = keyOf(statement.schema, statement.name);

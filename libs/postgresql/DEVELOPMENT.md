@@ -6615,7 +6615,7 @@ Known limits, besides C8:
 
 Known limits, besides C8:
 
-- `FREEZE` is accepted after every `ALTER COLUMN … TYPE`, also one PostgreSQL does not rewrite for, and after a data statement whose writes are not known (a declared volatile function, an `INSTEAD OF` trigger). `CLUSTER` is not read yet: PGS-06 records it.
+- `FREEZE` is accepted after every `ALTER COLUMN … TYPE`, also one PostgreSQL does not rewrite for, and after a data statement whose writes are not known (a declared volatile function, an `INSTEAD OF` trigger). `CLUSTER` counts as a rewrite of its tables.
 - In `WHERE`, the result type is not checked (42804), a declared set-returning function is not refused, and name errors are worded as in other data statements.
 - A column list on a sequence is not checked: the kind is refused.
 
@@ -6681,3 +6681,19 @@ Limits:
 - A foreign table whose wrapper has no handler is accepted by `ANALYZE`, which PostgreSQL refuses (55000).
 - The AST holds the last of an option written twice and no option order: an earlier out-of-range value is not refused, and with two out-of-range options the `PARALLEL` refusal is given.
 - A catalog relation is `UndeclaredTable` unless declared external, as for queries; so is the index of a temporary table.
+
+### CLUSTER and REINDEX (PGS-06-5)
+
+`model/index-maintenance.ts` holds the targets, checks and effects, which the costs share. Tests: `tests/maintenance.test.ts`, `tests/native/maintenance.ts`, runs shared in `tests/maintenance-runs.ts`.
+
+- Block order (checked natively), narrower than M4's "before anything else": `CONCURRENTLY` first; the tablespace lookup before the refusal of `SCHEMA`, `DATABASE` and `SYSTEM`; on a partitioned table, `CLUSTER … USING` is refused once the index name is found, before the checks of the index.
+- `REINDEX (TABLESPACE …)` moves leaf indexes, never a partitioned index. `DATABASE` moves every index; `SYSTEM` moves none and accepts `pg_global`. `pg_global` is refused only when an index is rebuilt. `CONCURRENTLY` skips exclusion indexes (refused when named by `INDEX`); a temporary table is rebuilt without it.
+- Costs: `CLUSTER` locks and rewrites tables; `REINDEX` without `CONCURRENTLY` takes `SHARE` on each table and `ACCESS EXCLUSIVE` on each index, whose lock item names the index, and builds it.
+- Breaking: `CLUSTER` and `REINDEX` are no longer `NotModelledYet`.
+
+Limits:
+
+- The language service resolves and completes the table names only; index, schema and tablespace names are reported by replay, as for `ALTER INDEX`.
+- `REINDEX DATABASE name` and `SYSTEM name` accept any name.
+- `CLUSTER` of an external table records nothing: `CLUSTER table` without `USING` is refused (its clustering index is not declared). Its indexes are not reindexed, and it costs nothing.
+- TOAST indexes are not modelled. A catalog relation is undeclared unless declared external.
