@@ -1833,6 +1833,47 @@ export const readInvalidIndexes = (
     })),
   );
 
+/**
+ * The invalid indexes of `relations` and of their TOAST tables, whatever their schema; `droppable`
+ * says whether the connected role may name the index's schema, which `pg_toast` denies to others
+ * than superusers.
+ */
+export const readInvalidIndexesOn = (
+  session: PostgresSession,
+  relations: readonly IndexName[],
+): Effect.Effect<
+  readonly (IndexName & { readonly droppable: boolean })[],
+  PostgresExecutionError
+> => {
+  if (!relations.length) {
+    return Effect.succeed([]);
+  }
+  const names = relations.map(({ name, schema }) => `(${literal(schema)}, ${literal(name)})`);
+  return Effect.map(
+    catalogQuery(
+      session,
+      "invalid indexes of a step",
+      `WITH reached AS (
+        SELECT c.oid, c.reltoastrelid FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE (n.nspname, c.relname) IN (${names.join(", ")}))
+      SELECT n.nspname AS schema, i.relname AS name,
+        has_schema_privilege(n.oid, 'USAGE') AS droppable
+      FROM pg_index x
+      JOIN pg_class i ON i.oid = x.indexrelid
+      JOIN pg_namespace n ON n.oid = i.relnamespace
+      WHERE i.relkind = 'i' AND NOT (x.indisvalid AND x.indisready AND x.indislive)
+        AND x.indrelid IN (SELECT oid FROM reached UNION ALL SELECT reltoastrelid FROM reached)
+      ORDER BY 1, 2`,
+    ),
+    (rows) =>
+      rows.map((row) => ({
+        droppable: row["droppable"] === true,
+        name: String(row["name"]),
+        schema: String(row["schema"]),
+      })),
+  );
+};
+
 /** The names of every user namespace, managed or not. */
 export const listUserNamespaces = (
   session: PostgresSession,

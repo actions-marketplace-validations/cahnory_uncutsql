@@ -80,8 +80,8 @@ export const stepOutcome = (statement: Statement): StepOutcome => {
     case "Cluster":
       return { target: { kind: "cluster", statement } };
     case "Reindex":
-      return statement.concurrently === true
-        ? refused("REINDEX ... CONCURRENTLY is not supported yet")
+      return statement.concurrently === true && statement.kind === "SYSTEM"
+        ? refused("cannot reindex system catalogs concurrently")
         : { target: { kind: "reindex", statement } };
     case "AlterTable":
       return alterTable(statement);

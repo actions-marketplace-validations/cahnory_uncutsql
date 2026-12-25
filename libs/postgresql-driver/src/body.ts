@@ -144,7 +144,9 @@ export const bodyRefusal = (statement: Statement): string | undefined => {
       return statement.table === undefined ? step("CLUSTER without a table") : undefined;
     case "Reindex":
       if (statement.concurrently === true) {
-        return noTransactionBlock("REINDEX ... CONCURRENTLY");
+        return statement.kind === "SYSTEM"
+          ? "cannot reindex system catalogs concurrently"
+          : step("REINDEX ... CONCURRENTLY");
       }
       return statement.kind === "INDEX" || statement.kind === "TABLE"
         ? undefined

@@ -554,8 +554,8 @@ const connection = /session state of the driver's connection/;
 const copy =
   /write INSERT \.\.\. VALUES or INSERT \.\.\. SELECT; for pg_dump output, use --inserts/;
 const role = /changes the role of the later statements, and a migration runs as one role/;
-const block = (form: string) =>
-  new RegExp(`: ${form.replaceAll(".", "\\.")} cannot run in a transaction block: `);
+const block = (form: string, remedy = "") =>
+  new RegExp(`: ${form.replaceAll(".", "\\.")} cannot run in a transaction block: ${remedy}`);
 const direct = /write the statements directly/;
 const large = /large objects are outside the managed schema/;
 const external = /DECLARE EXTERNAL declares an object to replay/;
@@ -600,8 +600,12 @@ const refusedForms: readonly (readonly [string, RegExp])[] = [
   ["REINDEX SCHEMA app", block("REINDEX SCHEMA")],
   ["REINDEX DATABASE d", block("REINDEX DATABASE")],
   ["REINDEX SYSTEM", block("REINDEX SYSTEM")],
-  ["REINDEX INDEX CONCURRENTLY app.i", block("REINDEX ... CONCURRENTLY")],
-  ["REINDEX (CONCURRENTLY) TABLE app.t", block("REINDEX ... CONCURRENTLY")],
+  ["REINDEX INDEX CONCURRENTLY app.i", block("REINDEX ... CONCURRENTLY", "write it after COMMIT")],
+  [
+    "REINDEX (CONCURRENTLY) TABLE app.t",
+    block("REINDEX ... CONCURRENTLY", "write it after COMMIT"),
+  ],
+  ["REINDEX SYSTEM CONCURRENTLY", /cannot reindex system catalogs concurrently/],
   ["CREATE INDEX CONCURRENTLY i ON app.account (name)", block("CREATE INDEX CONCURRENTLY")],
   ["CREATE UNIQUE INDEX CONCURRENTLY i ON app.t (a)", block("CREATE INDEX CONCURRENTLY")],
   ["DROP INDEX CONCURRENTLY IF EXISTS app.i", block("DROP INDEX CONCURRENTLY")],
@@ -919,6 +923,10 @@ test("VACUUM, ANALYZE, CLUSTER and REINDEX are steps in every form", () => {
     ["REINDEX DATABASE", "reindex"],
     ["REINDEX SYSTEM", "reindex"],
     ["REINDEX (CONCURRENTLY false) TABLE app.t", "reindex"],
+    ["REINDEX INDEX CONCURRENTLY app.i", "reindex"],
+    ["REINDEX (CONCURRENTLY) TABLE app.t", "reindex"],
+    ["REINDEX SCHEMA CONCURRENTLY app", "reindex"],
+    ["REINDEX DATABASE CONCURRENTLY", "reindex"],
     ["DROP INDEX CONCURRENTLY app.i RESTRICT", "drop"],
   ];
   const { steps } = parsed(`BEGIN; COMMIT; ${kinds.map(([step]) => `${step};`).join("\n")}`);
@@ -964,8 +972,7 @@ test("every other statement is refused after COMMIT, by position", () => {
     "DROP INDEX CONCURRENTLY IF EXISTS app.i",
     "DROP INDEX CONCURRENTLY app.i CASCADE",
     "DROP INDEX CONCURRENTLY app.i, app.j",
-    "REINDEX INDEX CONCURRENTLY app.i",
-    "REINDEX (CONCURRENTLY) TABLE app.t",
+    "REINDEX SYSTEM CONCURRENTLY",
     "ALTER TABLE app.p DETACH PARTITION app.c CONCURRENTLY",
     "ALTER TABLE app.p DETACH PARTITION app.c FINALIZE",
     "ALTER TABLE app.p DETACH PARTITION app.c",
@@ -988,7 +995,7 @@ test("every other statement is refused after COMMIT, by position", () => {
 
 test("a refused step names its reason", () => {
   for (const [statement, reason] of [
-    ["REINDEX INDEX CONCURRENTLY app.i", /REINDEX \.\.\. CONCURRENTLY is not supported yet: /],
+    ["REINDEX SYSTEM CONCURRENTLY", /cannot reindex system catalogs concurrently: /],
     [
       "ALTER TABLE app.p DETACH PARTITION app.c CONCURRENTLY",
       /DETACH PARTITION \.\.\. CONCURRENTLY is not supported yet: /,

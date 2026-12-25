@@ -1,6 +1,6 @@
 // The maintenance steps after COMMIT (ADR 0075 Decision 14): VACUUM, ANALYZE, CLUSTER and REINDEX
-// run, are recorded, resume and replay as `adopt` runs them. The environment variables of
-// `native.test.ts` apply.
+// run, are recorded, resume and replay as `adopt` runs them; what an interrupted
+// `REINDEX … CONCURRENTLY` leaves is dropped. The environment variables of `native.test.ts` apply.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
@@ -12,10 +12,16 @@ import type { MigrationSource } from "@uncutsql/core";
 import { dialect } from "@uncutsql/postgresql";
 import { nativeServer } from "@uncutsql/postgresql/native-testing";
 
-import { applyMigrations } from "../src/index.ts";
+import { applyMigrations, rollbackMigration } from "../src/index.ts";
 import { replay, withReplayDatabase } from "../src/replay.ts";
 import { historyRows, rowsOf, verify } from "./migrations.ts";
-import { progressRows, whileHeld, withLockTimeout, withTablespace } from "./sessions.ts";
+import {
+  progressRows,
+  waitingBackend,
+  whileHeld,
+  withLockTimeout,
+  withTablespace,
+} from "./sessions.ts";
 
 const server = nativeServer();
 
@@ -209,4 +215,176 @@ test(
         space,
       );
     }),
+);
+
+/** A table with a TOAST index. */
+const toasted = [
+  "CREATE TABLE public.d (id integer CONSTRAINT d_pkey PRIMARY KEY, body text)",
+  "CREATE INDEX d_body ON public.d (body)",
+  "CREATE TABLE public.u (a integer)",
+];
+
+/** Another session's write, which a concurrent rebuild of `d` waits for. */
+const writing = "INSERT INTO public.d VALUES (100, 'held')";
+
+const invalidIndexes = (client: pg.Client) =>
+  column(
+    client,
+    `SELECT c.relname::text FROM pg_index x JOIN pg_class c ON c.oid = x.indexrelid
+    WHERE NOT (x.indisvalid AND x.indisready AND x.indislive) ORDER BY 1`,
+  );
+
+/** The leftover names without the OID of a TOAST table. */
+const leftovers = async (client: pg.Client) =>
+  (await invalidIndexes(client)).map((name) => String(name).replace(/toast_\d+/, "toast_N"));
+
+test("REINDEX CONCURRENTLY runs after COMMIT and replays", { skip: server.skip }, (context) =>
+  withTablespace(server, space, context, async (client) => {
+    const target = await urlOf(client);
+    const declarations = [`DECLARE EXTERNAL TABLESPACE ${space};`];
+    const sources = [
+      migration(1, tables),
+      migration(
+        2,
+        ["INSERT INTO public.p VALUES (1, 2), (11, 3)"],
+        [
+          "REINDEX INDEX CONCURRENTLY public.t_a",
+          "REINDEX TABLE CONCURRENTLY public.p",
+          `REINDEX (TABLESPACE ${space}) TABLE CONCURRENTLY public.t`,
+          "REINDEX SCHEMA CONCURRENTLY public",
+          "REINDEX DATABASE CONCURRENTLY",
+        ],
+      ),
+    ];
+    assert.deepEqual((await apply(target, sources, declarations)).appliedIds, [1, 2]);
+    assert.deepEqual(await progressRows(client), []);
+    assert.deepEqual(await invalidIndexes(client), []);
+    assert.deepEqual(await indexesIn(client), ["t_a", "t_pkey"]);
+    await replaysAs(client, sources);
+  }),
+);
+
+test(
+  "an interrupted REINDEX CONCURRENTLY resumes without its leftovers",
+  { skip: server.skip },
+  () =>
+    server.withDatabase(async (client) => {
+      const target = await urlOf(client);
+      const sources = [
+        migration(1, toasted),
+        migration(2, [], ["REINDEX INDEX CONCURRENTLY public.d_body"]),
+      ];
+      await apply(target, sources.slice(0, 1));
+      // The cleanup waits for the same session, so it fails too.
+      await whileHeld(target, writing, () =>
+        assert.rejects(
+          apply(withLockTimeout(target, "300ms"), sources),
+          /stopped at statement 3 of 3 .*lock timeout\..* The invalid index public\.d_body_ccnew remains; the next apply drops it\. Run apply again/,
+        ),
+      );
+      assert.deepEqual(await leftovers(client), ["d_body_ccnew"]);
+
+      // Invalid indexes that the step did not leave are refused while it is unfinished.
+      await client.query("INSERT INTO public.u VALUES (1), (1)");
+      for (const name of ["u_bad", "u_a_ccnew"]) {
+        await assert.rejects(
+          client.query(`CREATE UNIQUE INDEX CONCURRENTLY ${name} ON public.u (a)`),
+        );
+        await assert.rejects(
+          apply(target, sources),
+          new RegExp(`index public\\.${name} is invalid`),
+        );
+        await client.query(`DROP INDEX public.${name}`);
+      }
+      assert.deepEqual((await apply(target, sources)).appliedIds, [2]);
+      assert.deepEqual(await progressRows(client), []);
+      assert.deepEqual(await invalidIndexes(client), []);
+      await replaysAs(client, sources);
+    }),
+);
+
+test(
+  "a cancelled REINDEX TABLE CONCURRENTLY drops its leftovers at once, TOAST ones included",
+  { skip: server.skip },
+  () =>
+    server.withDatabase(async (client) => {
+      const target = await urlOf(client);
+      const sources = [
+        migration(1, toasted),
+        migration(2, [], ["REINDEX TABLE CONCURRENTLY public.d"]),
+      ];
+      await apply(target, sources.slice(0, 1));
+      let failed: Promise<void> | undefined;
+      // The cleanup waits for the writer, which commits once the step is cancelled.
+      await whileHeld(target, writing, async () => {
+        failed = assert.rejects(
+          apply(target, sources),
+          /canceling statement due to user request\..* The invalid indexes pg_toast\.pg_toast_\d+_index_ccnew, public\.d_body_ccnew, public\.d_pkey_ccnew were dropped\. Run apply again/,
+        );
+        const pid = await waitingBackend(client, "REINDEX");
+        await client.query("SELECT pg_cancel_backend($1)", [pid]);
+      });
+      await failed;
+      assert.deepEqual(await invalidIndexes(client), []);
+      assert.deepEqual((await apply(target, sources)).appliedIds, [2]);
+      await replaysAs(client, sources);
+    }),
+);
+
+test(
+  "a role without USAGE on pg_toast leaves the TOAST leftover and completes",
+  { skip: server.skip },
+  () =>
+    server.withDatabase(async (client) => {
+      const role = `uncutsql_reindex_${process.pid}`;
+      await client.query(`CREATE ROLE ${role}`);
+      try {
+        await client.query(`GRANT CREATE ON SCHEMA public TO ${role}`);
+        const url = await urlOf(client);
+        const target = `${url}${url.includes("?") ? "&" : "?"}options=${encodeURIComponent(`-c role=${role}`)}`;
+        const sources = [
+          migration(1, toasted),
+          migration(2, [], ["REINDEX TABLE CONCURRENTLY public.d"]),
+        ];
+        await apply(target, sources.slice(0, 1));
+        await whileHeld(url, writing, () =>
+          assert.rejects(
+            apply(withLockTimeout(url, "300ms") + encodeURIComponent(` -c role=${role}`), sources),
+            /The invalid indexes public\.d_body_ccnew, public\.d_pkey_ccnew remain; the next apply drops them\. The invalid index pg_toast\.pg_toast_\d+_index_ccnew remains: only a role with USAGE on schema pg_toast can drop it\./,
+          ),
+        );
+        assert.deepEqual((await apply(target, sources)).appliedIds, [2]);
+        assert.deepEqual(await leftovers(client), ["pg_toast_N_index_ccnew"]);
+      } finally {
+        await client.query(`DROP OWNED BY ${role}`);
+        await client.query(`DROP ROLE ${role}`);
+      }
+    }),
+);
+
+test("an interrupted REINDEX CONCURRENTLY of a down script resumes", { skip: server.skip }, () =>
+  server.withDatabase(async (client) => {
+    const target = await urlOf(client);
+    const sources = [
+      migration(1, toasted),
+      migrationSource({
+        down: "BEGIN;\nCOMMIT;\nREINDEX INDEX CONCURRENTLY public.d_body;\n",
+        id: 2,
+        up: "BEGIN;\nCOMMIT;\n",
+      }),
+    ];
+    await apply(target, sources);
+    const before = await modelOf(sources.slice(0, 1), []);
+    const down = (url: string) =>
+      Effect.runPromise(rollbackMigration(url, sources, before, verify));
+    await whileHeld(target, writing, () =>
+      assert.rejects(
+        down(withLockTimeout(target, "300ms")),
+        /The rollback of migration 2 stopped .* public\.d_body_ccnew remains; the next down drops it\. Run down again/,
+      ),
+    );
+    assert.equal((await down(target)).rolledBackId, 2);
+    assert.deepEqual(await invalidIndexes(client), []);
+    assert.deepEqual(await progressRows(client), []);
+  }),
 );

@@ -22,7 +22,8 @@ CREATE MATERIALIZED VIEW app.m AS SELECT a FROM app.plain;
 CREATE INDEX m_a ON app.m (a);
 CLUSTER app.m USING m_a;
 CREATE TABLE public.other (a integer);
-CREATE INDEX other_a ON public.other (a);`)
+CREATE INDEX other_a ON public.other (a);
+CREATE TABLE public.x (r int4range, CONSTRAINT x_r EXCLUDE USING gist (r WITH &&));`)
     .pipe(Effect.flatMap(dialect.toDatabaseSchema)),
 );
 
@@ -66,4 +67,12 @@ test("CLUSTER reaches each relation with the index it sorts by", () => {
   assert.deepEqual(clustered("CLUSTER app.p USING p_pkey"), ["app.p11 p11_pkey", "app.p2 p2_pkey"]);
   assert.deepEqual(clustered("CLUSTER app.m"), ["app.m m_a"]);
   assert.deepEqual(clustered("CLUSTER"), ["app.m m_a"]);
+});
+
+test("REINDEX CONCURRENTLY skips exclusion indexes and reaches relations without any", () => {
+  assert.deepEqual(reindexed("REINDEX TABLE x"), ["public.x_r"]);
+  assert.deepEqual(reindexed("REINDEX TABLE CONCURRENTLY x"), []);
+  assert.deepEqual(reach("REINDEX TABLE CONCURRENTLY x").relations, [
+    { name: "x", schema: "public" },
+  ]);
 });

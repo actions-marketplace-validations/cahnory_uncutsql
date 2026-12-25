@@ -566,6 +566,8 @@ export interface MaintenanceReach {
   }[];
   /** The indexes `REINDEX` rebuilds. */
   readonly reindexed: readonly { readonly name: string; readonly schema: string }[];
+  /** The relations `REINDEX` reaches, those without an index included. */
+  readonly relations: readonly { readonly name: string; readonly schema: string }[];
 }
 
 /** What `statement` reaches in the canonical `model`; expressions are not read. */
@@ -574,6 +576,9 @@ export const maintenanceReach = (
   statement: Cluster | Reindex,
 ): MaintenanceReach => {
   const state = modelStructure(model);
+  const rebuilt = statement._tag === "Cluster" ? [] : reindexed(state, statement);
+  // `CONCURRENTLY` skips the indexes of exclusion constraints.
+  const concurrent = statement._tag === "Reindex" && statement.concurrently === true;
   return statement._tag === "Cluster"
     ? {
         clustered: clustered(state, statement).map(({ index, table }) => ({
@@ -582,14 +587,18 @@ export const maintenanceReach = (
           schema: table.schema ?? "public",
         })),
         reindexed: [],
+        relations: [],
       }
     : {
         clustered: [],
-        reindexed: reindexed(state, statement).flatMap(({ indexes, table }) =>
-          indexes.map((entry) => ({
-            name: indexEntryName(entry),
-            schema: table.schema ?? "public",
-          })),
+        reindexed: rebuilt.flatMap(({ indexes, table }) =>
+          indexes
+            .filter((entry) => !concurrent || !isExclusion(entry))
+            .map((entry) => ({ name: indexEntryName(entry), schema: table.schema ?? "public" })),
         ),
+        relations: rebuilt.map(({ table }) => ({
+          name: table.name,
+          schema: table.schema ?? "public",
+        })),
       };
 };

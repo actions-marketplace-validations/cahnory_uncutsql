@@ -68,10 +68,21 @@ import {
   updateProgress,
 } from "./history.ts";
 import type { History, HistorySession, HistoryState, Progress } from "./history.ts";
-import { inspectRefusals, quoteIdent, readInvalidIndexes } from "./inspect.ts";
+import {
+  inspectRefusals,
+  quoteIdent,
+  readInvalidIndexes,
+  readInvalidIndexesOn,
+} from "./inspect.ts";
 import { omissionOfRefusal } from "./omissions.ts";
-import { differsMessage, exemptIndexes, resumption } from "./progress.ts";
-import type { ObjectName, ProgressState } from "./progress.ts";
+import {
+  differsMessage,
+  exemptIndexes,
+  leftoverRelations,
+  leftoversOf,
+  resumption,
+} from "./progress.ts";
+import type { ObjectName, ProgressState, StepTarget } from "./progress.ts";
 import { checkPrefix, redacted, replay, replayScripts, withReplayDatabase } from "./replay.ts";
 import type { ReplayScript } from "./replay.ts";
 import { heldObjects, withHeldLists } from "./scope.ts";
@@ -268,6 +279,61 @@ const isInvalidIndex = (session: HistorySession, index: ObjectName) =>
     ([row]) => row?.["invalid"] === true,
   );
 
+/** The invalid indexes a step left: those to drop, and those the connected role cannot name. */
+interface Leftovers {
+  readonly drop: readonly ObjectName[];
+  readonly kept: readonly ObjectName[];
+}
+
+/**
+ * The leftovers of `REINDEX … CONCURRENTLY` at step `k` (planner decision Y4).
+ */
+const reindexLeftovers = (
+  session: HistorySession,
+  recorded: ProgressState,
+  targets: readonly StepTarget[],
+  k: number,
+) =>
+  Effect.map(
+    readInvalidIndexesOn(session, leftoverRelations(recorded.snapshot, targets, k)),
+    (invalid): Leftovers => {
+      const found = leftoversOf(recorded, invalid);
+      return {
+        drop: found.filter((index) => index.droppable),
+        kept: found.filter((index) => !index.droppable),
+      };
+    },
+  );
+
+/** What the failed step `k` left invalid: the index of a `CREATE`, or leftovers of a `REINDEX`. */
+const leftBehind = (
+  session: HistorySession,
+  recorded: ProgressState,
+  targets: readonly StepTarget[],
+  k: number,
+): Effect.Effect<Leftovers, PostgresExecutionError> => {
+  const target = targets[k]!;
+  return target.kind === "create"
+    ? Effect.map(isInvalidIndex(session, target.index), (invalid) => ({
+        drop: invalid ? [target.index] : [],
+        kept: [],
+      }))
+    : reindexLeftovers(session, recorded, targets, k);
+};
+
+/** "The invalid index s.a was dropped." and its plural, followed by what `rest` says. */
+const invalidIndexSentence = (
+  indexes: readonly ObjectName[],
+  verbs: readonly [string, string],
+  rest: (object: string) => string = () => "",
+): string => {
+  if (!indexes.length) {
+    return "";
+  }
+  const one = indexes.length === 1;
+  return ` The invalid ${one ? "index" : "indexes"} ${indexes.map(indexName).join(", ")} ${verbs[one ? 0 : 1]}${rest(one ? "it" : "them")}.`;
+};
+
 /** "Migration 3 is partly applied (statements 1–6 of 8)" and its rollback counterpart. */
 const describeProgress = (progress: Progress, migrations: readonly MigrationSource[]) =>
   Effect.gen(function* () {
@@ -392,8 +458,8 @@ type Pending =
     }
   | { readonly id: number; readonly kind: "applied" }
   | {
-      /** The invalid index left by step `from + 1`, dropped before it runs again. */
-      readonly dropInvalid?: ObjectName;
+      /** The invalid indexes left by step `from + 1`, dropped before it runs again. */
+      readonly dropInvalid?: readonly ObjectName[];
       readonly from: number;
       readonly history: History;
       readonly kind: "steps";
@@ -495,8 +561,14 @@ const runMigrations = <V extends Error, RV>(
         return next;
       });
 
-    /** The failure of step `k` (from 0): its message, the cleanup of its invalid index. */
-    const stepFailure = (session: HistorySession, id: number, script: Script, k: number) =>
+    /** The failure of step `k` (from 0): its message, the cleanup of its invalid indexes. */
+    const stepFailure = (
+      session: HistorySession,
+      id: number,
+      script: Script,
+      k: number,
+      recorded: ProgressState,
+    ) =>
       Effect.fnUntraced(function* (cause: unknown) {
         const step = script.steps[k]!;
         const { total } = spanOf(script, k);
@@ -509,19 +581,33 @@ const runMigrations = <V extends Error, RV>(
         const remedy = `Run ${verb} again to resume at statement ${step.number}.`;
         // Recorded first, in case the cleanup outlives the client.
         yield* Effect.ignore(recordProgressError(session, id, `${head} ${remedy}`));
-        let cleanup = "";
-        if (step.target.kind === "create") {
-          const index = step.target.index;
-          if (yield* Effect.orElseSucceed(isInvalidIndex(session, index), () => false)) {
-            const dropped = yield* Effect.match(dropConcurrently(session, index), {
-              onFailure: () => false,
-              onSuccess: () => true,
-            });
-            cleanup = dropped
-              ? ` The invalid index ${indexName(index)} was dropped.`
-              : ` The invalid index ${indexName(index)} remains; the next ${verb} drops it.`;
-          }
+        const targets = script.steps.map((each) => each.target);
+        const left = yield* Effect.orElseSucceed(leftBehind(session, recorded, targets, k), () => ({
+          drop: [],
+          kept: [],
+        }));
+        const dropped: ObjectName[] = [];
+        const remaining: ObjectName[] = [];
+        for (const index of left.drop) {
+          const done = yield* Effect.match(dropConcurrently(session, index), {
+            onFailure: () => false,
+            onSuccess: () => true,
+          });
+          (done ? dropped : remaining).push(index);
         }
+        const cleanup = [
+          invalidIndexSentence(dropped, ["was dropped", "were dropped"]),
+          invalidIndexSentence(
+            remaining,
+            ["remains", "remain"],
+            (object) => `; the next ${verb} drops ${object}`,
+          ),
+          invalidIndexSentence(
+            left.kept,
+            ["remains", "remain"],
+            (object) => `: only a role with USAGE on schema pg_toast can drop ${object}`,
+          ),
+        ].join("");
         const message = `${head}${cleanup} ${remedy}`;
         yield* Effect.ignore(recordProgressError(session, id, message));
         return yield* Effect.fail(
@@ -600,8 +686,14 @@ const runMigrations = <V extends Error, RV>(
                 // The live state is compared with the progress row, not the tip.
                 const scope = scopeOf(progress.state, desired.externals);
                 const invalid = yield* readInvalidIndexes(session, scope);
+                const { drop: leftovers } = yield* reindexLeftovers(
+                  session,
+                  progress.state,
+                  targets,
+                  done,
+                );
                 const actual = yield* inspect(session, scope, {
-                  exemptInvalidIndexes: exemptIndexes(targets, done),
+                  exemptInvalidIndexes: [...exemptIndexes(targets, done), ...leftovers],
                 });
                 if (down) {
                   yield* checkDownExternals(session, next);
@@ -615,6 +707,7 @@ const runMigrations = <V extends Error, RV>(
                   targets,
                   done,
                   invalid,
+                  leftovers,
                 );
                 if (decision.kind === "differs") {
                   return yield* fail(
@@ -759,8 +852,7 @@ const runMigrations = <V extends Error, RV>(
             yield* setUpSteps(session);
             stepSettings = true;
           }
-          if (first.dropInvalid !== undefined) {
-            const index = first.dropInvalid;
+          for (const index of first.dropInvalid ?? []) {
             yield* dropConcurrently(session, index).pipe(
               Effect.catch(
                 Effect.fnUntraced(function* (cause: unknown) {
@@ -779,7 +871,7 @@ const runMigrations = <V extends Error, RV>(
             yield* Effect.tryPromise({
               catch: (cause) => cause,
               try: () => session.query(step.sql),
-            }).pipe(Effect.catch(stepFailure(session, id, script, k)));
+            }).pipe(Effect.catch(stepFailure(session, id, script, k, first.recorded)));
             yield* updateProgress(session, id, k + 1);
           }
           // Completion: the history row is written only once the result is verified; a failure

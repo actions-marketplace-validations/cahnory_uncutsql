@@ -401,7 +401,7 @@ the first index with any of them false, before other refusals: "index public.ord
 invalid (a failed or interrupted concurrent build or drop): drop it with DROP INDEX CONCURRENTLY, or
 rebuild it with REINDEX INDEX CONCURRENTLY". Its third argument,
 `{ exemptInvalidIndexes: [{ schema, name }] }`, skips the refusal for the targets of an unfinished
-step. A partitioned index is never invalid: its completeness is derived (see "Partitions"). The model and the fingerprint do not
+step, and for the leftovers of its `REINDEX … CONCURRENTLY` (see "Steps and progress"). A partitioned index is never invalid: its completeness is derived (see "Partitions"). The model and the fingerprint do not
 change, and the external check keeps its own `indisvalid` test (`src/externals.ts`).
 
 ### Breaking changes
@@ -435,15 +435,27 @@ fingerprint (`notHistory` and `driverTables` in `src/inspect.ts`) and scripts (t
 prefix). The history table, its rows and `format_version` are unchanged. Migrations without steps
 never create it.
 
+**Leftovers of `REINDEX … CONCURRENTLY`** (planner decision Y4) are invalid indexes named `…_ccnew`
+or `…_ccold`, with an optional number, that are not in the recorded fingerprint and are on a
+relation the step reaches or on its TOAST table (`leftoverRelations`, `leftoversOf` in
+`src/progress.ts`; one query, `readInvalidIndexesOn`). The reach is that of the dialect on the
+recorded state, plus the table of an index an earlier `CREATE` step builds, plus the driver's own
+tables for `DATABASE` and `SCHEMA public`. A leftover in a schema the role has no `USAGE` on
+(`pg_toast`, unless superuser) is left.
+
 **Partial failure.** A failed step keeps `steps_done` and records `last_error`. A failed `CREATE`
-whose index is now invalid gets `DROP INDEX CONCURRENTLY` at once, best effort. The error sets
+whose index is now invalid, or the leftovers of a failed `REINDEX … CONCURRENTLY`, get
+`DROP INDEX CONCURRENTLY` at once, best effort. The error sets
 `statementNumber` and `statementCount` (numbered over the whole script, `BEGIN` being 1) and reads:
 "Migration 2 stopped at statement 4 of 4 (`…`): canceling statement due to lock timeout. Its
 transaction (statements 1–2) and statement 3 are committed. The invalid index public.b_x remains;
 the next apply drops it. Run apply again to resume at statement 4." followed by "Migration 1 was
 committed before this failure." when earlier files of the run committed. After a dropped invalid
 index it says "The invalid index public.b_x was dropped."; for `down`, "The rollback of migration
-N" and "Run down again". `checkpoint` keeps returning the last completed migration.
+N" and "Run down again". `checkpoint` keeps returning the last completed migration. Several indexes
+read "The invalid indexes public.a_ccnew, public.b_ccnew were dropped." or "… remain; the next apply
+drops them."; one that is left reads "The invalid index pg_toast.… remains: only a role with USAGE on
+schema pg_toast can drop it."
 
 **Resumption.** In the first transaction of every run, after the history check, `readProgress` reads
 the row. It must be in the run's direction and for the next file, with the same checksum. Otherwise
@@ -456,15 +468,16 @@ transaction and 0 of 1 statements after COMMIT". The pure rule `resumption` (`sr
 then compares the recorded and live states without what steps 1 to `c + 1` (`c = steps_done`) may
 change (below); a difference fails with ADR 0010's message, entries named `table s.n`,
 `view s.n`, a model member or `catalog <entry>`. Inspection exempts only the target of step
-`c + 1` from the invalid-index refusal (`exemptIndexes`). Step `c + 1` then:
+`c + 1` from the invalid-index refusal (`exemptIndexes`), and its droppable leftovers, which the
+comparison ignores. Step `c + 1` then:
 
 - `CREATE`: an invalid index of its name is dropped with `DROP INDEX CONCURRENTLY` after the
   transaction, then the step runs; a valid index of its name on its table is taken as its effect
   (a lost progress update), recorded, and the run continues at `c + 2`;
 - `DROP`: an absent index is its effect; otherwise the step runs again;
 - `COMMENT ON INDEX`: the same live comment (the AST's text, in any string form) is its effect;
-- `VACUUM`, `ANALYZE`, `CLUSTER`, `REINDEX`: nothing shows that it completed, so it runs again. No
-  cleanup is needed.
+- `VACUUM`, `ANALYZE`, `CLUSTER`, `REINDEX`: nothing shows that it completed, so it runs again,
+  after its leftovers are dropped with `DROP INDEX CONCURRENTLY`; a failed drop fails the run.
 
 **What a step may change** (ADR 0075 planner decision Y3). The index steps: their index and its
 comment, whole. `VACUUM`, `ANALYZE`: nothing. `CLUSTER`: the clustering index of the relations it
@@ -480,8 +493,9 @@ There is no abandonment: a partly applied up is completed by `apply`, a partly a
 
 - An older driver refuses a database that has the progress table: its introspection reads
   `__uncutsql_progress` as a user table in `public`.
-- `VACUUM`, `ANALYZE`, `CLUSTER` and `REINDEX` without `CONCURRENTLY` are accepted after
-  `COMMIT`. Steps are classified from the AST: `DROP INDEX CONCURRENTLY … RESTRICT` is accepted;
+- `VACUUM`, `ANALYZE`, `CLUSTER` and `REINDEX` are accepted after `COMMIT`, `CONCURRENTLY`
+  included except `REINDEX SYSTEM` ("cannot reindex system catalogs concurrently"). The body's
+  refusal of `REINDEX … CONCURRENTLY` ends with "write it after COMMIT". Steps are classified from the AST: `DROP INDEX CONCURRENTLY … RESTRICT` is accepted;
   `COMMENT ON INDEX … IS ''` is refused, as the dialect does not read it. A refusal after
   `COMMIT` may name its reason: "statement N is not allowed after COMMIT: <reason>: <excerpt>".
 - The body's refusals of `CREATE` and `DROP INDEX CONCURRENTLY`, `VACUUM`, `CLUSTER` without a table
@@ -1148,8 +1162,8 @@ Each statement after `COMMIT` is parsed the same way and classified by `stepOutc
 ADR 0075 planner decision Y1), under the same reserved names (`__uncutsql_progress` included). The
 steps are `CREATE [UNIQUE] INDEX CONCURRENTLY name` without `IF NOT EXISTS`; `DROP INDEX
 CONCURRENTLY schema.name`, one index, without `IF EXISTS` or `CASCADE`; `COMMENT ON INDEX`; and
-`VACUUM`, `ANALYZE`, `CLUSTER` and `REINDEX` without `CONCURRENTLY`, in every form. Anything else,
-`REINDEX … CONCURRENTLY` and `DETACH PARTITION … CONCURRENTLY` included, is refused before anything
+`VACUUM`, `ANALYZE`, `CLUSTER` and `REINDEX` in every form except `REINDEX SYSTEM CONCURRENTLY`.
+Anything else, `DETACH PARTITION … CONCURRENTLY` included, is refused before anything
 runs. Each step carries its `target` (the index it names, unqualified names in `public`, or the
 parsed `CLUSTER` or `REINDEX`), and `commit` is the number of the `COMMIT` statement. Execution is in
 Steps and progress. Tests: `tests/script.test.ts`, `tests/progress.test.ts`,

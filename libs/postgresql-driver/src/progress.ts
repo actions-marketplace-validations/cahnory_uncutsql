@@ -13,6 +13,7 @@ import { maintenanceReach } from "@uncutsql/postgresql";
 import type { Cluster, Reindex } from "@uncutsql/postgresql";
 
 import type { CatalogFingerprint } from "./catalog.ts";
+import { historySchema, historyTable, progressTable } from "./inspect.ts";
 
 /** A canonical model and catalog fingerprint, as recorded in a progress row. */
 export interface ProgressState {
@@ -49,14 +50,14 @@ export type StepTarget =
 
 /**
  * - `differs`: refuse, listing `entries`.
- * - `resume`: run the steps after `from`, once `dropInvalid` (the invalid index left by step
- *   `from + 1`) is dropped. `from` is `done + 1` when the progress update of step `done + 1` was
+ * - `resume`: run the steps after `from`, once `dropInvalid` (the invalid indexes left by step
+ *   `from + 1`) are dropped. `from` is `done + 1` when the progress update of step `done + 1` was
  *   lost.
  */
 export type Resumption =
   | { readonly entries: readonly string[]; readonly kind: "differs" }
   | {
-      readonly dropInvalid?: ObjectName;
+      readonly dropInvalid?: readonly ObjectName[];
       readonly from: number;
       readonly kind: "resume";
     };
@@ -72,6 +73,58 @@ export const exemptIndexes = (
   const next = steps[done];
   return next?.kind === "create" || next?.kind === "drop" ? [next.index] : [];
 };
+
+/** A name PostgreSQL gives an index of `REINDEX … CONCURRENTLY`, with its number when taken. */
+const leftoverName = /_cc(?:new|old)[0-9]*$/;
+
+/**
+ * The relations whose invalid indexes, or those of their TOAST tables, step `k` of `steps` may have
+ * left (planner decision Y4): none unless it is `REINDEX … CONCURRENTLY`. They are those it reaches
+ * in `recorded`, plus the table of an index an earlier step creates, and the driver's own tables
+ * where `SCHEMA` or `DATABASE` reaches them.
+ */
+export const leftoverRelations = (
+  recorded: DatabaseSchema,
+  steps: readonly StepTarget[],
+  k: number,
+): readonly ObjectName[] => {
+  const step = steps[k];
+  if (step?.kind !== "reindex" || step.statement.concurrently !== true) {
+    return [];
+  }
+  const { kind, name, schema = "public" } = step.statement;
+  const created =
+    kind === "INDEX"
+      ? steps
+          .slice(0, k)
+          .flatMap((earlier) =>
+            earlier.kind === "create" && same(earlier.index, { name: name!, schema })
+              ? [earlier.table]
+              : [],
+          )
+      : [];
+  const own =
+    kind === "DATABASE" || (kind === "SCHEMA" && name === historySchema)
+      ? [historyTable, progressTable].map((table) => ({ name: table, schema: historySchema }))
+      : [];
+  return [...maintenanceReach(recorded, step.statement).relations, ...created, ...own];
+};
+
+/**
+ * The leftovers among `invalid`, the invalid indexes on {@link leftoverRelations} and their TOAST
+ * tables: those with such a name that are not in the recorded state.
+ */
+export const leftoversOf = <T extends ObjectName>(
+  recorded: ProgressState,
+  invalid: readonly T[],
+): readonly T[] =>
+  invalid.filter(
+    (index) =>
+      leftoverName.test(index.name) &&
+      !recorded.fingerprint.indexes.some(
+        (row) => row["schema"] === index.schema && row["name"] === index.name,
+      ),
+  );
 
 /** What the comparison of two states leaves out (planner decision Y3). */
 interface Ignored {
@@ -161,17 +214,21 @@ const stripView = (view: DatabaseView, ignored: Ignored): DatabaseView => {
     ? withoutOption(view, "postgresql:clusterOn")
     : view;
   const indexes = isRecord(view.options) ? view.options["postgresql:indexes"] : undefined;
-  return Array.isArray(indexes)
+  if (!Array.isArray(indexes)) {
+    return stripped;
+  }
+  const kept = (indexes as unknown as readonly DatabaseIndex[])
+    .filter((index) => !includes(ignored.indexes, index.name, schema))
+    .map((index) => stripIndex(index, schema, ignored.moved));
+  return kept.length
     ? {
         ...stripped,
         options: {
           ...stripped.options,
-          "postgresql:indexes": (indexes as unknown as readonly DatabaseIndex[]).map((index) =>
-            stripIndex(index, schema, ignored.moved),
-          ) as unknown as NonNullable<DatabaseView["options"]>[string],
+          "postgresql:indexes": kept as unknown as NonNullable<DatabaseView["options"]>[string],
         },
       }
-    : stripped;
+    : withoutOption(stripped, "postgresql:indexes");
 };
 
 /** The model without what `ignored` holds; an emptied index list is removed, as inspection does. */
@@ -272,10 +329,11 @@ const liveComment = (live: ProgressState, index: ObjectName): string | null => {
  *   table is its effect, so the step is recorded without running;
  * - `DROP`: an absent index is its effect; an invalid or valid one is dropped by running it again;
  * - `COMMENT ON`: the same live comment is its effect;
- * - `VACUUM`, `ANALYZE`, `CLUSTER`, `REINDEX`: nothing shows that it completed, so it runs again.
+ * - `VACUUM`, `ANALYZE`, `CLUSTER`, `REINDEX`: nothing shows that it completed, so it runs again,
+ *   after `leftovers` are dropped.
  *
  * `invalid` lists the invalid indexes of the managed scope; inspection refuses those other than
- * {@link exemptIndexes}.
+ * {@link exemptIndexes} and `leftovers`, which the comparison ignores.
  */
 export const resumption = (
   recorded: ProgressState,
@@ -283,8 +341,10 @@ export const resumption = (
   steps: readonly StepTarget[],
   done: number,
   invalid: readonly ObjectName[],
+  leftovers: readonly ObjectName[] = [],
 ): Resumption => {
-  const ignored = ignoredBy(recorded.snapshot, steps.slice(0, done + 1));
+  const stepped = ignoredBy(recorded.snapshot, steps.slice(0, done + 1));
+  const ignored = { ...stepped, indexes: [...stepped.indexes, ...leftovers] };
   const entries = [
     ...modelDifferences(stripModel(recorded.snapshot, ignored), stripModel(live.snapshot, ignored)),
     ...modelDifferences(
@@ -303,11 +363,16 @@ export const resumption = (
   switch (next.kind) {
     case "vacuum":
     case "cluster":
-    case "reindex":
       return { from: done, kind: "resume" };
+    case "reindex":
+      return {
+        ...(leftovers.length ? { dropInvalid: leftovers } : {}),
+        from: done,
+        kind: "resume",
+      };
     case "create":
       if (isInvalid(next.index)) {
-        return { dropInvalid: next.index, from: done, kind: "resume" };
+        return { dropInvalid: [next.index], from: done, kind: "resume" };
       }
       return {
         from: hasIndex(live, next.index, next.table) ? done + 1 : done,

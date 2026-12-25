@@ -9,7 +9,13 @@ import { canonicalDatabaseSchema } from "@uncutsql/postgresql";
 
 import type { CatalogFingerprint } from "../src/catalog.ts";
 import { emptyFingerprint, emptySchema } from "../src/history.ts";
-import { differsMessage, exemptIndexes, resumption } from "../src/progress.ts";
+import {
+  differsMessage,
+  exemptIndexes,
+  leftoverRelations,
+  leftoversOf,
+  resumption,
+} from "../src/progress.ts";
 import type { ProgressState, StepTarget } from "../src/progress.ts";
 import { parseScript } from "../src/script.ts";
 import { replayedModel } from "./migrations.ts";
@@ -97,7 +103,7 @@ test("a create step whose index is valid on its table is recorded without runnin
 
 test("an invalid index left by a create step is dropped, then the step runs again", () => {
   assert.deepEqual(resumption(state(), state([created.name]), [create], 0, [created]), {
-    dropInvalid: created,
+    dropInvalid: [created],
     from: 0,
     kind: "resume",
   });
@@ -291,4 +297,73 @@ test("a later step's changes are refused, an earlier step's are ignored", async 
   assert.deepEqual(resumption(recorded, moved, steps, 1, []), { from: 1, kind: "resume" });
   assert.deepEqual(resumption(recorded, moved, steps, 2, []), { from: 2, kind: "resume" });
   assert.deepEqual(exemptIndexes(steps, 1), []);
+});
+
+const named = (name: string, schema = "public") => ({ name, schema });
+
+test("a leftover has a REINDEX CONCURRENTLY name and is not in the recorded state", async () => {
+  const shortened = `${"i".repeat(56)}_ccnew1`;
+  const invalid = [
+    "t_a_ccnew",
+    "t_a_ccold",
+    "t_a_ccnew12",
+    shortened,
+    "t_a",
+    "t_a_ccnew_b",
+    "t_a_ccnewx",
+    "t_a_cc",
+  ].map((name) => named(name));
+  const recorded = await maintenanceState();
+  assert.deepEqual(
+    leftoversOf(recorded, invalid).map(({ name }) => name),
+    ["t_a_ccnew", "t_a_ccold", "t_a_ccnew12", shortened],
+  );
+
+  // An index the recorded state holds under such a name is never a leftover.
+  const own = await maintenanceState("CREATE INDEX u_ccnew ON public.u (a);");
+  const withOwn: ProgressState = {
+    ...own,
+    fingerprint: {
+      ...own.fingerprint,
+      indexes: [...own.fingerprint.indexes, { name: "u_ccnew", schema: "public", table: "u" }],
+    },
+  };
+  assert.deepEqual(leftoversOf(withOwn, [named("u_ccnew"), named("u_ccnew1")]), [
+    named("u_ccnew1"),
+  ]);
+});
+
+test("the relations of a leftover are what REINDEX CONCURRENTLY reaches", async () => {
+  const { snapshot } = await maintenanceState();
+  const of = (...steps: readonly string[]) =>
+    leftoverRelations(snapshot, steps.map(target), steps.length - 1)
+      .map(({ name }) => name)
+      .toSorted();
+  const driver = ["__uncutsql_migrations", "__uncutsql_progress"];
+  assert.deepEqual(of("REINDEX TABLE CONCURRENTLY public.t"), ["t"]);
+  assert.deepEqual(of("REINDEX INDEX CONCURRENTLY public.u_a"), ["u"]);
+  assert.deepEqual(of("REINDEX SCHEMA CONCURRENTLY public"), [...driver, "m", "t", "u"]);
+  assert.deepEqual(of("REINDEX DATABASE CONCURRENTLY"), [...driver, "m", "t", "u"]);
+  assert.deepEqual(of("REINDEX SCHEMA CONCURRENTLY other"), []);
+  // An index that an earlier step creates.
+  assert.deepEqual(
+    of("CREATE INDEX CONCURRENTLY t_b ON public.t (a)", "REINDEX INDEX CONCURRENTLY t_b"),
+    ["t"],
+  );
+  assert.deepEqual(of("REINDEX TABLE public.t"), []);
+  assert.deepEqual(of("VACUUM"), []);
+});
+
+test("the leftovers of an interrupted REINDEX CONCURRENTLY are ignored and dropped", () => {
+  const steps = [target("REINDEX INDEX CONCURRENTLY public.orders_created_idx")];
+  const recorded = state([created.name]);
+  const leftover = named(`${created.name}_ccnew`);
+  const live = state([created.name, leftover.name], { [leftover.name]: "Half built." });
+  assert.equal(resumption(recorded, live, steps, 0, [leftover]).kind, "differs");
+  assert.deepEqual(resumption(recorded, live, steps, 0, [leftover], [leftover]), {
+    dropInvalid: [leftover],
+    from: 0,
+    kind: "resume",
+  });
+  assert.deepEqual(resumption(recorded, recorded, steps, 0, []), { from: 0, kind: "resume" });
 });
