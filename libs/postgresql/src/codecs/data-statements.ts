@@ -176,8 +176,6 @@ export interface Truncate {
   readonly tables: readonly (QualifiedName & { readonly only?: true })[];
 }
 
-export const notYet = (what: string): string => `supported syntax (${what} is not supported yet)`;
-
 const words = {
   as: keyword("AS"),
   cascade: keyword("CASCADE"),
@@ -806,6 +804,17 @@ export const deleteRule = (rules: DataRules): Codec<Delete> => {
   );
 };
 
+/** `[ONLY] name [*] [, …]`, at least one, as `TRUNCATE` and `LOCK` take them. */
+export const decodeRelationList = (names: PostgresNames, state: Reader) =>
+  Effect.gen(function* () {
+    const tables: (QualifiedName & { readonly only?: true })[] = [];
+    do {
+      const { only, value } = yield* decodeRelationExpr(state, decodeQualifiedName(names, state));
+      tables.push(only ? { ...value, only: true } : value);
+    } while ((yield* take(state, comma)) !== undefined);
+    return tables;
+  });
+
 export const truncateRule = (names: PostgresNames): Codec<Truncate> =>
   located(
     "Truncate",
@@ -817,14 +826,7 @@ export const truncateRule = (names: PostgresNames): Codec<Truncate> =>
             return yield* Effect.fail(parseError(cursor, "TRUNCATE"));
           }
           yield* take(state, words.table);
-          const tables: Truncate["tables"][number][] = [];
-          do {
-            const { only, value } = yield* decodeRelationExpr(
-              state,
-              decodeQualifiedName(names, state),
-            );
-            tables.push(only ? { ...value, only: true } : value);
-          } while ((yield* take(state, comma)) !== undefined);
+          const tables = yield* decodeRelationList(names, state);
           const restart = (yield* take(state, words.restartIdentity)) !== undefined;
           if (!restart) {
             yield* take(state, words.continueIdentity);

@@ -390,10 +390,12 @@ test("the generated drop-guard lock is a StructureFlow with no step and no autho
 });
 
 test("only the generated LOCK TABLE is a structure flow; other locks stay write-none data", () => {
-  // The grammar refuses ONLY, NOWAIT and several tables, so these forms are what can reach here.
   for (const sql of [
     "LOCK TABLE t IN ACCESS EXCLUSIVE MODE",
-    "LOCK TABLE s IN ACCESS EXCLUSIVE MODE",
+    "LOCK TABLE public.t IN SHARE MODE",
+    "LOCK TABLE ONLY public.t IN ACCESS EXCLUSIVE MODE",
+    "LOCK TABLE public.t IN ACCESS EXCLUSIVE MODE NOWAIT",
+    "LOCK TABLE public.t, public.s IN ACCESS EXCLUSIVE MODE",
   ]) {
     const flow = authored(`BEGIN; ${sql}`);
     assert.deepEqual([flow.write, flow.target], ["none", undefined], sql);

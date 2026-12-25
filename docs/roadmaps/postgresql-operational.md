@@ -206,7 +206,7 @@ Green nodes are done, yellow nodes are in progress. The task that starts a miles
 ### PGS-07 — `EXPLAIN`, `LOCK`, `DO` and `CALL`
 
 - [ ] `EXPLAIN` every form and option; the statement checked; option combinations refused; `$n` under `GENERIC_PLAN`; `ANALYZE` gives the statement's effect, `EXPLAIN ANALYZE DECLARE` no cursor (ADR 0075 Decision 10.1 to 10.3).
-- [ ] `LOCK [TABLE] [ONLY] name [*], … [IN mode MODE] [NOWAIT]`: views, descendants and partitions, cost preview per mode, 25P01 outside a transaction (Decision 10.4).
+- [x] `LOCK [TABLE] [ONLY] name [*], … [IN mode MODE] [NOWAIT]`: views, descendants and partitions, cost preview per mode, 25P01 outside a transaction (Decision 10.4). (PGS-07-2) Done; limits in [`libs/postgresql/DEVELOPMENT.md`](../../libs/postgresql/DEVELOPMENT.md#lock-pgs-07-2).
 - [ ] `DO` every form and `CALL` with positional, named and `OUT` arguments: names checked, then `OpaqueStatement` (Decision 12). `doRefusal` at parse goes.
 
 **Status:** 🚧 in progress; planner decisions X1 to X10 recorded in [`libs/postgresql/DEVELOPMENT.md`](../../libs/postgresql/DEVELOPMENT.md#explain-lock-do-and-call-adr-0075-decisions-10-and-12-pgs-07).

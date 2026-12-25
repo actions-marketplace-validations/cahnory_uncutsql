@@ -1681,14 +1681,29 @@ const update = {
   ],
 };
 const lockTable = {
-  accepted: ["LOCK TABLE t IN ACCESS EXCLUSIVE MODE", "lock table s.t in access exclusive mode"],
+  accepted: [
+    "LOCK TABLE t IN ACCESS EXCLUSIVE MODE",
+    "lock table s.t in access exclusive mode",
+    "LOCK t",
+    "LOCK TABLE ONLY t",
+    "LOCK TABLE ONLY (s.t), u *",
+    "LOCK TABLE a, b IN SHARE UPDATE EXCLUSIVE MODE",
+    "LOCK TABLE t IN ACCESS SHARE MODE",
+    "LOCK TABLE t IN ROW SHARE MODE",
+    "LOCK TABLE t IN ROW EXCLUSIVE MODE",
+    "LOCK TABLE t IN SHARE MODE NOWAIT",
+    "LOCK TABLE t IN SHARE ROW EXCLUSIVE MODE",
+    "LOCK TABLE t IN EXCLUSIVE MODE",
+    "LOCK t NOWAIT",
+  ],
   rejected: [
-    "LOCK t IN ACCESS EXCLUSIVE MODE",
-    "LOCK TABLE t",
-    "LOCK TABLE ONLY t IN ACCESS EXCLUSIVE MODE",
-    "LOCK TABLE t IN SHARE MODE",
-    "LOCK TABLE a, b IN ACCESS EXCLUSIVE MODE",
-    "LOCK TABLE t IN ACCESS EXCLUSIVE MODE NOWAIT",
+    "LOCK TABLE",
+    "LOCK TABLE IN SHARE MODE",
+    "LOCK TABLE a, IN SHARE MODE",
+    "LOCK TABLE t IN SHARE UPDATE MODE",
+    "LOCK TABLE t IN SHARE",
+    "LOCK TABLE t NOWAIT IN SHARE MODE",
+    "LOCK TABLE ONLY t *",
   ],
 };
 const prepare = {

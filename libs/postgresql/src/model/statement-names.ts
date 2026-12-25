@@ -433,7 +433,7 @@ const statementNames: Readonly<Record<Statement["_tag"], Places>> = {
   Insert: relation,
   Listen: none,
   Load: none,
-  LockTable: relation,
+  LockTable: at("relation", "tables"),
   Merge: relation,
   Notify: none,
   Prepare: none,

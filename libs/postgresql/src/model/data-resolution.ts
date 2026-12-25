@@ -1724,13 +1724,15 @@ export const resolveDataStatement = (
       break;
     }
     case "LockTable": {
-      const identity =
-        temporaryOf(temporaries, statement.schema, statement.name) === undefined
-          ? relationIdentity(statement.schema, statement.name)
-          : { name: statement.name, schema: temporarySchema };
-      const refusal = lockRefusal(state, temporaries, statement);
-      if (refusal !== undefined) {
-        refusals.push({ identity, refusal, verb: `LOCK TABLE ${labelOf(identity)}` });
+      for (const item of statement.tables) {
+        const identity =
+          temporaryOf(temporaries, item.schema, item.name) === undefined
+            ? relationIdentity(item.schema, item.name)
+            : { name: item.name, schema: temporarySchema };
+        const refusal = lockRefusal(state, temporaries, item);
+        if (refusal !== undefined) {
+          refusals.push({ identity, refusal, verb: `LOCK TABLE ${labelOf(identity)}` });
+        }
       }
       kind = "lock";
       break;

@@ -6721,3 +6721,11 @@ X8. `EXPLAIN [ANALYZE] REFRESH MATERIALIZED VIEW` has no effect: PostgreSQL has 
 X9. Options. `ANALYZE` with `GENERIC_PLAN`, and `SERIALIZE` (other than `NONE`), `WAL` or `TIMING` true without `ANALYZE`, are `IncompatibleChange` (22023) with PostgreSQL's messages. `GENERIC_PLAN` admits `$n`, untyped and `Opaque`; without it `$n` is refused as elsewhere. `EXPLAIN` counts as a query for `SET TRANSACTION`, is not structural for two-phase commit unless `ANALYZE` runs a structural statement, and is `StatementAfterCommit` after the envelope.
 
 X10. `DO` and `CALL`. Checked, then refused with `OpaqueStatement`, "write the statements directly". `DO`: the language (`plpgsql` when omitted) must exist (`UndeclaredLanguage`) and have an inline handler (0A000, `language "…" does not support inline code execution`, `IncompatibleChange`). `CALL`: a missing procedure is `UndeclaredFunction` (42883), a function, aggregate or window function `WrongObjectKind` (42809); `OUT` parameters count as arguments and named arguments must be parameters; the arguments hold no column, subquery, aggregate, window or set-returning call. Neither gives a flow. Until the task that models a form lands, replay answers `NotModelledYet` for it; none is left when PGS-07 closes. The driver does not change before PGS-08.
+
+### LOCK (PGS-07-2)
+
+Every form of `LOCK` parses and replays (X1 to X4). `model/locks.ts` gives the locked relations for the flow, whose `rows.sources` lists them whatever the mode, and for the costs, those of the lock `generate` writes included: the cost preview of a guarded parent table now names its descendants.
+
+Limits: the query of a temporary view is not kept, so what it reads is not listed; an `INHERITS` child that is temporary, of a permanent or temporary parent, is not listed either (it costs nothing).
+
+Breaking: the AST is `LockTable { tables, mode, nowait? }`. The "not supported yet" refusals of `LOCK` are gone, and a relation that cannot be locked is refused with `cannot lock relation "…"`.

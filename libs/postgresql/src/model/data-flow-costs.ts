@@ -12,6 +12,7 @@ import { taggedNodes } from "@uncutsql/core/utils";
 
 import type { AlterTable, AlterTableStatementAction } from "../codecs/alter-table.ts";
 import type { Statement } from "../codecs/schema.ts";
+import type { TableLockMode } from "../codecs/session-data.ts";
 import { binaryCoercible } from "../migration/casts.ts";
 import { derivedIndexName, namedConstraints } from "../migration/names.ts";
 import { indexTablespaceOf, movedIndexes } from "./alter-index.ts";
@@ -37,7 +38,7 @@ import { isPartitioned } from "./partitioning.ts";
 import { partitionKeys, partitionLinkOf } from "./partitions.ts";
 import { parametersLockExclusively } from "./storage-parameters.ts";
 import { accessMethodOf, movedByAll, tablespaceOf, unloggedOption } from "./table-options.ts";
-import { temporaryOf } from "./temporary-tables.ts";
+import { temporaryOf, temporarySchema } from "./temporary-tables.ts";
 import type { Temporaries } from "./temporary-tables.ts";
 import type { TypeStructure } from "./type-changes.ts";
 import { isMaterialized } from "./views.ts";
@@ -68,8 +69,24 @@ const locks = (wanted: readonly (readonly [TableIdentity, LockMode])[]): readonl
   }));
 };
 
-export const tableLock = (table: TableIdentity): readonly CostItem[] =>
+const tableLock = (table: TableIdentity): readonly CostItem[] =>
   locks([[table, "ACCESS EXCLUSIVE"]]);
+
+/**
+ * The locks of `LOCK` on the relations it reaches: a mode weaker than `SHARE` lets writes through,
+ * and a temporary table has no other session to block.
+ */
+export const lockCosts = (
+  tables: readonly TableIdentity[],
+  mode: TableLockMode,
+): readonly CostItem[] =>
+  Object.hasOwn(strength, mode)
+    ? locks(
+        tables
+          .filter((table) => table.schema !== temporarySchema)
+          .map((table) => [table, mode as LockMode]),
+      )
+    : [];
 
 /**
  * The lock of `REFRESH MATERIALIZED VIEW`: `EXCLUSIVE` with `CONCURRENTLY`, which lets reads

@@ -82,7 +82,7 @@ import { mergeSides } from "./column-uses.ts";
 import { copyInsert } from "./copy.ts";
 import { carriedWrite } from "./cte-sources.ts";
 import { cursorQuery, cursorsOf } from "./cursors.ts";
-import { refreshLock, structureCosts, tableLock } from "./data-flow-costs.ts";
+import { lockCosts, refreshLock, structureCosts } from "./data-flow-costs.ts";
 import {
   assignedValue,
   constant,
@@ -123,6 +123,7 @@ import { listMembers } from "./extension-members.ts";
 import { isForeignTable } from "./foreign-tables.ts";
 import { defaultNamespace, namespaceModel, relationIdentity } from "./identity.ts";
 import { descendantKeys, treeDescendantKeys } from "./inheritance.ts";
+import { lockedRelations } from "./locks.ts";
 import { schemaDropper, schemaDropTables } from "./namespace-changes.ts";
 import { dropOwnedLosses } from "./owned.ts";
 import type { OwnedDropContext } from "./owned.ts";
@@ -1441,7 +1442,8 @@ const generatedLock = (statement: Statement): boolean => {
   if (statement._tag !== "LockTable") {
     return false;
   }
-  const identity = { name: statement.name, schema: statement.schema ?? defaultNamespace };
+  const { name, schema } = statement.tables[0]!;
+  const identity = { name, schema: schema ?? defaultNamespace };
   const lock = printed(lockTableSql(identity));
   return lock !== undefined && same(parsed(grammar.statement, lock), statement);
 };
@@ -2137,8 +2139,16 @@ const unsecuredFlow = (
     case "Merge": {
       return mergeFlows(statement);
     }
+    // Its sources are the relations it locks, whatever the mode.
     case "LockTable": {
-      return { ...base, rows: { shape: { _tag: "Total" }, sources: [] }, write: "none" };
+      const locked = lockedRelations(state.structure, state.temporaries, statement);
+      const costs = lockCosts(locked, statement.mode);
+      return {
+        ...base,
+        ...(costs.length > 0 ? { costs } : {}),
+        rows: { shape: { _tag: "Total" }, sources: locked },
+        write: "none",
+      };
     }
     case "QueryStatement": {
       return {
@@ -2704,7 +2714,10 @@ export const flowLowering = (statements: readonly Statement[]) => {
       });
     }
     if (statement._tag === "LockTable" && generatedLock(statementAt(statements, position))) {
-      const costs = tableLock(relationIdentity(statement.schema, statement.name));
+      const costs = lockCosts(
+        lockedRelations(state.structure, state.temporaries, statement),
+        statement.mode,
+      );
       return () => ({ _tag: "StructureFlow", costs, steps: [], ...location });
     }
     switch (statement._tag) {

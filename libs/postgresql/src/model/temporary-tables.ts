@@ -7,9 +7,10 @@ import { isRecord } from "@uncutsql/core/utils";
 import type { Statement } from "../codecs/schema.ts";
 import type { LockTable } from "../codecs/session-data.ts";
 import { namedConstraints } from "../migration/names.ts";
-import { relationKindOf } from "./alterations.ts";
+import { holderOfName, relationKindOf } from "./alterations.ts";
 import type { Refusal, Structure } from "./alterations.ts";
 import { hasOwnIndex } from "./constraints.ts";
+import { isForeignTable } from "./foreign-tables.ts";
 import { relationIdentity } from "./identity.ts";
 import { isMaterialized } from "./views.ts";
 
@@ -42,7 +43,7 @@ export type TemporarySequences = Map<string, TemporarySequence>;
 
 /** The temporary sequence `[schema.]name` names: `pg_temp` is searched before `public`. */
 export const temporarySequenceOf = (
-  sequences: TemporarySequences,
+  sequences: ReadonlyMap<string, TemporarySequence>,
   schema: string | undefined,
   name: string,
 ): TemporarySequence | undefined =>
@@ -109,7 +110,6 @@ const namingTags: ReadonlySet<unknown> = new Set([
   "CopyTo",
   "Delete",
   "Insert",
-  "LockTable",
   "Merge",
   "Update",
 ]);
@@ -196,21 +196,36 @@ export const undeclared = (state: Structure, key: string, label: string): Refusa
     : { code: "WrongObjectKind", reason: `${label} is ${other}, not a table` };
 };
 
-/** Why `LOCK TABLE` names nothing it can lock: a table or a view. */
+/**
+ * Why `LOCK TABLE` cannot lock `table`, one of its names: PostgreSQL locks a table, a partitioned
+ * table or a view.
+ */
 export const lockRefusal = (
   state: Structure,
   temporaries: Temporaries,
-  statement: LockTable,
+  { name, schema }: LockTable["tables"][number],
 ): Refusal | undefined => {
-  if (temporaryOf(temporaries, statement.schema, statement.name) !== undefined) {
+  if (temporaryOf(temporaries, schema, name) !== undefined) {
     return undefined;
   }
-  const identity = relationIdentity(statement.schema, statement.name);
+  const refused = { code: "WrongObjectKind", reason: `cannot lock relation "${name}"` };
+  if (
+    state.temporarySequences !== undefined &&
+    temporarySequenceOf(state.temporarySequences, schema, name) !== undefined
+  ) {
+    return refused;
+  }
+  const identity = relationIdentity(schema, name);
   const key = tableKey(identity);
   const view = state.views.get(key);
-  return state.relations.has(key) ||
-    externalTable(state, key) !== undefined ||
-    (view !== undefined && !isMaterialized(view))
-    ? undefined
+  const table = state.relations.get(key) ?? externalTable(state, key);
+  if (
+    (view !== undefined && !isMaterialized(view)) ||
+    (table !== undefined && !isForeignTable(table))
+  ) {
+    return undefined;
+  }
+  return holderOfName(state, identity) !== undefined || state.types?.get(key)?.kind === "composite"
+    ? refused
     : undeclared(state, key, `${identity.schema}.${identity.name}`);
 };

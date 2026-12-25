@@ -6,9 +6,9 @@ Each form of the PostgreSQL 18 grammar has example statements (probes) that the 
 
 ## Summary
 
-Coverage: **98.7%**. Of 1856 forms, 1831 are covered, 1 partial and 24 missing; 3914 of 3989 probes parse.
+Coverage: **98.9%**. Of 1856 forms, 1836 are covered, 0 partial and 20 missing; 3931 of 3989 probes parse.
 
-Modelled: **98.4%**. Of 3989 probes, 3890 are modelled, 17 refused by design, 0 not modelled yet, 7 blocked by setup and 0 defects; 75 do not parse.
+Modelled: **98.7%**. Of 3989 probes, 3907 are modelled, 17 refused by design, 0 not modelled yet, 7 blocked by setup and 0 defects; 58 do not parse.
 
 Rejection probes: the dialect refuses 1219 of 1219.
 
@@ -97,7 +97,7 @@ Model defects: none.
 | [Maintenance: VACUUM and ANALYZE](#maintenance-vacuum-and-analyze) | 100.0% | 26 | 26 | 0 | 0 | 74 / 74 | 100.0% | 74 / 74 | 0 | 0 | 0 | 0 |
 | [Maintenance: CLUSTER, REINDEX, CHECKPOINT](#maintenance-cluster-reindex-checkpoint) | 100.0% | 16 | 16 | 0 | 0 | 33 / 33 | 100.0% | 33 / 33 | 0 | 0 | 0 | 0 |
 | [EXPLAIN](#explain) | 0.0% | 16 | 0 | 0 | 16 | 0 / 49 | 0.0% | 0 / 49 | 0 | 0 | 0 | 0 |
-| [LOCK and REFRESH MATERIALIZED VIEW](#lock-and-refresh-materialized-view) | 39.1% | 8 | 3 | 1 | 4 | 7 / 24 | 39.1% | 7 / 24 | 0 | 0 | 0 | 0 |
+| [LOCK and REFRESH MATERIALIZED VIEW](#lock-and-refresh-materialized-view) | 100.0% | 8 | 8 | 0 | 0 | 24 / 24 | 100.0% | 24 / 24 | 0 | 0 | 0 | 0 |
 | [Lexical structure](#lexical-structure) | 100.0% | 46 | 46 | 0 | 0 | 131 / 131 | 100.0% | 131 / 131 | 0 | 0 | 0 | 0 |
 | [Value expressions](#value-expressions) | 100.0% | 64 | 64 | 0 | 0 | 128 / 128 | 100.0% | 128 / 128 | 0 | 0 | 0 | 0 |
 | [Logical and comparison operators](#logical-and-comparison-operators) | 100.0% | 27 | 27 | 0 | 0 | 28 / 28 | 100.0% | 28 / 28 | 0 | 0 | 0 | 0 |
@@ -114,7 +114,7 @@ Model defects: none.
 | [XML functions and predicates](#xml-functions-and-predicates) | 100.0% | 19 | 19 | 0 | 0 | 42 / 42 | 100.0% | 42 / 42 | 0 | 0 | 0 | 0 |
 | [SQL/JSON](#sqljson) | 100.0% | 37 | 37 | 0 | 0 | 139 / 139 | 100.0% | 139 / 139 | 0 | 0 | 0 | 0 |
 | [Data types](#data-types) | 100.0% | 122 | 122 | 0 | 0 | 160 / 160 | 100.0% | 160 / 160 | 0 | 0 | 0 | 0 |
-| **All** | 98.7% | 1856 | 1831 | 1 | 24 | 3914 / 3989 | 98.4% | 3907 / 3989 | 17 | 0 | 7 | 0 |
+| **All** | 98.9% | 1856 | 1836 | 0 | 20 | 3931 / 3989 | 98.7% | 3924 / 3989 | 17 | 0 | 7 | 0 |
 
 ## CREATE TABLE
 
@@ -2013,36 +2013,14 @@ Model defects: none.
 
 | Form | Status | Parsed | Model | Modelled |
 | ---- | ------ | ------ | ----- | -------- |
-| [LOCK [ TABLE ] name](https://www.postgresql.org/docs/18/sql-lock.html) | missing | 0 / 3 | not modelled | 0 / 3 |
-| [LOCK [ TABLE ] [ ONLY ] name [ * ]](https://www.postgresql.org/docs/18/sql-lock.html) | missing | 0 / 3 | not modelled | 0 / 3 |
-| [LOCK name [, ...]](https://www.postgresql.org/docs/18/sql-lock.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [LOCK … IN lockmode MODE](https://www.postgresql.org/docs/18/sql-lock.html) | partial | 1 / 8 | partial | 1 / 8 |
-| [LOCK … NOWAIT](https://www.postgresql.org/docs/18/sql-lock.html) | missing | 0 / 2 | not modelled | 0 / 2 |
+| [LOCK [ TABLE ] name](https://www.postgresql.org/docs/18/sql-lock.html) | covered | 3 / 3 | modelled | 3 / 3 |
+| [LOCK [ TABLE ] [ ONLY ] name [ * ]](https://www.postgresql.org/docs/18/sql-lock.html) | covered | 3 / 3 | modelled | 3 / 3 |
+| [LOCK name [, ...]](https://www.postgresql.org/docs/18/sql-lock.html) | covered | 2 / 2 | modelled | 2 / 2 |
+| [LOCK … IN lockmode MODE](https://www.postgresql.org/docs/18/sql-lock.html) | covered | 8 / 8 | modelled | 8 / 8 |
+| [LOCK … NOWAIT](https://www.postgresql.org/docs/18/sql-lock.html) | covered | 2 / 2 | modelled | 2 / 2 |
 | [REFRESH MATERIALIZED VIEW name](https://www.postgresql.org/docs/18/sql-refreshmaterializedview.html) | covered | 2 / 2 | modelled | 2 / 2 |
 | [REFRESH MATERIALIZED VIEW CONCURRENTLY name](https://www.postgresql.org/docs/18/sql-refreshmaterializedview.html) | covered | 2 / 2 | modelled | 2 / 2 |
 | [REFRESH MATERIALIZED VIEW … WITH [ NO ] DATA](https://www.postgresql.org/docs/18/sql-refreshmaterializedview.html) | covered | 2 / 2 | modelled | 2 / 2 |
-
-<details><summary>Probes not parsed yet</summary>
-
-- LOCK [ TABLE ] name: `LOCK st_t;`
-- LOCK [ TABLE ] name: `LOCK TABLE st_t;`
-- LOCK [ TABLE ] name: `LOCK TABLE public.st_t;`
-- LOCK [ TABLE ] [ ONLY ] name [ * ]: `LOCK TABLE ONLY st_t;`
-- LOCK [ TABLE ] [ ONLY ] name [ * ]: `LOCK st_t *;`
-- LOCK [ TABLE ] [ ONLY ] name [ * ]: `LOCK ONLY st_t;`
-- LOCK name [, ...]: `LOCK TABLE st_t, st_u;`
-- LOCK name [, ...]: `LOCK st_t, ONLY st_u;`
-- LOCK … IN lockmode MODE: `LOCK TABLE st_t IN ACCESS SHARE MODE;`
-- LOCK … IN lockmode MODE: `LOCK TABLE st_t IN ROW SHARE MODE;`
-- LOCK … IN lockmode MODE: `LOCK TABLE st_t IN ROW EXCLUSIVE MODE;`
-- LOCK … IN lockmode MODE: `LOCK TABLE st_t IN SHARE UPDATE EXCLUSIVE MODE;`
-- LOCK … IN lockmode MODE: `LOCK TABLE st_t IN SHARE MODE;`
-- LOCK … IN lockmode MODE: `LOCK TABLE st_t IN SHARE ROW EXCLUSIVE MODE;`
-- LOCK … IN lockmode MODE: `LOCK TABLE st_t IN EXCLUSIVE MODE;`
-- LOCK … NOWAIT: `LOCK TABLE st_t NOWAIT;`
-- LOCK … NOWAIT: `LOCK TABLE st_t IN SHARE MODE NOWAIT;`
-
-</details>
 
 ## Lexical structure
 

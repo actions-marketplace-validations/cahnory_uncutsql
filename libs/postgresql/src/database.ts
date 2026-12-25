@@ -2373,6 +2373,7 @@ const statementIdentity = (statement: Statement): TableIdentity => {
       return { name: statement.server };
     case "DropView":
       return relationIdentity(statement.views[0]!.schema, statement.views[0]!.name);
+    case "LockTable":
     case "Truncate":
       return relationIdentity(statement.tables[0]!.schema, statement.tables[0]!.name);
     case "SequencePositionCopy":
@@ -14125,7 +14126,7 @@ const replayWalk = (
     /** The external uses of the tables a data statement, or one of its data-modifying CTEs, names. */
     const relate = (statement: DataStatement) => {
       const named =
-        statement._tag === "Truncate"
+        statement._tag === "Truncate" || statement._tag === "LockTable"
           ? statement.tables
           : statement._tag === "QueryStatement"
             ? []
@@ -15186,6 +15187,7 @@ const replayWalk = (
       sequences,
       statistics,
       tableIndexes,
+      temporarySequences,
       textSearch,
       transforms,
       triggers,

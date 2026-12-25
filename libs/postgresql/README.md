@@ -382,7 +382,8 @@ To apply those migrations, also install
   Function bodies are not read. Argument names and modes, `IF EXISTS`, `CASCADE`, and omitting the
   argument types or `RESTRICT` are not supported yet.
 - **Session and data statements**, as generated migrations write them, are accepted with no effect
-  on the schema: `BEGIN`, `COMMIT`, `LOCK TABLE table IN ACCESS EXCLUSIVE MODE`,
+  on the schema: `BEGIN`, `COMMIT`, `LOCK [TABLE] [ONLY] name [*], … [IN mode MODE] [NOWAIT]` (tables and
+  views; the cost preview names each relation locked in `SHARE` mode or stronger),
   `CREATE [GLOBAL | LOCAL] TEMPORARY | TEMP TABLE … [ON COMMIT PRESERVE ROWS | DELETE ROWS | DROP]`,
   with the same `USING`, `WITH` and `TABLESPACE` clauses as `CREATE TABLE` (the table lasts until its
   `DROP TABLE`, the `COMMIT` for `ON COMMIT DROP`, or the end of the schema, and is never part of the
@@ -530,7 +531,7 @@ To apply those migrations, also install
     or more is refused, and so is `PREPARE TRANSACTION` after `LISTEN` or `NOTIFY`, or after
     `UNLISTEN` when the script ran a `LISTEN` before it that was not rolled back. A `pg_notify`
     call or a rule's `NOTIFY` is not seen there.
-- **Not supported yet**: other statements on a temporary table, its foreign keys, other lock modes,
+- **Not supported yet**: other statements on a temporary table, its foreign keys,
   and `DO` blocks, refused with "DO blocks are not supported yet: their body is PL/pgSQL, so write the
   statements directly".
 - **`CREATE [UNIQUE] INDEX [CONCURRENTLY] [[IF NOT EXISTS] name] ON table [USING method] (…) [INCLUDE (…)] [NULLS [NOT] DISTINCT] [WITH (…)] [TABLESPACE name] [WHERE …]`**

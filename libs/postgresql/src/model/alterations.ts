@@ -176,6 +176,7 @@ import {
   unloggedOption,
 } from "./table-options.ts";
 import { isTemporalKey, periodActionProblem, periodReferenceProblem } from "./temporal-keys.ts";
+import type { TemporarySequence } from "./temporary-tables.ts";
 import { namedTextSearchKeys, textSearchScopeOf } from "./text-search-uses.ts";
 import { textSearchUsers } from "./text-search.ts";
 import {
@@ -245,6 +246,8 @@ export interface Structure {
   /** The extended statistics, by `statisticsKey` (ADR 0061 Decision 14.2). */
   readonly statistics?: Map<string, DatabaseStatistics>;
   readonly tableIndexes: Map<string, DatabaseIndex[]>;
+  /** The temporary sequences that exist at the statement being read, by name. */
+  readonly temporarySequences?: ReadonlyMap<string, TemporarySequence>;
   /** The text search parsers, templates and dictionaries, by `textSearchKey` (ADR 0073 Decision 7). */
   readonly textSearch?: Map<string, DatabaseTextSearchObject>;
   /** The transforms, by `transformId` (ADR 0073 Decision 6.4). */
