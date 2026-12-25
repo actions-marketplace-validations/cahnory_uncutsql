@@ -1,7 +1,16 @@
-// The resumption rule of ADR 0030 Decision 5: a pure comparison of the state recorded at the
-// commit of a migration's transaction with the live state, given the indexes its steps name.
-import type { DatabaseSchema } from "@uncutsql/core";
-import { compareCodePoints, stableJson } from "@uncutsql/core/utils";
+// The resumption rule of ADR 0030 Decision 5 and ADR 0075 Decision 14.2: a pure comparison of the
+// state recorded at the commit of a migration's transaction with the live state, given what its
+// steps may change.
+import type {
+  Constraint,
+  DatabaseIndex,
+  DatabaseSchema,
+  DatabaseTable,
+  DatabaseView,
+} from "@uncutsql/core";
+import { compareCodePoints, isRecord, stableJson } from "@uncutsql/core/utils";
+import { maintenanceReach } from "@uncutsql/postgresql";
+import type { Cluster, Reindex } from "@uncutsql/postgresql";
 
 import type { CatalogFingerprint } from "./catalog.ts";
 
@@ -18,8 +27,9 @@ export interface ObjectName {
 }
 
 /**
- * The index a step names (ADR 0030 Decision 4). A comment's `comment` is its decoded text, `null`
- * for none (`IS NULL` or `''`), or undefined when the literal is not a standard string.
+ * What a step names (ADR 0030 Decision 4 and planner decision Y1): an index, or the statement of a
+ * maintenance step. A comment's `comment` is its text, `null` for `IS NULL`.
+ * `vacuum` is `VACUUM` or `ANALYZE`.
  */
 export type StepTarget =
   | {
@@ -29,10 +39,13 @@ export type StepTarget =
     }
   | { readonly index: ObjectName; readonly kind: "drop" }
   | {
-      readonly comment: string | null | undefined;
+      readonly comment: string | null;
       readonly index: ObjectName;
       readonly kind: "comment";
-    };
+    }
+  | { readonly kind: "vacuum" }
+  | { readonly kind: "cluster"; readonly statement: Cluster }
+  | { readonly kind: "reindex"; readonly statement: Reindex };
 
 /**
  * - `differs`: refuse, listing `entries`.
@@ -57,53 +70,148 @@ export const exemptIndexes = (
   done: number,
 ): readonly ObjectName[] => {
   const next = steps[done];
-  return next === undefined || next.kind === "comment" ? [] : [next.index];
+  return next?.kind === "create" || next?.kind === "drop" ? [next.index] : [];
+};
+
+/** What the comparison of two states leaves out (planner decision Y3). */
+interface Ignored {
+  /** Relations whose clustering index may change. */
+  readonly clustered: readonly ObjectName[];
+  /** Indexes ignored whole, with their comments. */
+  readonly indexes: readonly ObjectName[];
+  /** Indexes whose tablespace may change. */
+  readonly moved: readonly ObjectName[];
+}
+
+/** What `steps` may change; a `CLUSTER` or `REINDEX` reaches what it does in `recorded`. */
+const ignoredBy = (recorded: DatabaseSchema, steps: readonly StepTarget[]): Ignored => {
+  const clustered: ObjectName[] = [];
+  const indexes: ObjectName[] = [];
+  const moved: ObjectName[] = [];
+  for (const step of steps) {
+    if (step.kind === "create" || step.kind === "drop" || step.kind === "comment") {
+      indexes.push(step.index);
+    } else if (step.kind === "cluster") {
+      clustered.push(...maintenanceReach(recorded, step.statement).clustered);
+    } else if (step.kind === "reindex" && step.statement.tablespace !== undefined) {
+      moved.push(...maintenanceReach(recorded, step.statement).reindexed);
+    }
+  }
+  return { clustered, indexes, moved };
 };
 
 type Snapshot = Readonly<Record<string, unknown>>;
 
-/** The model without the indexes `names`; an emptied index list is removed, as inspection does. */
-const stripModel = (model: DatabaseSchema, names: readonly ObjectName[]): Snapshot => ({
+const includes = (names: readonly ObjectName[], name: string, schema: string): boolean =>
+  names.some((item) => same(item, { name, schema }));
+
+/** `item` without the option `key`; emptied options are removed, as inspection does. */
+const withoutOption = <T extends DatabaseIndex | DatabaseTable | DatabaseView>(
+  item: T,
+  key: string,
+): T => {
+  if (item.options?.[key] === undefined) {
+    return item;
+  }
+  const { options, ...rest } = item;
+  const { [key]: _, ...kept } = options!;
+  return (Object.keys(kept).length ? { ...rest, options: kept } : rest) as T;
+};
+
+const stripIndex = (index: DatabaseIndex, schema: string, moved: readonly ObjectName[]) =>
+  includes(moved, index.name, schema) ? withoutOption(index, "postgresql:tablespace") : index;
+
+/** The constraint without the tablespace of its index, when that may change. */
+const stripConstraint = (
+  constraint: Constraint,
+  schema: string,
+  moved: readonly ObjectName[],
+): Constraint => {
+  const name = constraint.properties["name"];
+  if (typeof name !== "string" || !includes(moved, name, schema)) {
+    return constraint;
+  }
+  const { tablespace: _, ...properties } = constraint.properties;
+  return { ...constraint, properties };
+};
+
+const stripTable = (table: DatabaseTable, ignored: Ignored): DatabaseTable => {
+  const schema = table.identity.schema ?? "public";
+  const { indexes, ...rest } = includes(ignored.clustered, table.identity.name, schema)
+    ? withoutOption(table, "postgresql:clusterOn")
+    : table;
+  const kept = (indexes ?? [])
+    .filter((index) => !includes(ignored.indexes, index.name, schema))
+    .map((index) => stripIndex(index, schema, ignored.moved));
+  return {
+    ...rest,
+    ...(kept.length ? { indexes: kept } : {}),
+    columns: table.columns.map((column) => ({
+      ...column,
+      constraints: column.constraints.map((item) => stripConstraint(item, schema, ignored.moved)),
+    })),
+    constraints: table.constraints.map((item) => stripConstraint(item, schema, ignored.moved)),
+  };
+};
+
+/** A materialized view keeps its indexes in an option. */
+const stripView = (view: DatabaseView, ignored: Ignored): DatabaseView => {
+  const schema = view.identity.schema ?? "public";
+  const stripped = includes(ignored.clustered, view.identity.name, schema)
+    ? withoutOption(view, "postgresql:clusterOn")
+    : view;
+  const indexes = isRecord(view.options) ? view.options["postgresql:indexes"] : undefined;
+  return Array.isArray(indexes)
+    ? {
+        ...stripped,
+        options: {
+          ...stripped.options,
+          "postgresql:indexes": (indexes as unknown as readonly DatabaseIndex[]).map((index) =>
+            stripIndex(index, schema, ignored.moved),
+          ) as unknown as NonNullable<DatabaseView["options"]>[string],
+        },
+      }
+    : stripped;
+};
+
+/** The model without what `ignored` holds; an emptied index list is removed, as inspection does. */
+const stripModel = (model: DatabaseSchema, ignored: Ignored): Snapshot => ({
   ...model,
-  tables: model.tables.map(({ indexes, ...table }) => {
-    const schema = table.identity.schema ?? "public";
-    const kept = (indexes ?? []).filter(
-      (index) => !names.some((name) => same(name, { name: index.name, schema })),
-    );
-    return kept.length ? { ...table, indexes: kept } : table;
-  }),
+  tables: model.tables.map((table) => stripTable(table, ignored)),
+  ...(model.views === undefined
+    ? {}
+    : { views: model.views.map((view) => stripView(view, ignored)) }),
 });
 
-const fingerprintRow = (
-  entry: string,
-  row: Readonly<Record<string, unknown>>,
-  names: readonly ObjectName[],
-): boolean => {
-  const named = (name: unknown) =>
-    names.some((index) => index.schema === row["schema"] && index.name === name);
+type Row = Readonly<Record<string, unknown>>;
+
+/** The row of `entry` as compared, or `undefined` when it is left out. */
+const fingerprintRow = (entry: string, row: Row, ignored: Ignored): Row | undefined => {
+  const reached = (names: readonly ObjectName[]) =>
+    includes(names, row["name"] as string, row["schema"] as string);
   switch (entry) {
     case "indexes":
-      return named(row["name"]);
+      if (reached(ignored.indexes)) {
+        return undefined;
+      }
+      return reached(ignored.moved) ? { ...row, tablespace: null } : row;
     case "relations":
-      return row["kind"] === "i" && named(row["name"]);
+      return row["kind"] === "i" && reached(ignored.indexes) ? undefined : row;
     case "comments":
-      return row["kind"] === "index" && named(row["name"]);
+      return row["kind"] === "index" && reached(ignored.indexes) ? undefined : row;
+    case "views":
+      return reached(ignored.clustered) ? { ...row, clustered: null } : row;
     default:
-      return false;
+      return row;
   }
 };
 
-/** The fingerprint without the rows of the indexes `names` and of their comments. */
-const stripFingerprint = (
-  fingerprint: CatalogFingerprint,
-  names: readonly ObjectName[],
-): Snapshot =>
+/** The fingerprint without what `ignored` holds. */
+const stripFingerprint = (fingerprint: CatalogFingerprint, ignored: Ignored): Snapshot =>
   Object.fromEntries(
     Object.entries(fingerprint).map(([entry, rows]) => [
       entry,
-      (rows as readonly Readonly<Record<string, unknown>>[]).filter(
-        (row) => !fingerprintRow(entry, row, names),
-      ),
+      (rows as readonly Row[]).flatMap((row) => fingerprintRow(entry, row, ignored) ?? []),
     ]),
   );
 
@@ -157,13 +265,14 @@ const liveComment = (live: ProgressState, index: ObjectName): string | null => {
 
 /**
  * Decides how an unfinished migration resumes after `done` of its `steps` (ADR 0030 Decision 5,
- * steps 2 to 4). The live state must equal the recorded one except for the indexes, and their
- * comments, of steps 1 to `done + 1`. Step `done + 1` then:
+ * steps 2 to 4). The live state must equal the recorded one except for what steps 1 to
+ * `done + 1` may change. Step `done + 1` then:
  *
  * - `CREATE`: an invalid index of its name is dropped and the step runs again; a valid one on its
  *   table is its effect, so the step is recorded without running;
  * - `DROP`: an absent index is its effect; an invalid or valid one is dropped by running it again;
- * - `COMMENT ON`: the same live comment is its effect.
+ * - `COMMENT ON`: the same live comment is its effect;
+ * - `VACUUM`, `ANALYZE`, `CLUSTER`, `REINDEX`: nothing shows that it completed, so it runs again.
  *
  * `invalid` lists the invalid indexes of the managed scope; inspection refuses those other than
  * {@link exemptIndexes}.
@@ -175,12 +284,12 @@ export const resumption = (
   done: number,
   invalid: readonly ObjectName[],
 ): Resumption => {
-  const names = steps.slice(0, done + 1).map((step) => step.index);
+  const ignored = ignoredBy(recorded.snapshot, steps.slice(0, done + 1));
   const entries = [
-    ...modelDifferences(stripModel(recorded.snapshot, names), stripModel(live.snapshot, names)),
+    ...modelDifferences(stripModel(recorded.snapshot, ignored), stripModel(live.snapshot, ignored)),
     ...modelDifferences(
-      stripFingerprint(recorded.fingerprint, names),
-      stripFingerprint(live.fingerprint, names),
+      stripFingerprint(recorded.fingerprint, ignored),
+      stripFingerprint(live.fingerprint, ignored),
     ).map((entry) => `catalog ${entry}`),
   ];
   if (entries.length) {
@@ -190,10 +299,14 @@ export const resumption = (
   if (next === undefined) {
     return { from: done, kind: "resume" };
   }
-  const isInvalid = invalid.some((index) => same(index, next.index));
+  const isInvalid = (name: ObjectName) => invalid.some((index) => same(index, name));
   switch (next.kind) {
+    case "vacuum":
+    case "cluster":
+    case "reindex":
+      return { from: done, kind: "resume" };
     case "create":
-      if (isInvalid) {
+      if (isInvalid(next.index)) {
         return { dropInvalid: next.index, from: done, kind: "resume" };
       }
       return {
@@ -202,15 +315,12 @@ export const resumption = (
       };
     case "drop":
       return {
-        from: isInvalid || hasIndex(live, next.index) ? done : done + 1,
+        from: isInvalid(next.index) || hasIndex(live, next.index) ? done : done + 1,
         kind: "resume",
       };
     case "comment":
       return {
-        from:
-          next.comment !== undefined && liveComment(live, next.index) === next.comment
-            ? done + 1
-            : done,
+        from: liveComment(live, next.index) === next.comment ? done + 1 : done,
         kind: "resume",
       };
   }

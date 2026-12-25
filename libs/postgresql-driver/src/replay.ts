@@ -34,9 +34,9 @@ import {
 import { signatureType } from "./externals.ts";
 import { emptySchema, query } from "./history.ts";
 import type { HistorySession } from "./history.ts";
-import { inspectDatabase, listUserNamespaces, literal } from "./inspect.ts";
+import { inspectDatabase, listUserNamespaces, literal, quoteIdent } from "./inspect.ts";
 import { noObjects } from "./scope.ts";
-import { excerpt, parseScript, transactionalStep } from "./script.ts";
+import { excerpt, parseScript, stepNeedsModel, transactionalStep } from "./script.ts";
 import type { Script, ScriptStatement } from "./script.ts";
 
 const replayPrefix = "__uncutsql_replay_";
@@ -55,8 +55,6 @@ export interface ReplayTarget {
 
 /** The wrapper of the stand-ins of external servers. */
 const serverWrapper = "__uncutsql_stand_in";
-
-const quoteIdent = (name: string) => `"${name.replaceAll('"', '""')}"`;
 
 /** Masks the password of `url` in the messages of the driver's errors. */
 export const redacted =
@@ -612,11 +610,14 @@ export const replayScripts = <M extends { readonly id: number }, E = never, R = 
           // The body's end reset every setting, those of this replay included.
           yield* applySettings;
           for (const step of script.steps) {
-            const sql = yield* transactionalStep(step);
-            yield* Effect.tryPromise({
-              catch: (cause) => statementFailure(id, step, cause),
-              try: () => session.query(sql),
-            });
+            // The state the step runs on: an earlier step may have added what it reaches.
+            const model = stepNeedsModel(step) ? (yield* inspect(session, scope)).model : undefined;
+            for (const sql of yield* transactionalStep(step, model)) {
+              yield* Effect.tryPromise({
+                catch: (cause) => statementFailure(id, step, cause),
+                try: () => session.query(sql),
+              });
+            }
           }
           return yield* inspect(session, scope);
         }).pipe(

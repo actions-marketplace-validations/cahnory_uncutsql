@@ -92,6 +92,9 @@ export const progressTable = "__uncutsql_progress";
 export const driverTables = `('${historyTable}', '${progressTable}')`;
 
 /** An escape string literal, whatever `standard_conforming_strings` is. */
+/** A name as a quoted identifier. */
+export const quoteIdent = (name: string): string => `"${name.replaceAll('"', '""')}"`;
+
 export const literal = (value: string): string =>
   `E'${value.replaceAll("\\", "\\\\").replaceAll("'", "\\'")}'`;
 

@@ -219,8 +219,13 @@ transaction settings and rolls it back.
 - **Stand-in limits.** The replay server must provide the declared extensions, and an extension
   they require must be declared too. A stand-in cannot use an object that a migration creates. A
   function declared without a volatility is `VOLATILE`.
-- **Steps** run in the same transaction after their migration's body, as `transactionalStep`
-  (`src/script.ts`) writes them: without `CONCURRENTLY`. No progress row is written.
+- **Steps** run in the same transaction after their migration's body, replaced by what
+  `transactionalStep` (`src/script.ts`, planner decision Y8) gives: an index step without
+  `CONCURRENTLY`; `VACUUM` and `ANALYZE` nothing; `CLUSTER … USING` an `ALTER TABLE … CLUSTER ON` per
+  relation it reaches, `REINDEX (TABLESPACE …)` an `ALTER INDEX … SET TABLESPACE` per index, the
+  other forms nothing. The reach is read from an inspection just before the step, so an index an
+  earlier step built is included. A missing name in a step replaced by nothing is not reported. No
+  progress row is written.
 - **Scope** is apply's (`executeUp`): `public`, then the namespaces each migration creates.
 - **Snapshots.** After each migration, `replay` reads the canonical model and the catalog
   fingerprint, the content of apply's history row, and returns them with the `MigrationSource`.
@@ -448,8 +453,8 @@ complete it", "…, but the applied history ends at migration N; restore the dat
 "…; supply its file to apply to complete it" or "… from a different file; restore the file with
 checksum …". Without the file (`down` only receives the last applied one), the span reads "its
 transaction and 0 of 1 statements after COMMIT". The pure rule `resumption` (`src/progress.ts`)
-then compares the recorded and live states without the indexes and comments of steps 1 to `c + 1`
-(`c = steps_done`); a difference fails with ADR 0010's message, entries named `table s.n`,
+then compares the recorded and live states without what steps 1 to `c + 1` (`c = steps_done`) may
+change (below); a difference fails with ADR 0010's message, entries named `table s.n`,
 `view s.n`, a model member or `catalog <entry>`. Inspection exempts only the target of step
 `c + 1` from the invalid-index refusal (`exemptIndexes`). Step `c + 1` then:
 
@@ -457,8 +462,16 @@ then compares the recorded and live states without the indexes and comments of s
   transaction, then the step runs; a valid index of its name on its table is taken as its effect
   (a lost progress update), recorded, and the run continues at `c + 2`;
 - `DROP`: an absent index is its effect; otherwise the step runs again;
-- `COMMENT ON INDEX`: the same live comment is its effect. Only a standard string literal is
-  decoded; another form always runs again.
+- `COMMENT ON INDEX`: the same live comment (the AST's text, in any string form) is its effect;
+- `VACUUM`, `ANALYZE`, `CLUSTER`, `REINDEX`: nothing shows that it completed, so it runs again. No
+  cleanup is needed.
+
+**What a step may change** (ADR 0075 planner decision Y3). The index steps: their index and its
+comment, whole. `VACUUM`, `ANALYZE`: nothing. `CLUSTER`: the clustering index of the relations it
+reaches (the model's `postgresql:clusterOn` and the fingerprint's `views.clustered`; inspection
+reads it for materialized views only). `REINDEX (TABLESPACE …)`: the tablespace of the indexes it
+reaches; `REINDEX` without it: nothing. The reach is `maintenanceReach` of the dialect on the
+recorded model.
 
 There is no abandonment: a partly applied up is completed by `apply`, a partly applied down by
 `down`.
@@ -467,6 +480,12 @@ There is no abandonment: a partly applied up is completed by `apply`, a partly a
 
 - An older driver refuses a database that has the progress table: its introspection reads
   `__uncutsql_progress` as a user table in `public`.
+- `VACUUM`, `ANALYZE`, `CLUSTER` and `REINDEX` without `CONCURRENTLY` are accepted after
+  `COMMIT`. Steps are classified from the AST: `DROP INDEX CONCURRENTLY … RESTRICT` is accepted;
+  `COMMENT ON INDEX … IS ''` is refused, as the dialect does not read it. A refusal after
+  `COMMIT` may name its reason: "statement N is not allowed after COMMIT: <reason>: <excerpt>".
+- The body's refusals of `CREATE` and `DROP INDEX CONCURRENTLY`, `VACUUM`, `CLUSTER` without a table
+  and `REINDEX SCHEMA | DATABASE | SYSTEM` end with "write it after COMMIT".
 - Changed message: `This executor reserves names starting with __uncutsql_, including
   __uncutsql_migrations and __uncutsql_progress`. "Cannot execute migration N: statements after
   COMMIT are not supported yet" is gone.
@@ -1125,13 +1144,16 @@ share are in `tests/migrations.ts`.
 Known limit: replay records a table's clustering index (`CLUSTER … USING`, `CLUSTER ON`) and
 `inspect` does not read it, so verification fails when the schema files declare it.
 
-Steps (ADR 0030 Decision 4) are exactly `CREATE [UNIQUE] INDEX CONCURRENTLY name ON …` without
-`IF NOT EXISTS`, `DROP INDEX CONCURRENTLY schema.name` (one name, no `IF EXISTS`, `CASCADE` or
-`RESTRICT`) and `COMMENT ON INDEX`, under the same reserved names (`__uncutsql_progress` included).
-Anything else after `COMMIT` is refused as "statement N is not allowed after COMMIT: …". Each step
-carries the index it names (`target`: unqualified names are in `public`, a `CREATE`'s index in its
-table's schema), and `commit` is the number of the `COMMIT` statement. Execution is in Steps and
-progress.
+Each statement after `COMMIT` is parsed the same way and classified by `stepOutcome` (`src/step.ts`,
+ADR 0075 planner decision Y1), under the same reserved names (`__uncutsql_progress` included). The
+steps are `CREATE [UNIQUE] INDEX CONCURRENTLY name` without `IF NOT EXISTS`; `DROP INDEX
+CONCURRENTLY schema.name`, one index, without `IF EXISTS` or `CASCADE`; `COMMENT ON INDEX`; and
+`VACUUM`, `ANALYZE`, `CLUSTER` and `REINDEX` without `CONCURRENTLY`, in every form. Anything else,
+`REINDEX … CONCURRENTLY` and `DETACH PARTITION … CONCURRENTLY` included, is refused before anything
+runs. Each step carries its `target` (the index it names, unqualified names in `public`, or the
+parsed `CLUSTER` or `REINDEX`), and `commit` is the number of the `COMMIT` statement. Execution is in
+Steps and progress. Tests: `tests/script.test.ts`, `tests/progress.test.ts`,
+`tests/steps.native.test.ts`.
 
 Run `pnpm --filter @uncutsql/postgresql-driver check` to verify the driver. Its native file
 (`tests/native.test.ts`: introspection, fingerprint, execution, conformance and the PGA-05

@@ -211,6 +211,15 @@ for a Unix socket, or libpq `options`. Error messages never show the password.
   statements wait for transactions that use the table, and for older snapshots anywhere in the
   database, with no time limit unless you set one: add `options=-c lock_timeout=…` to the target to
   bound them (the five-second default does not apply to them).
+- **Maintenance statements run after `COMMIT`** too, each on its own, outside any transaction:
+  `VACUUM`, `ANALYZE`, `CLUSTER` and `REINDEX` without `CONCURRENTLY`, in every form, among the
+  index statements above in any order. `REINDEX … CONCURRENTLY` and `DETACH PARTITION …
+  CONCURRENTLY` are not supported yet. A statement interrupted or unrecorded runs again on the next
+  `apply`. Apart from the index statements, a resumed migration accepts only a new clustering index
+  from `CLUSTER` and a new index tablespace from `REINDEX (TABLESPACE …)`. The
+  five-second default applies to none of them, and `CLUSTER`, `VACUUM FULL` and `REINDEX` block
+  writers while they run. `adopt` and `compact` replay them in a transaction and do not report a
+  missing name in one that changes nothing in the schema.
 - **A failed statement after `COMMIT` leaves the migration partly applied.** The error names the
   statement and what is committed, for example "Migration 3 stopped at statement 7 of 8 (…):
   canceling statement due to lock timeout. Its transaction (statements 1–5) and statement 6 are
@@ -294,13 +303,14 @@ allowed in a migration: …`), as it does a statement the PostgreSQL dialect can
 | `CREATE SUBSCRIPTION` that creates a slot; `REFRESH PUBLICATION`; publication lists that refresh; `SET (failover)`, `SET (two_phase = false)` | They use a slot on the publisher, which the driver cannot inspect or resume. Write `connect = false` or `refresh = false`.          |
 | `CREATE DATABASE`, `DROP DATABASE`, `ALTER DATABASE … SET TABLESPACE`, `CREATE TABLESPACE`, `DROP TABLESPACE`, `ALTER SYSTEM`                 | They change the server around your database, which the driver does not inspect. Run them outside UncutSQL.                          |
 | `CHECKPOINT`                                                                                                                                  | It acts on the whole server. Remove it.                                                                                             |
-| `VACUUM`, `CLUSTER` without a table, `REINDEX SCHEMA`, `DATABASE` or `SYSTEM`, `REINDEX … CONCURRENTLY`, `DETACH PARTITION … CONCURRENTLY`    | Refused for now: PostgreSQL cannot run them in a transaction block.                                                                 |
+| `VACUUM`, `CLUSTER` without a table, `REINDEX SCHEMA`, `DATABASE` or `SYSTEM`                                                                 | PostgreSQL cannot run them in a transaction block. Write them after `COMMIT`.                                                       |
+| `REINDEX … CONCURRENTLY`, `DETACH PARTITION … CONCURRENTLY`                                                                                   | Not supported yet, before or after `COMMIT`.                                                                                        |
 | `DETACH PARTITION … FINALIZE`                                                                                                                 | It only completes an interrupted `DETACH … CONCURRENTLY`.                                                                           |
 | `DO`, `CALL`                                                                                                                                  | What they run cannot be read. Write the statements directly.                                                                        |
 | `IMPORT FOREIGN SCHEMA`, `DECLARE EXTERNAL`, large-object statements                                                                          | Write `CREATE FOREIGN TABLE`; keep `DECLARE EXTERNAL` in schema files; large objects are not managed.                               |
 
 `CREATE INDEX CONCURRENTLY` and `DROP INDEX CONCURRENTLY` are refused between `BEGIN` and
-`COMMIT`, and run after `COMMIT` (see Concurrent indexes).
+`COMMIT`, and run after `COMMIT` (see Concurrent indexes above).
 
 Limits:
 

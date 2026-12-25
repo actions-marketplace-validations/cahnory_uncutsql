@@ -49,6 +49,13 @@ import { applyMigrations, executor, rollbackMigration } from "../src/index.ts";
 import { inspectDatabase, listUserNamespaces } from "../src/inspect.ts";
 import { parseScript } from "../src/script.ts";
 import { baseTypeSql } from "./base-type.ts";
+import {
+  progressRows,
+  waitingBackend,
+  whileHeld,
+  withLockTimeout,
+  withSession,
+} from "./sessions.ts";
 import { wholeObjects } from "./whole-scope.ts";
 
 const server = nativeServer();
@@ -2478,19 +2485,6 @@ native("drop guards abort on data with the DETAIL reason, and drop empty tables"
 // ---------------------------------------------------------------------------
 // Migration lock, invalid indexes and steps (ADR 0030 Decisions 4 and 6).
 
-const withLockTimeout = (target: string, timeout: string) =>
-  `${target}${target.includes("?") ? "&" : "?"}options=${encodeURIComponent(`-c lock_timeout=${timeout}`)}`;
-
-/** Another connection to the database of `target` for the duration of `use`. */
-const withSession = async (target: string, use: (client: pg.Client) => Promise<void>) => {
-  const client = await Effect.runPromise(openClient(Effect.runSync(parseTarget(target))));
-  try {
-    await use(client);
-  } finally {
-    await client.end();
-  }
-};
-
 const migrationLock = "8461810105991786860";
 
 const lockWait = (database: string) =>
@@ -2680,13 +2674,6 @@ const progressTableName = '"__uncutsql_progress"';
 
 const stepsOf = (sql: string) => Effect.runSync(parseScript(sql)).steps.map(({ sql }) => sql);
 
-const progressRows = async (client: pg.Client) =>
-  (
-    await client.query(
-      `SELECT id, direction, steps_total, steps_done, last_error FROM public."__uncutsql_progress"`,
-    )
-  ).rows;
-
 /** `indisvalid` of an index, or undefined without one. */
 const indexValid = async (client: pg.Client, name: string) =>
   (
@@ -2699,41 +2686,6 @@ const indexValid = async (client: pg.Client, name: string) =>
 
 const indexOid = async (client: pg.Client, name: string) =>
   (await client.query("SELECT to_regclass($1)::oid AS oid", [name])).rows[0]?.oid as unknown;
-
-/** The pid of the backend running a statement that starts with `prefix` while it waits on a lock. */
-const waitingBackend = async (client: pg.Client, prefix: string): Promise<number> => {
-  for (let attempt = 0; attempt < 400; attempt++) {
-    const { rows } = await client.query(
-      `SELECT pid FROM pg_stat_activity WHERE datname = current_database() AND state = 'active'
-        AND wait_event_type = 'Lock' AND query LIKE $1`,
-      [`${prefix}%`],
-    );
-    if (rows[0] !== undefined) {
-      return rows[0].pid as number;
-    }
-    await new Promise((resolve) => setTimeout(resolve, 25));
-  }
-  throw new Error(`No backend waits on ${prefix}`);
-};
-
-/** Runs `use` while another session holds an open transaction that ran `statement`. */
-const whileHeld = async <A>(
-  target: string,
-  statement: string,
-  use: () => Promise<A>,
-): Promise<A> => {
-  let result: A | undefined;
-  await withSession(target, async (holder) => {
-    await holder.query("BEGIN");
-    await holder.query(statement);
-    try {
-      result = await use();
-    } finally {
-      await holder.query("COMMIT");
-    }
-  });
-  return result!;
-};
 
 const heldWrite = "INSERT INTO orders SELECT max(id) + 1, max(id) + 1, 0 FROM orders";
 const heldRead = "SELECT count(*) FROM orders";

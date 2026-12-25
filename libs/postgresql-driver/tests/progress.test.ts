@@ -2,12 +2,17 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { Effect } from "effect";
+
 import type { DatabaseIndex, DatabaseSchema } from "@uncutsql/core";
+import { canonicalDatabaseSchema } from "@uncutsql/postgresql";
 
 import type { CatalogFingerprint } from "../src/catalog.ts";
 import { emptyFingerprint, emptySchema } from "../src/history.ts";
 import { differsMessage, exemptIndexes, resumption } from "../src/progress.ts";
 import type { ProgressState, StepTarget } from "../src/progress.ts";
+import { parseScript } from "../src/script.ts";
+import { replayedModel } from "./migrations.ts";
 
 const orders = { name: "orders", schema: "public" };
 const created = { name: "orders_created_idx", schema: "public" };
@@ -30,7 +35,7 @@ const state = (
     ...emptySchema,
     tables: [
       {
-        columns: [{ name: column }],
+        columns: [{ constraints: [], name: column }],
         constraints: [],
         identity: orders,
         ...(indexes.length ? { indexes: indexes.map((name) => index(name, comments[name])) } : {}),
@@ -137,11 +142,6 @@ test("a comment step: the same live comment is its effect", () => {
     from: 1,
     kind: "resume",
   });
-  // A literal that is not decoded always runs again.
-  assert.deepEqual(
-    resumption(recorded, commented, [create, { ...comment, comment: undefined }], 1, []),
-    { from: 1, kind: "resume" },
-  );
 });
 
 test("after the last step, only the comparison remains", () => {
@@ -181,4 +181,114 @@ test("the refusal names the committed statements and the entries", () => {
     differsMessage(3, { committed: 8, total: 8 }, ["catalog columns"], true),
     "The rollback of migration 3 stopped after its last statement (8 of 8), and the database differs from the recorded state: catalog columns. Restore those objects, then run down again.",
   );
+});
+
+const target = (step: string): StepTarget =>
+  Effect.runSync(parseScript(`BEGIN; COMMIT; ${step};`)).steps[0]!.target;
+
+const maintenanceModel = async (extra = "") =>
+  Effect.runPromise(
+    canonicalDatabaseSchema(
+      await replayedModel(
+        `DECLARE EXTERNAL TABLESPACE fast;
+CREATE TABLE public.t (id integer CONSTRAINT t_pkey PRIMARY KEY, a integer);
+CREATE INDEX t_a ON public.t (a);
+CREATE TABLE public.u (a integer);
+CREATE INDEX u_a ON public.u (a);
+CREATE MATERIALIZED VIEW public.m AS SELECT a FROM public.t;
+CREATE INDEX m_a ON public.m (a);
+${extra}`,
+      ),
+    ),
+  );
+
+/** A state of the replayed model, with the catalog rows that name its indexes and its view. */
+const maintenanceState = async (
+  extra = "",
+  tablespaces: Readonly<Record<string, string>> = {},
+  clustered: string | null = null,
+): Promise<ProgressState> => ({
+  fingerprint: {
+    ...emptyFingerprint,
+    indexes: ["m_a", "t_a", "t_pkey", "u_a"].map((name) => ({
+      definition: name,
+      name,
+      schema: "public",
+      table: name[0]!,
+      tablespace: tablespaces[name] ?? null,
+    })),
+    views: [{ clustered, name: "m", schema: "public" }],
+  },
+  snapshot: await maintenanceModel(extra),
+});
+
+const move = (name: string) => `ALTER INDEX public.${name} SET TABLESPACE fast;`;
+
+const resumed = (recorded: ProgressState, live: ProgressState, ...steps: readonly string[]) =>
+  resumption(recorded, live, steps.map(target), 0, []);
+
+test("VACUUM and ANALYZE ignore nothing and run again", async () => {
+  const recorded = await maintenanceState();
+  const moved = await maintenanceState(move("t_a"), { t_a: "fast" });
+  for (const step of ["VACUUM public.t", "ANALYZE"]) {
+    assert.deepEqual(resumed(recorded, recorded, step), { from: 0, kind: "resume" }, step);
+    assert.equal(resumed(recorded, moved, step).kind, "differs", step);
+  }
+});
+
+test("REINDEX ignores the tablespace of the indexes it reaches, and nothing else", async () => {
+  const recorded = await maintenanceState();
+  const step = "REINDEX (TABLESPACE fast) TABLE public.t";
+  const moved = await maintenanceState(move("t_a") + move("t_pkey"), {
+    t_a: "fast",
+    t_pkey: "fast",
+  });
+  assert.deepEqual(resumed(recorded, moved, step), { from: 0, kind: "resume" });
+  assert.deepEqual(
+    resumed(
+      recorded,
+      await maintenanceState(move("m_a"), { m_a: "fast" }),
+      "REINDEX (TABLESPACE fast) INDEX public.m_a",
+    ),
+    { from: 0, kind: "resume" },
+  );
+  // Without TABLESPACE nothing may change.
+  assert.equal(resumed(recorded, moved, "REINDEX TABLE public.t").kind, "differs");
+  // An index not reached.
+  assert.deepEqual(resumed(recorded, await maintenanceState(move("u_a"), { u_a: "fast" }), step), {
+    entries: ["catalog indexes", "table public.u"],
+    kind: "differs",
+  });
+  // Another property of a reindexed index.
+  assert.deepEqual(
+    resumed(
+      recorded,
+      await maintenanceState("ALTER INDEX public.t_a SET (fillfactor = 50);"),
+      step,
+    ),
+    { entries: ["table public.t"], kind: "differs" },
+  );
+});
+
+test("CLUSTER ignores the clustering index of the relations it reaches", async () => {
+  const recorded = await maintenanceState();
+  const live = await maintenanceState("CLUSTER public.m USING m_a;", {}, "m_a");
+  assert.deepEqual(resumed(recorded, live, "CLUSTER public.m USING m_a"), {
+    from: 0,
+    kind: "resume",
+  });
+  assert.deepEqual(resumed(recorded, live, "CLUSTER public.t USING t_a"), {
+    entries: ["catalog view m", "view public.m"],
+    kind: "differs",
+  });
+});
+
+test("a later step's changes are refused, an earlier step's are ignored", async () => {
+  const recorded = await maintenanceState();
+  const moved = await maintenanceState(move("t_a"), { t_a: "fast" });
+  const steps = [target("VACUUM"), target("REINDEX (TABLESPACE fast) INDEX public.t_a")];
+  assert.equal(resumption(recorded, moved, steps, 0, []).kind, "differs");
+  assert.deepEqual(resumption(recorded, moved, steps, 1, []), { from: 1, kind: "resume" });
+  assert.deepEqual(resumption(recorded, moved, steps, 2, []), { from: 2, kind: "resume" });
+  assert.deepEqual(exemptIndexes(steps, 1), []);
 });

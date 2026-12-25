@@ -99,7 +99,18 @@ test("the steps are accepted after COMMIT", () => {
 CREATE INDEX CONCURRENTLY i ON public.t (a);
 COMMENT ON INDEX public.i IS 'x';
 DROP INDEX CONCURRENTLY public.i;
-ALTER TABLE public.p DETACH PARTITION public.p1 CONCURRENTLY;`;
+ALTER TABLE public.p DETACH PARTITION public.p1 CONCURRENTLY;
+VACUUM;
+VACUUM (FULL, ANALYZE) public.t;
+ANALYZE public.t (a);
+CLUSTER;
+CREATE INDEX CONCURRENTLY j ON public.t (a);
+CLUSTER public.t USING j;
+REINDEX TABLE public.t;
+REINDEX SCHEMA public;
+REINDEX DATABASE;
+REINDEX SYSTEM;
+REINDEX TABLE CONCURRENTLY public.t;`;
   assert.deepEqual(codes(script), []);
 });
 

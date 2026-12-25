@@ -3,7 +3,13 @@
 // change: the clustering index and the index tablespace. Compared with PostgreSQL in
 // `native/maintenance.ts`.
 import { tableKey } from "@uncutsql/core";
-import type { DatabaseTable, DatabaseView, TableIdentity } from "@uncutsql/core";
+import type {
+  DatabaseIndex,
+  DatabaseSchema,
+  DatabaseTable,
+  DatabaseView,
+  TableIdentity,
+} from "@uncutsql/core";
 
 import type { Cluster, Reindex } from "../codecs/maintenance.ts";
 import { findIndex, indexEntriesOf, indexEntryName, moveIndex } from "./alter-index.ts";
@@ -28,6 +34,7 @@ import { clusterOnOption } from "./table-options.ts";
 import { globalTablespace } from "./tablespaces.ts";
 import { temporarySchema } from "./temporary-tables.ts";
 import type { Temporaries } from "./temporary-tables.ts";
+import { viewIndexes } from "./view-indexes.ts";
 import { isMaterialized } from "./views.ts";
 
 /** What a name opens as a relation. */
@@ -513,4 +520,76 @@ export const reindex = (
     storeTemporaries(scope, state);
   }
   return done;
+};
+
+/** The structure of a model, as far as `CLUSTER` and `REINDEX` read it. */
+const modelStructure = (model: DatabaseSchema): Structure => {
+  const holders = [
+    ...model.tables.map((table) => ({ identity: table.identity, indexes: table.indexes ?? [] })),
+    ...(model.views ?? []).map((view) => ({
+      identity: view.identity,
+      indexes: viewIndexes(view),
+    })),
+  ];
+  const indexes = new Map<string, { readonly index: DatabaseIndex; readonly table: string }>(
+    holders.flatMap(({ identity, indexes }) =>
+      indexes.map((index) => [
+        tableKey(relationIdentity(identity.schema, index.name)),
+        { index, table: tableKey(identity) },
+      ]),
+    ),
+  );
+  return {
+    comments: new Map(),
+    declaredExternalFunctions: [],
+    enums: new Map(),
+    externalTables: [],
+    functions: new Map(),
+    indexes,
+    relations: new Map(model.tables.map((table) => [tableKey(table.identity), table])),
+    sequences: new Map(),
+    tableIndexes: new Map(
+      holders.map(({ identity, indexes }) => [tableKey(identity), [...indexes]]),
+    ),
+    triggers: new Map(),
+    views: new Map((model.views ?? []).map((view) => [tableKey(view.identity), view])),
+  };
+};
+
+/** What a `CLUSTER` or `REINDEX` reaches in a model. */
+export interface MaintenanceReach {
+  /** The relations `CLUSTER` rewrites, each with the index it sorts the rows by. */
+  readonly clustered: readonly {
+    readonly index: string;
+    readonly name: string;
+    readonly schema: string;
+  }[];
+  /** The indexes `REINDEX` rebuilds. */
+  readonly reindexed: readonly { readonly name: string; readonly schema: string }[];
+}
+
+/** What `statement` reaches in the canonical `model`; expressions are not read. */
+export const maintenanceReach = (
+  model: DatabaseSchema,
+  statement: Cluster | Reindex,
+): MaintenanceReach => {
+  const state = modelStructure(model);
+  return statement._tag === "Cluster"
+    ? {
+        clustered: clustered(state, statement).map(({ index, table }) => ({
+          index,
+          name: table.name,
+          schema: table.schema ?? "public",
+        })),
+        reindexed: [],
+      }
+    : {
+        clustered: [],
+        reindexed: reindexed(state, statement).flatMap(({ indexes, table }) =>
+          indexes.map((entry) => ({
+            name: indexEntryName(entry),
+            schema: table.schema ?? "public",
+          })),
+        ),
+      };
 };

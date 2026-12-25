@@ -6802,3 +6802,9 @@ Y7. **A pending detach is refused by name.** PostgreSQL no longer reads a partit
 Y8. **Steps in a replay.** `adopt` and `compact` replay migrations in one transaction (ADR 0032 Decision 2), where most steps cannot run. Each step is replaced by statements that leave the same catalog: `VACUUM` and `ANALYZE` by nothing; `CLUSTER` with `USING` by `ALTER TABLE … CLUSTER ON` for each relation it reaches, other `CLUSTER` by nothing; `REINDEX` with `TABLESPACE` by `ALTER INDEX … SET TABLESPACE` for each index it reaches, other `REINDEX` by nothing; `DETACH … CONCURRENTLY` by a plain `DETACH PARTITION` and the `CHECK` that `CONCURRENTLY` leaves, taken from `pg_get_partition_constraintdef` (none for a hash partition). Limit: a missing name in a step that is replaced by nothing is not reported by the replay.
 
 Y9. **`FINALIZE` stays refused** in the body and after `COMMIT`. Its message says that `apply` completes an interrupted `DETACH PARTITION … CONCURRENTLY` itself.
+
+### Maintenance steps (PGS-09-2)
+
+- `maintenanceReach` (`model/index-maintenance.ts`) gives the relations and indexes a `CLUSTER` or `REINDEX` reaches in a model. The driver behaviour is in its `DEVELOPMENT.md`, Script protocol, Steps and progress, and Replay.
+- A replay reads the reach just before the step, not only after the body: an earlier `CREATE INDEX CONCURRENTLY` can add an index that a `REINDEX (TABLESPACE …)` moves.
+- Open, not from this task: resumption leaves a materialized view's index of a concurrent index step in the comparison.

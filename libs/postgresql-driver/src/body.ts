@@ -20,6 +20,9 @@ const slot = "whose slot the driver cannot inspect or resume";
 
 const noTransactionBlock = (form: string) => `${form} cannot run in a transaction block`;
 
+/** A form that is a step (planner decision Y1). */
+const step = (form: string) => `${noTransactionBlock(form)}: write it after COMMIT`;
+
 const clusterObject = (form: string) =>
   `${form} changes a cluster object around the managed database, which inspection does not see`;
 
@@ -63,6 +66,12 @@ const heldRefusal = (
     ? setConfigRefusal({ _tag: "QueryStatement", query: held.query })
     : bodyRefusal(held);
 };
+
+/** The `CONCURRENTLY` or `FINALIZE` of a `DETACH PARTITION` among the actions. */
+export const detachMode = ({ actions }: Extract<Statement, { readonly _tag: "AlterTable" }>) =>
+  actions
+    .map((action) => (action._tag === "DetachPartition" ? action.mode : undefined))
+    .find((found) => found !== undefined);
 
 /**
  * Why `statement` may not run between `BEGIN` and `COMMIT`, or `undefined` for an allowed one.
@@ -130,30 +139,22 @@ export const bodyRefusal = (statement: Statement): string | undefined => {
     case "Checkpoint":
       return "CHECKPOINT acts on the whole server: remove it";
     case "Vacuum":
-      return noTransactionBlock("VACUUM");
+      return step("VACUUM");
     case "Cluster":
-      return statement.table === undefined
-        ? noTransactionBlock("CLUSTER without a table")
-        : undefined;
+      return statement.table === undefined ? step("CLUSTER without a table") : undefined;
     case "Reindex":
       if (statement.concurrently === true) {
         return noTransactionBlock("REINDEX ... CONCURRENTLY");
       }
       return statement.kind === "INDEX" || statement.kind === "TABLE"
         ? undefined
-        : noTransactionBlock(`REINDEX ${statement.kind}`);
+        : step(`REINDEX ${statement.kind}`);
     case "CreateIndex":
-      return statement.concurrently === true
-        ? noTransactionBlock("CREATE INDEX CONCURRENTLY")
-        : undefined;
+      return statement.concurrently === true ? step("CREATE INDEX CONCURRENTLY") : undefined;
     case "DropIndex":
-      return statement.concurrently === true
-        ? noTransactionBlock("DROP INDEX CONCURRENTLY")
-        : undefined;
+      return statement.concurrently === true ? step("DROP INDEX CONCURRENTLY") : undefined;
     case "AlterTable": {
-      const mode = statement.actions
-        .map((action) => (action._tag === "DetachPartition" ? action.mode : undefined))
-        .find((found) => found !== undefined);
+      const mode = detachMode(statement);
       if (mode === "CONCURRENTLY") {
         return noTransactionBlock("ALTER TABLE ... DETACH PARTITION ... CONCURRENTLY");
       }

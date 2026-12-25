@@ -7,6 +7,7 @@ import { Effect } from "effect";
 import { scriptBody, splitScript } from "@uncutsql/postgresql-driver";
 
 import { excerpt, parseScript, transactionalStep } from "../src/script.ts";
+import { replayedModel } from "./migrations.ts";
 
 const split = (sql: string) => Effect.runSync(splitScript(sql)).map(({ sql }) => sql);
 const body = (sql: string) => Effect.runSync(scriptBody(sql));
@@ -871,12 +872,11 @@ test("the statements after the first COMMIT are the steps", () => {
 });
 
 test("a step in a transaction loses its CONCURRENTLY key word only", () => {
-  const inTransaction = (step: string) =>
-    Effect.runSync(transactionalStep(parsed(`BEGIN; COMMIT; ${step};`).steps[0]!));
-  assert.equal(
-    inTransaction("CREATE INDEX CONCURRENTLY concurrently ON t (a)"),
-    "CREATE INDEX  concurrently ON t (a)",
-  );
+  const inTransaction = (step: string) => {
+    const [sql] = Effect.runSync(transactionalStep(parsed(`BEGIN; COMMIT; ${step};`).steps[0]!));
+    return sql;
+  };
+  assert.equal(inTransaction("CREATE INDEX CONCURRENTLY i ON t (a)"), "CREATE INDEX  i ON t (a)");
   assert.equal(
     inTransaction('create unique /* c */ index Concurrently "I" on app.t (a)'),
     'create unique /* c */ index  "I" on app.t (a)',
@@ -899,10 +899,57 @@ test("a step's target: unqualified names are in public, comments are decoded", (
   };
   assert.equal(comment("COMMENT ON INDEX i IS 'it''s'"), "it's");
   assert.equal(comment("COMMENT ON INDEX app.i IS NULL"), null);
-  assert.equal(comment("COMMENT ON INDEX app.i IS ''"), null);
-  // Other string forms are not decoded: the step runs again on resumption.
-  assert.equal(comment("COMMENT ON INDEX app.i IS E'a\\nb'"), undefined);
-  assert.equal(comment("COMMENT ON INDEX app.i IS $$a$$"), undefined);
+  assert.equal(comment("COMMENT ON INDEX app.i IS E'a\\nb'"), "a\nb");
+  assert.equal(comment("COMMENT ON INDEX app.i IS $$a$$"), "a");
+});
+
+test("VACUUM, ANALYZE, CLUSTER and REINDEX are steps in every form", () => {
+  const kinds: readonly (readonly [string, string])[] = [
+    ["VACUUM", "vacuum"],
+    ["VACUUM (FULL, ANALYZE) app.t, app.u", "vacuum"],
+    ["VACUUM FULL VERBOSE ANALYZE app.t (a)", "vacuum"],
+    ["ANALYSE", "vacuum"],
+    ["ANALYZE (VERBOSE) app.t (a)", "vacuum"],
+    ["CLUSTER", "cluster"],
+    ["CLUSTER (VERBOSE) app.t", "cluster"],
+    ["CLUSTER app.t USING i", "cluster"],
+    ["REINDEX INDEX app.i", "reindex"],
+    ["REINDEX (TABLESPACE s) TABLE app.t", "reindex"],
+    ["REINDEX SCHEMA app", "reindex"],
+    ["REINDEX DATABASE", "reindex"],
+    ["REINDEX SYSTEM", "reindex"],
+    ["REINDEX (CONCURRENTLY false) TABLE app.t", "reindex"],
+    ["DROP INDEX CONCURRENTLY app.i RESTRICT", "drop"],
+  ];
+  const { steps } = parsed(`BEGIN; COMMIT; ${kinds.map(([step]) => `${step};`).join("\n")}`);
+  assert.deepEqual(
+    steps.map(({ sql, target }) => [sql, target.kind]),
+    kinds,
+  );
+});
+
+test("a step is replaced by the statements that leave its catalog", async () => {
+  const model = await replayedModel(`CREATE SCHEMA app;
+CREATE TABLE app."T" (a integer) PARTITION BY LIST (a);
+CREATE TABLE app.c PARTITION OF app."T" FOR VALUES IN (1);
+CREATE INDEX i ON app."T" (a);`);
+  const replaced = (step: string) =>
+    Effect.runSync(transactionalStep(parsed(`BEGIN; COMMIT; ${step};`).steps[0]!, model));
+  for (const step of [
+    "VACUUM",
+    "ANALYZE app.c",
+    "CLUSTER",
+    "CLUSTER app.c",
+    "REINDEX SCHEMA app",
+  ]) {
+    assert.deepEqual(replaced(step), [], step);
+  }
+  assert.deepEqual(replaced('CLUSTER app."T" USING i'), [
+    'ALTER TABLE "app"."c" CLUSTER ON "c_a_idx"',
+  ]);
+  assert.deepEqual(replaced('REINDEX (TABLESPACE "Fast") TABLE app."T"'), [
+    'ALTER INDEX "app"."c_a_idx" SET TABLESPACE "Fast"',
+  ]);
 });
 
 test("every other statement is refused after COMMIT, by position", () => {
@@ -916,9 +963,14 @@ test("every other statement is refused after COMMIT, by position", () => {
     "DROP INDEX CONCURRENTLY i",
     "DROP INDEX CONCURRENTLY IF EXISTS app.i",
     "DROP INDEX CONCURRENTLY app.i CASCADE",
-    "DROP INDEX CONCURRENTLY app.i RESTRICT",
     "DROP INDEX CONCURRENTLY app.i, app.j",
     "REINDEX INDEX CONCURRENTLY app.i",
+    "REINDEX (CONCURRENTLY) TABLE app.t",
+    "ALTER TABLE app.p DETACH PARTITION app.c CONCURRENTLY",
+    "ALTER TABLE app.p DETACH PARTITION app.c FINALIZE",
+    "ALTER TABLE app.p DETACH PARTITION app.c",
+    "CHECKPOINT",
+    "DISCARD ALL",
     "COMMENT ON TABLE app.t IS 'x'",
     "CREATE TABLE app.u (a integer)",
     "ALTER TABLE app.t ADD COLUMN b integer",
@@ -934,11 +986,31 @@ test("every other statement is refused after COMMIT, by position", () => {
   }
 });
 
+test("a refused step names its reason", () => {
+  for (const [statement, reason] of [
+    ["REINDEX INDEX CONCURRENTLY app.i", /REINDEX \.\.\. CONCURRENTLY is not supported yet: /],
+    [
+      "ALTER TABLE app.p DETACH PARTITION app.c CONCURRENTLY",
+      /DETACH PARTITION \.\.\. CONCURRENTLY is not supported yet: /,
+    ],
+    ["ALTER TABLE app.p DETACH PARTITION app.c FINALIZE", /a pending detach comes only from/],
+    ["CREATE INDEX i ON app.t (a)", /only CREATE INDEX CONCURRENTLY runs after COMMIT: /],
+    [
+      "ALTER ROLE app PASSWORD 'x' NOPE",
+      /the PostgreSQL dialect cannot read it: ALTER ROLE app PASSWORD '\*\*\*' NOPE$/,
+    ],
+  ] as const) {
+    assert.match(failure(`BEGIN; COMMIT; ${statement};`), reason, statement);
+  }
+});
+
 test("reserved names are refused in steps", () => {
   for (const [statement, reason] of [
     ["DROP INDEX CONCURRENTLY public.__uncutsql_progress", /reserved identifier/],
     ["CREATE INDEX CONCURRENTLY i ON public.__uncutsql_progress (id)", /reserved identifier/],
     ["COMMENT ON INDEX public.__uncutsql_migrations IS 'x'", /applied-history table/],
+    ["VACUUM public.__uncutsql_progress", /reserved identifier/],
+    ["REINDEX TABLE public.__uncutsql_migrations", /applied-history table/],
   ] as const) {
     assert.match(failure(`BEGIN; COMMIT; ${statement};`), reason, statement);
   }

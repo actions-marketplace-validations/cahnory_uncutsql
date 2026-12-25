@@ -68,7 +68,7 @@ import {
   updateProgress,
 } from "./history.ts";
 import type { History, HistorySession, HistoryState, Progress } from "./history.ts";
-import { inspectRefusals, readInvalidIndexes } from "./inspect.ts";
+import { inspectRefusals, quoteIdent, readInvalidIndexes } from "./inspect.ts";
 import { omissionOfRefusal } from "./omissions.ts";
 import { differsMessage, exemptIndexes, resumption } from "./progress.ts";
 import type { ObjectName, ProgressState } from "./progress.ts";
@@ -239,8 +239,6 @@ const spanOf = (script: Script, done: number) => ({
   committed: script.commit + done,
   total: script.steps.at(-1)?.number ?? script.commit,
 });
-
-const quoteIdent = (name: string) => `"${name.replaceAll('"', '""')}"`;
 
 const indexName = ({ name, schema }: ObjectName) => `${schema}.${name}`;
 
