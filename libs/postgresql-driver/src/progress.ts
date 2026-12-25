@@ -247,26 +247,37 @@ const clonedTriggers = (
 };
 
 /**
- * The `CHECK` that `CONCURRENTLY` leaves on the tables of `tree`, its root first: their one new
- * check name, when it is a name PostgreSQL derives for the root. Any other new check is compared.
+ * The `CHECK`s that `CONCURRENTLY` leaves on the tables of `tree`, its root first. Their name is
+ * chosen among the new checks of the root: the one name PostgreSQL derives for the root, when there
+ * is exactly one. Its checks on the tables of `tree` are returned; any other new check is compared,
+ * or ignored by the detach step that adds it (a nested partition's own check).
  */
 const leftChecks = (live: DatabaseSchema, tree: readonly DatabaseTable[]): readonly string[] => {
-  const added = tree.flatMap((table) => {
+  const [root] = tree;
+  if (root === undefined) {
+    return [];
+  }
+  const added = tree.map((table) => {
     const known = new Set(table.constraints.map((item) => item.properties["name"]));
     return (findTable(live, tableName(table))?.constraints ?? [])
       .filter((item) => item.kind === "Check" && !known.has(item.properties["name"]))
       .map((item) => ({ key: constraintKey(table, item), name: String(item.properties["name"]) }));
   });
-  const [root] = tree;
-  const name = added[0]?.name;
-  if (root === undefined || name === undefined || added.some((item) => item.name !== name)) {
+  const derived = (name: string) => {
+    const label = `check${/[0-9]*$/.exec(name)![0]}`;
+    return [undefined, ...root.columns.map((column) => column.name)].some(
+      (column) => makeObjectName(root.name, column, label) === name,
+    );
+  };
+  const candidates = added[0]!.filter((item) => derived(item.name));
+  const [chosen, ...others] = candidates;
+  if (chosen === undefined || others.length > 0) {
     return [];
   }
-  const label = `check${/[0-9]*$/.exec(name)![0]}`;
-  const derived = [undefined, ...root.columns.map((column) => column.name)].some(
-    (column) => makeObjectName(root.name, column, label) === name,
-  );
-  return derived ? added.map((item) => item.key) : [];
+  return added
+    .flat()
+    .filter((item) => item.name === chosen.name)
+    .map((item) => item.key);
 };
 
 /**

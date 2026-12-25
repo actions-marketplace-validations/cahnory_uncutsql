@@ -479,3 +479,94 @@ test("a change by hand beyond what the detach does is refused", () => {
     }
   }
 });
+
+/**
+ * `p`, `p1` a partition of `p` and `p11` a partition of `p1`, on `at` and `id`, as inspection
+ * reads them; `attached` says which partitions still have their parent, `checks` their new checks.
+ */
+const nested = (
+  attached: { readonly p1: boolean; readonly p11: boolean },
+  checks: { readonly p1: readonly string[]; readonly p11: readonly string[] },
+): ProgressState => {
+  const table = (name: string, parent: string | undefined, names: readonly string[]) => ({
+    columns: [
+      { constraints: [], name: "at" },
+      { constraints: [], name: "id" },
+    ],
+    constraints: names.map((checked) => ({ kind: "Check", properties: { name: checked } })),
+    identity: { name, schema: "public" },
+    name,
+    options:
+      parent === undefined ? {} : { "postgresql:partitionOf": { name: parent, schema: "public" } },
+  });
+  const tables = [
+    table("p", undefined, []),
+    table("p1", attached.p1 ? "p" : undefined, checks.p1),
+    table("p11", attached.p11 ? "p1" : undefined, checks.p11),
+  ];
+  const constraints = (["p1", "p11"] as const).flatMap((name) =>
+    checks[name].map((checked) => ({ name: checked, schema: "public", table: name, type: "c" })),
+  );
+  return {
+    fingerprint: { ...emptyFingerprint, constraints },
+    snapshot: { ...emptySchema, tables } as unknown as DatabaseSchema,
+  };
+};
+
+const detachP1 = target("ALTER TABLE p DETACH PARTITION p1 CONCURRENTLY");
+const detachP11 = target("ALTER TABLE p1 DETACH PARTITION p11 CONCURRENTLY");
+const nestedAttached = { p1: true, p11: true };
+const nestedNone = { p1: [], p11: [] };
+
+test("nested detaches: each order's new checks are chosen from the root's", () => {
+  const recorded = nested(nestedAttached, nestedNone);
+  // p1 then p11: `p1_at_check` on p1 and p11, then `p11_id_check` on p11, which keeps the first.
+  const first = nested(
+    { p1: false, p11: false },
+    { p1: ["p1_at_check"], p11: ["p1_at_check", "p11_id_check"] },
+  );
+  assert.deepEqual(resumption(recorded, first, [detachP1, detachP11], 2, [], [], "detached"), {
+    from: 2,
+    kind: "resume",
+  });
+  // p11 then p1: `p11_check` on p11, then `p1_at_check` on p1 only.
+  const second = nested({ p1: false, p11: false }, { p1: ["p1_at_check"], p11: ["p11_check"] });
+  assert.deepEqual(resumption(recorded, second, [detachP11, detachP1], 2, [], [], "detached"), {
+    from: 2,
+    kind: "resume",
+  });
+});
+
+test("nested detaches: a pending second step is finalized", () => {
+  const recorded = nested(nestedAttached, nestedNone);
+  // p1 is detached; p11 is still attached to p1 with its pending detach and its check.
+  const live = nested(
+    { p1: false, p11: true },
+    { p1: ["p1_at_check"], p11: ["p1_at_check", "p11_id_check"] },
+  );
+  assert.deepEqual(resumption(recorded, live, [detachP1, detachP11], 1, [], [], "pending"), {
+    finalize: detachP11,
+    from: 1,
+    kind: "resume",
+  });
+});
+
+test("nested detaches: a check added by hand on the nested partition is refused", () => {
+  const recorded = nested(nestedAttached, nestedNone);
+  const first = nested(
+    { p1: false, p11: false },
+    { p1: ["p1_at_check"], p11: ["p1_at_check", "p11_id_check", "by_hand"] },
+  );
+  assert.equal(
+    resumption(recorded, first, [detachP1, detachP11], 2, [], [], "detached").kind,
+    "differs",
+  );
+  const second = nested(
+    { p1: false, p11: false },
+    { p1: ["p1_at_check"], p11: ["p11_check", "by_hand"] },
+  );
+  assert.equal(
+    resumption(recorded, second, [detachP11, detachP1], 2, [], [], "detached").kind,
+    "differs",
+  );
+});

@@ -494,7 +494,8 @@ reads it for materialized views only). `REINDEX (TABLESPACE …)`: the tablespac
 reaches; `REINDEX` without it: nothing. The reach is `maintenanceReach` of the dialect on the
 recorded model. `DETACH` (planner decision Y6; `ignoredBy` in `src/progress.ts`): on the
 partition, its link, inheritance marks and index attachments; on it and the partitions below,
-the new `CHECK` (one name, derived from the partition's) and the clones of the parent's row
+the new `CHECK` (its name chosen among the new checks of the partition, the one derived for it; a
+nested partition's own check is left to its detach step) and the clones of the parent's row
 triggers with their comments; on referencing tables, the constraints per referenced partition. A
 pending detach may differ by the `CHECK` only, an attached partition by nothing.
 

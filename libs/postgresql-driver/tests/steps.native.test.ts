@@ -517,6 +517,48 @@ test(
     }),
 );
 
+/** Detaches `p1` from `p` and `p11` from `p1` in one migration, in the order of `steps`. */
+const nestedDetach = (name: string, steps: readonly string[], checks: Record<string, string[]>) =>
+  test(name, { skip: server.skip }, () =>
+    server.withDatabase(async (client) => {
+      const target = await urlOf(client);
+      const sources = detaching(rangeTree, ...steps);
+      assert.deepEqual((await applyOnEngine(target, sources)).appliedIds, [1, 2]);
+      assert.deepEqual(await progressRows(client), []);
+      for (const partition of ["p1", "p11"]) {
+        assert.deepEqual(await partitionState(client, partition), [], partition);
+      }
+      for (const [table, expected] of Object.entries(checks)) {
+        assert.deepEqual(await checksOf(client, table), expected, table);
+      }
+      await replaysAs(client, sources);
+    }),
+  );
+
+nestedDetach(
+  "nested detaches, p1 then p11: each partition's new CHECK is chosen from p1's",
+  [
+    "ALTER TABLE public.p DETACH PARTITION public.p1 CONCURRENTLY",
+    "ALTER TABLE public.p1 DETACH PARTITION public.p11 CONCURRENTLY",
+  ],
+  {
+    p1: ["p1_at_check", "p_n_check"],
+    p11: ["p11_id_check", "p1_at_check", "p_n_check"],
+  },
+);
+
+nestedDetach(
+  "nested detaches, p11 then p1: p11 keeps its own CHECK, p1 gets its CHECK only",
+  [
+    "ALTER TABLE public.p1 DETACH PARTITION public.p11 CONCURRENTLY",
+    "ALTER TABLE public.p DETACH PARTITION public.p1 CONCURRENTLY",
+  ],
+  {
+    p1: ["p1_at_check", "p_n_check"],
+    p11: ["p11_check", "p_n_check"],
+  },
+);
+
 test(
   "a cancelled detach is left pending, refuses a change by hand and resumes through FINALIZE",
   { skip: server.skip },
