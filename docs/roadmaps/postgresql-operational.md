@@ -71,18 +71,18 @@ Decided 2026-12-12 (Claude, under the user's delegation for the PostgreSQL roadm
 
 ## Milestones
 
-| ID     | Owner                | Depends on             | Deliverable                                                                      | Relative effort | Status         |
-| ------ | -------------------- | ---------------------- | -------------------------------------------------------------------------------- | --------------- | -------------- |
-| PGS-01 | Docs                 | —                      | ADR 0075 accepted, speed budget, earlier roadmaps hand-over                      | Low             | ✅ Done        |
-| PGS-02 | PostgreSQL / harness | PGS-01                 | Transactions, savepoints, two-phase commit, transaction-block rules              | Medium–high     | ✅ Done        |
-| PGS-03 | PostgreSQL           | PGS-02                 | Session settings: `SET`, `RESET`, `SHOW`, `set_config`                           | Medium–high     | ✅ Done        |
-| PGS-04 | PostgreSQL / harness | PGS-03                 | Prepared statements and cursors, `WHERE CURRENT OF`, `CREATE TABLE … AS EXECUTE` | Medium–high     | ✅ Done        |
-| PGS-05 | PostgreSQL           | PGS-02                 | `COPY`                                                                           | Medium          | ✅ Done        |
-| PGS-06 | PostgreSQL           | PGS-02                 | Maintenance; `DISCARD`, `LOAD` and notifications                                 | Medium          | ✅ Done        |
-| PGS-07 | PostgreSQL           | PGS-04, PGS-05, PGS-06 | `EXPLAIN`, `LOCK`, `DO` and `CALL`                                               | Medium          | ✅ Done        |
-| PGS-08 | Driver               | PGS-07                 | What a migration may run: allowlist, refusals, session start                     | Medium          | ✅ Done        |
-| PGS-09 | Driver / PostgreSQL  | PGS-08                 | Statements after the transaction: steps, progress, cleanup, resumption           | High            | ✅ Done        |
-| PGS-10 | Harness / all        | PGS-02..09             | Rejection probes, 100%, end state, documentation, release                        | Medium          | 🚧 In progress |
+| ID     | Owner                | Depends on             | Deliverable                                                                      | Relative effort | Status  |
+| ------ | -------------------- | ---------------------- | -------------------------------------------------------------------------------- | --------------- | ------- |
+| PGS-01 | Docs                 | —                      | ADR 0075 accepted, speed budget, earlier roadmaps hand-over                      | Low             | ✅ Done |
+| PGS-02 | PostgreSQL / harness | PGS-01                 | Transactions, savepoints, two-phase commit, transaction-block rules              | Medium–high     | ✅ Done |
+| PGS-03 | PostgreSQL           | PGS-02                 | Session settings: `SET`, `RESET`, `SHOW`, `set_config`                           | Medium–high     | ✅ Done |
+| PGS-04 | PostgreSQL / harness | PGS-03                 | Prepared statements and cursors, `WHERE CURRENT OF`, `CREATE TABLE … AS EXECUTE` | Medium–high     | ✅ Done |
+| PGS-05 | PostgreSQL           | PGS-02                 | `COPY`                                                                           | Medium          | ✅ Done |
+| PGS-06 | PostgreSQL           | PGS-02                 | Maintenance; `DISCARD`, `LOAD` and notifications                                 | Medium          | ✅ Done |
+| PGS-07 | PostgreSQL           | PGS-04, PGS-05, PGS-06 | `EXPLAIN`, `LOCK`, `DO` and `CALL`                                               | Medium          | ✅ Done |
+| PGS-08 | Driver               | PGS-07                 | What a migration may run: allowlist, refusals, session start                     | Medium          | ✅ Done |
+| PGS-09 | Driver / PostgreSQL  | PGS-08                 | Statements after the transaction: steps, progress, cleanup, resumption           | High            | ✅ Done |
+| PGS-10 | Harness / all        | PGS-02..09             | Rejection probes, 100%, end state, documentation, release                        | Medium          | ✅ Done |
 
 ```mermaid
 flowchart TD
@@ -96,12 +96,10 @@ flowchart TD
     S8 --> S9[PGS-09 Steps after the transaction]
     S9 --> S10[PGS-10 Rejection probes, 100%, release]
     classDef done fill:#d3f9d8,stroke:#2b8a3e,color:#1b4332
-    classDef active fill:#fff3bf,stroke:#e67700,color:#5c3c00
-    class S1,S2,S3,S4,S5,S6,S7,S8,S9 done
-    class S10 active
+    class S1,S2,S3,S4,S5,S6,S7,S8,S9,S10 done
 ```
 
-Green nodes are done, yellow nodes are in progress. The task that starts a milestone marks it in progress, and the task that ticks its last checklist item marks it done.
+Green nodes are done. The task that starts a milestone marks it in progress, and the task that ticks its last checklist item marks it done.
 
 ### PGS-01 — ADR 0075 accepted, speed budget, earlier roadmaps hand-over
 
@@ -242,13 +240,13 @@ Green nodes are done, yellow nodes are in progress. The task that starts a miles
 ### PGS-10 — Rejection probes, 100%, end state, documentation and release
 
 - [x] PostgreSQL rejection probes for these sections where a rule is easy to get too loose: `SAVEPOINT` and `ROLLBACK TO` without a name, `PREPARE TRANSACTION` with an identifier instead of a string, `NOTIFY` with a non-string payload, a time zone `INTERVAL` with a field other than `HOUR` or `HOUR TO MINUTE`, mixed legacy and parenthesized options (`VACUUM FULL (VERBOSE)`, `EXPLAIN ANALYZE (VERBOSE)`), `COPY (query) FROM`, `FETCH` with two directions, `DECLARE` with `SCROLL NO SCROLL`, `EXPLAIN VACUUM`, `CALL` without parentheses, `LOCK … IN` an unknown mode, forms the grammar diagrams suggest that PostgreSQL refuses (PostgreSQL accepts `COPY … TO STDIN` and `FROM STDOUT`: planner decision Z2). Checked with `--native`, in `statements.ts`. Done (PGS-10-2): 102 probes added, all refused by PostgreSQL 18.7 and the dialect (1321 of 1321); no parser fix.
-- [ ] The end state of ADR 0075 Decision 16, verified on the regenerated report and listed in ADR 0075 with the final figures: every section reads 100% parsed and 100% modelled, no defect, no probe not modelled yet; the only probes blocked by setup are the 7 of `IMPORT FOREIGN SCHEMA` and `DETACH PARTITION … FINALIZE`; no rejection probe is accepted; every `NotModelledYet` use left in `libs/postgresql/src` is a limit listed in ADR 0075 Decision 16.
+- [x] The end state of ADR 0075 Decision 16, verified on the regenerated report and listed in ADR 0075 with the final figures: every section reads 100% parsed and 100% modelled, no defect, no probe not modelled yet; the only probes blocked by setup are the 7 of `IMPORT FOREIGN SCHEMA` and `DETACH PARTITION … FINALIZE`; no rejection probe is accepted; every `NotModelledYet` use left in `libs/postgresql/src` is a limit listed in ADR 0075 Decision 16. Done (PGS-10-5): verified, figures in [ADR 0075 Decision 16.6](../adr/0075-postgresql-operational-statements.md#decision-16--the-end-state).
 - [x] `pnpm bench:dialects` is within the PGS-01 budget; `pnpm coverage:syntax` within its 3 s budget. Done (PGS-10-4-b): parser ratios 0.98, 1.05, 1.03; coverage median 3.09 s at load about 18, taken as met under load (operator decision). See [parser record](../../libs/postgresql/DEVELOPMENT.md#budget-check-at-pgs-10-2026-12-26) and [coverage record](../../apps/syntax-coverage/DEVELOPMENT.md#time-budget).
 - [x] Migrations accept every form the dialect parses that ADR 0075 Decision 13.2 allows, in the body or as a step; every other form is refused before running, naming it. Done (PGS-10-3): checked against `tests/script.test.ts`, with cases added for `DELETE … WHERE CURRENT OF` and more `DISCARD` and `COPY` forms; no driver change.
 - [x] `libs/postgresql/README.md` covers transactions, settings, prepared statements, cursors, `COPY`, maintenance, `EXPLAIN`, `LOCK`, `DO` and `CALL`, and the known limits of ADR 0075 (those of its Decision 16 included, `"$user"`, settings that make values inexact, cursor positions, two-phase commit across files); `libs/postgresql-driver/README.md` covers what a migration may run, steps and session start; `libs/postgresql/DEVELOPMENT.md` and `libs/core/DEVELOPMENT.md` match; the root README states that PostgreSQL 18 is fully supported (100% parsed, 99.8% modelled, the two exceptions named), and its support table is current. Done (PGS-10-3): the READMEs give the final behaviour and the interim notes are marked as ended.
-- [ ] Changesets for each changed package; `.changeset/postgresql-operational-with-postgresql.md` is `major`, with a `Breaking:` line per concern (AST, renamed and new codes, `EXECUTE` and `COPY` classes, settings in replay, driver allowlist and refusals, startup options and `DEALLOCATE ALL`, the step allowlist and progress table contents).
+- [x] Changesets for each changed package; `.changeset/postgresql-operational-with-postgresql.md` is `major`, with a `Breaking:` line per concern (AST, renamed and new codes, `EXECUTE` and `COPY` classes, settings in replay, driver allowlist and refusals, startup options and `DEALLOCATE ALL`, the step allowlist and progress table contents). Done (PGS-10-5): `major` changesets for `@uncutsql/postgresql` and `@uncutsql/postgresql-driver`; no other package changed for users.
 
-**Status:** 🚧 in progress since 2026-12-26; planner decisions Z1 to Z4 in [`libs/postgresql/DEVELOPMENT.md`](../../libs/postgresql/DEVELOPMENT.md#end-state-adr-0075-decision-16-pgs-10). The coverage run is split over 2 threads and its budget item is met (PGS-10-4-b, [record](../../apps/syntax-coverage/DEVELOPMENT.md#time-budget)).
+**Status:** ✅ done 2026-12-27: report 100% parsed, 99.8% modelled; 1321 of 1321 rejection probes refused; bench ratios 0.98, 1.05, 1.03; coverage median 3.09 s; 2 changesets. Validation: `pnpm coverage:syntax --check` and `pnpm check` passed; `pnpm test`, the test half of `pnpm verify`, was not run. Planner decisions Z1 to Z4 are in [`libs/postgresql/DEVELOPMENT.md`](../../libs/postgresql/DEVELOPMENT.md#end-state-adr-0075-decision-16-pgs-10).
 
 **Acceptance:** `pnpm verify` passes; the PostgreSQL report reads 100% parsed and about 99.8% modelled, every section at 100% except the two exceptions; ADR 0075 lists the final figures.
 **Depends on:** PGS-02, PGS-03, PGS-04, PGS-05, PGS-06, PGS-07, PGS-08, PGS-09

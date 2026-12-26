@@ -1,0 +1,17 @@
+---
+"@uncutsql/postgresql": major
+---
+
+Every PostgreSQL 18 statement now parses. Transactions and savepoints, settings (`SET`, `RESET`, `SHOW`, `set_config`, `search_path`), prepared statements, cursors, `COPY`, `VACUUM`, `ANALYZE`, `CLUSTER`, `REINDEX`, `CHECKPOINT`, `DISCARD`, `LOAD`, notifications, `EXPLAIN` and `LOCK` are replayed with PostgreSQL's refusals, and what they change is applied to the schema and the data flows. `EXPLAIN ANALYZE` has the effect of its statement. `DO` and `CALL` are checked and then refused. Generated migrations of schemas that use none of these forms are unchanged.
+
+Breaking: the AST has new statements: `Rollback`, `Savepoint`, `Release`, `SetTransaction`, `SetSessionCharacteristics`, `SetConstraints`, `PrepareTransaction`, `CommitPrepared`, `RollbackPrepared`, `SetSetting`, `ResetSetting`, `ResetAllSettings`, `ShowSetting`, `ShowAllSettings`, `Execute`, `Deallocate`, `DeallocateAll`, `DeclareCursor`, `Fetch`, `CloseCursor`, `CloseAllCursors`, `CopyFrom`, `CopyTo`, `Vacuum`, `Analyze`, `Cluster`, `Reindex`, `Checkpoint`, `Discard`, `Load`, `Listen`, `Unlisten`, `Notify`, `Explain`, `Do` and `Call`. `Begin` can hold `modes` and `Commit` can hold `chain`. `LockTable` is now `{ tables, mode, nowait? }`. Handle them where you match on statement tags.
+
+Breaking: `InTransactionBlock` replaces `ConcurrentlyInTransaction`, and `StatementAfterCommit` replaces `DataStatementAfterCommit`, now for structural statements too. New codes: `ReadOnlyTransaction`, `UndeclaredCursor`, `DuplicateCursor`, `UndeclaredPreparedStatement` and `DuplicatePreparedStatement`.
+
+Breaking: transaction rules are checked in every file. A `BEGIN` inside a transaction, and a `COMMIT`, `ROLLBACK`, savepoint statement or `AND CHAIN` that matches none, are `UnmatchedTransaction`. `LOCK` outside a transaction is refused. So is what PostgreSQL does not run in a transaction block inside one, and, after a file's `COMMIT`, any statement that is not one of those the driver runs there. Write structural and data statements between `BEGIN` and `COMMIT`.
+
+Breaking: `EXECUTE` and `COPY` are data statements: they are checked and have data flows like the statements they stand for, and follow the same placement rules. An `EXECUTE` or `DEALLOCATE` of a name the file did not prepare, and a second `PREPARE` of a name, are refused.
+
+Breaking: settings change replay. `search_path` changes how unqualified names resolve and where objects are created; `session_replication_role` changes which triggers, rules and foreign keys fire; `row_security` is followed; `default_tablespace` and `default_table_access_method` apply to later objects that write no clause. After a change of `DateStyle`, `IntervalStyle`, `TimeZone`, `extra_float_digits`, `bytea_output`, `xmloption`, `lc_monetary` or `array_nulls`, a value that depends on it is not exact, so a data check can ask more or refuse. Refused: an unknown setting, an invalid value, a missing tablespace, access method or text search configuration, a setting that a session cannot change, `standard_conforming_strings = off`, `transform_null_equals = on`, and `set_config` whose setting or value replay cannot know.
+
+Breaking: refusals and messages change. The parse errors "… is not supported yet" for these statements are gone. `DO` no longer fails to parse: replay refuses `DO` and `CALL` with `OpaqueStatement`; write the statements directly. A relation that cannot be locked is refused with `cannot lock relation "…"`, and transaction refusals use PostgreSQL's messages.
