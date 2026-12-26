@@ -4269,6 +4269,23 @@ higher on the final commit (ratio at most 1.25). The sum of the fixtures' `parse
 reference only, not pass/fail. Above budget, PGS-10 does not close until the parser is brought back
 within it.
 
+### Budget check at PGS-10 (2026-12-26)
+
+- method: 3 alternating runs of `node scripts/bench/dialect-baseline.ts --synthetic-runs 10` on c9140a81 (PGS-01 baseline, a temporary worktree, removed afterwards) and 28384499 (HEAD), one session, one run at a time; median of the three per-run PostgreSQL synthetic (25 tables) medians.
+- node: v24.22.3; os: darwin 25.6.0 arm64; cpu: Apple M1 Pro (10 logical cores)
+
+| Measure (ms, median of 3 runs)                            | c9140a81 | 28384499 | Ratio | Budget |
+| --------------------------------------------------------- | -------- | -------- | ----- | ------ |
+| PostgreSQL synthetic (25 tables), parse                   | 75.085   | 73.500   | 0.98  | 1.25   |
+| PostgreSQL synthetic (25 tables), languageService.analyze | 103.766  | 108.497  | 1.05  | 1.25   |
+| PostgreSQL synthetic (25 tables), toDatabaseSchema        | 21.662   | 22.402   | 1.03  | 1.25   |
+
+Per-run medians (ms, runs 1 to 3 of each commit): parse 73.367, 75.085, 81.280 (c9140a81) and 71.508, 74.451, 73.500 (28384499); analyze 103.766, 109.658, 100.408 and 109.813, 102.027, 108.497; toDatabaseSchema 21.432, 21.866, 21.662 and 23.023, 22.402, 22.107.
+
+Uptime 1 min load before each run, in the order c9140a81, 28384499, alternating: 4.00 (run 1), 5.55, 6.97, 5.21, 5.55, 5.79. The load had been above 4 for about 15 minutes before the series (sustained macOS daemon activity, `fseventsd` and Spotlight, plus another user's process), so the series was not run at load below 4. The ratios are small enough that the verdict does not depend on it, but the figures are not idle-machine figures.
+
+Verdict: within budget. All three ratios are at most 1.25 (the largest is 1.05).
+
 ## Built-in catalog (ADR 0057 Decision 2.3, PGE-05-1)
 
 `model/builtin-catalog-data.ts` is generated from PostgreSQL 18.7's `pg_catalog`; `model/builtin-catalog.ts` decodes it on first use (`builtinFunctions()`, `builtinOperators()`, `builtinCasts()`, `builtinTypes()`, `builtinFunctionNames()`, `builtinAggregateNames()`), so loading the dialect and `toDatabaseSchema` pay nothing for the 266 KB of rows. It holds, with `pg_type.typname` type names:
@@ -6828,3 +6845,5 @@ Y9. **`FINALIZE` stays refused** in the body and after `COMMIT`. Its message say
 
 - Z1. The two `NotModelledYet` uses of `model/search-path.ts` stay as known limits and are in ADR 0075 Decision 16.5's table. Reason: PostgreSQL accepts both forms, the model cannot hold them, and another code would claim a refusal PostgreSQL does not make.
 - Z2. A rejection probe is a statement that PostgreSQL 18.7 refuses and the dialect's parser refuses too. `COPY … TO STDIN` and `COPY … FROM STDOUT`, which the roadmap listed, are not rejection probes: PostgreSQL's grammar reads both words in both directions (C1, PGS-05-2). They get no coverage probe either: the form `COPY … TO STDOUT` covers them and `tests/copy-statements.test.ts` tests the spelling. A time zone interval with `MINUTE` alone is accepted too (PGS-03-2), so the probes use other fields. Option combinations that only replay refuses are not rejection probes (`apps/syntax-coverage/DEVELOPMENT.md`, Method).
+- Z3. The 3 s budget of `pnpm coverage:syntax` stays, and the harness splits the PostgreSQL analysis between the main thread and worker threads, as PGP-09 moved the SQLite half to a worker (`apps/syntax-coverage/DEVELOPMENT.md`, SQLite half in a worker). Facts: at PGS-10 the run took 3.73, 3.86 and 3.97 s (median 3.86 s, load 4.4 to 4.8); the profile shows no single hot spot (garbage collection 0.37 s, Effect runtime about 0.4 s, module compile 0.19 s); setups and parses are already shared, and the PostgreSQL analysis runs on one thread while forms are independent of each other. Each thread analyses whole sections with the same `analyzeCatalog`, and the results are put back in catalog order, so the reports stay byte-identical. Rejected: raising the budget (the user's decision); removing or simplifying probes (roadmap invariant 12); storing outcomes between runs (a stale entry could hide a regression); optimizing the parser or replay (out of this roadmap).
+- Z4. The parser speed check of PGS-10 stands although its runs started at load 4.0 to 7.0: baseline and final runs alternate in one session, so the load weighs on both, and the largest ratio (1.05) is far from 1.25. It is not measured again, because the split changes only the harness.
