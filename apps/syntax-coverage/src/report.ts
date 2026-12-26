@@ -12,8 +12,10 @@ import { Worker } from "node:worker_threads";
 import { postgresqlCatalog } from "../catalogs/postgresql/index.ts";
 import { sqliteCatalog } from "../catalogs/sqlite/index.ts";
 import { analyzeCatalog } from "./analyze.ts";
+import type { SectionResult } from "./analyze.ts";
 import type { Catalog } from "./catalog.ts";
-import { catalogProblems } from "./catalog.ts";
+import { catalogProblems, splitSections } from "./catalog.ts";
+import type { PostgresqlWorkerData } from "./postgresql-worker.ts";
 import { renderReport } from "./render.ts";
 import type { SqliteWorkerData, SqliteWorkerMessage } from "./sqlite-worker.ts";
 
@@ -94,21 +96,32 @@ if (problems.length > 0) {
   fail(["The probe catalogs have mistakes:", ...problems]);
 }
 
-// The SQLite half runs in a worker, beside the PostgreSQL half on this thread.
+/** Starts the worker `file` and resolves to the one message it posts; a failed worker rejects. */
+const startWorker = async <Message>(
+  file: string,
+  name: string,
+  workerData: unknown,
+): Promise<Message> => {
+  const worker = new Worker(new URL(file, import.meta.url), { workerData });
+  // Both reject on the worker's `error`; a message is always delivered before `exit`.
+  const [message] = (await Promise.race([
+    once(worker, "message"),
+    once(worker, "exit").then(() => []),
+  ])) as [Message?];
+  return message ?? fail([`The ${name} worker exited without a result`]);
+};
+
+// The SQLite half runs in a worker, beside the PostgreSQL half.
 const startSqlite = async (): Promise<string> => {
   const workerData: SqliteWorkerData = {
     command,
     nativeSentence: nativeSentence(sqliteCatalog),
   };
-  const worker = new Worker(new URL("./sqlite-worker.ts", import.meta.url), { workerData });
-  // Both reject on the worker's `error`; a message is always delivered before `exit`.
-  const [message] = (await Promise.race([
-    once(worker, "message"),
-    once(worker, "exit").then(() => []),
-  ])) as [SqliteWorkerMessage?];
-  if (message === undefined) {
-    return fail(["The SQLite worker exited without a result"]);
-  }
+  const message = await startWorker<SqliteWorkerMessage>(
+    "./sqlite-worker.ts",
+    "SQLite",
+    workerData,
+  );
   return "failures" in message
     ? fail([
         `${message.failures.length} SQLite probes fail the check on node:sqlite:`,
@@ -117,13 +130,25 @@ const startSqlite = async (): Promise<string> => {
     : message.text;
 };
 
-const renderPostgresql = () =>
-  renderReport(
-    postgresqlCatalog,
-    analyzeCatalog(postgresqlCatalog),
-    nativeSentence(postgresqlCatalog),
-    command,
-  );
+/** Threads that share the PostgreSQL analysis: this one and `postgresqlParts - 1` workers. */
+const postgresqlParts = 2;
+
+const analyzePostgresql = async (): Promise<SectionResult[]> => {
+  const parts = splitSections(postgresqlCatalog.sections, postgresqlParts);
+  // This thread takes the last part, the slowest one: its modules are loaded, while a worker first
+  // loads its own. Workers start before this thread's analysis, which is synchronous.
+  const workers = parts.slice(0, -1).map((_, part) => {
+    const workerData: PostgresqlWorkerData = { part, parts: postgresqlParts };
+    return startWorker<SectionResult[]>("./postgresql-worker.ts", "PostgreSQL", workerData);
+  });
+  const own = analyzeCatalog({ ...postgresqlCatalog, sections: parts.at(-1)! });
+  return [...(await Promise.all(workers)), own].flat();
+};
+
+const renderPostgresql = async () => {
+  const results = await analyzePostgresql();
+  return renderReport(postgresqlCatalog, results, nativeSentence(postgresqlCatalog), command);
+};
 
 const sqlite = startSqlite();
 let postgresqlText: string;
@@ -134,9 +159,9 @@ if (values.native) {
     fail(["--check reads the recorded native check; it cannot be combined with --native"]);
   }
   await runNative(postgresqlCatalog);
-  postgresqlText = renderPostgresql();
+  postgresqlText = await renderPostgresql();
 } else {
-  postgresqlText = renderPostgresql();
+  postgresqlText = await renderPostgresql();
 }
 const reports = [
   { dialect: sqliteCatalog.dialect, text: await sqlite },

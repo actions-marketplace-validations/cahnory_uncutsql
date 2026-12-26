@@ -8,7 +8,7 @@ import { test } from "node:test";
 import { analyzeCatalog, statusOf } from "../src/analyze.ts";
 import type { ItemResult, ProbeModel } from "../src/analyze.ts";
 import type { Catalog, Item } from "../src/catalog.ts";
-import { catalogProblems } from "../src/catalog.ts";
+import { catalogProblems, splitSections } from "../src/catalog.ts";
 import { oneDocumentMismatch } from "../src/postgresql-native.ts";
 import { renderReport } from "../src/render.ts";
 import { sqliteFailures } from "../src/sqlite-native.ts";
@@ -194,6 +194,24 @@ test("the report counts refused rejection probes and lists those the dialect acc
   const clean = renderReport(sample, analyzeCatalog(sample), "Checked.", "cmd");
   assert.match(clean, /Rejection probes: the dialect refuses 0 of 0\.\n/);
   assert.doesNotMatch(clean, /Rejection probes accepted/);
+});
+
+test("the split gives contiguous parts of whole sections, balanced by probes", () => {
+  const sections = [6, 1, 1, 1, 1, 2].map((probes, index) => ({
+    items: [{ form: "F", probes: Array<string>(probes).fill("p"), reference: "r" }],
+    title: `${index}`,
+  }));
+  const titles = (count: number) =>
+    splitSections(sections, count).map((part) => part.map((section) => section.title).join(""));
+  assert.deepEqual(titles(1), ["012345"]);
+  assert.deepEqual(titles(2), ["0", "12345"]);
+  for (let count = 1; count <= sections.length; count += 1) {
+    const parts = splitSections(sections, count);
+    assert.equal(parts.length, count);
+    assert.deepEqual(parts.flat(), sections);
+    assert.ok(parts.every((part) => part.length > 0));
+  }
+  assert.deepEqual(splitSections(sections, 8).flat(), sections);
 });
 
 test("the committed reports equal the regenerated ones", () => {

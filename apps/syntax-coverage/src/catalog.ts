@@ -47,6 +47,40 @@ export interface Catalog {
   readonly sections: readonly Section[];
 }
 
+/**
+ * `sections` as `count` contiguous parts of whole sections, in order, with about as many probes
+ * each. Contiguous, because neighbouring sections share setups, and a setup used in two parts is
+ * replayed twice. No part is empty when there are at least `count` sections.
+ */
+export const splitSections = (
+  sections: readonly Section[],
+  count: number,
+): (readonly Section[])[] => {
+  const weights = sections.map((section) =>
+    section.items.reduce((sum, item) => sum + item.probes.length, 0),
+  );
+  const total = weights.reduce((sum, weight) => sum + weight, 0);
+  let end = 0;
+  let before = 0;
+  return Array.from({ length: count }, (_, part) => {
+    const start = end;
+    // Each later part keeps at least one section.
+    const last = sections.length - (count - part - 1);
+    const target = (total * (part + 1)) / count;
+    // Takes a first section, then each one that brings the running total closer to the target.
+    while (
+      end < sections.length &&
+      (part === count - 1 ||
+        end === start ||
+        (end < last && Math.abs(before + weights[end]! - target) < Math.abs(before - target)))
+    ) {
+      before += weights[end]!;
+      end += 1;
+    }
+    return sections.slice(start, end);
+  });
+};
+
 /** Catalog mistakes: duplicate forms or probes, empty items. Empty when the catalog is sound. */
 export const catalogProblems = (catalog: Catalog): string[] => {
   const problems: string[] = [];
