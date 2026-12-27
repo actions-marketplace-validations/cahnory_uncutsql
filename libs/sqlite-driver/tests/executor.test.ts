@@ -383,7 +383,10 @@ test("ATTACH in a migration body is refused by name", async () => {
       ),
     );
     assert.ok(Result.isFailure(result));
-    assert.match(result.failure.message, /Attached databases are not supported by this executor$/);
+    assert.match(
+      result.failure.message,
+      /statement 2: UncutSQL checks the migration but does not run attached databases: ATTACH ':memory:' AS aux$/,
+    );
   } finally {
     target.close();
   }

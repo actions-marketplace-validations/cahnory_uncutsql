@@ -59,7 +59,7 @@ import type { TableDefinition } from "./codecs/table-definition/table-definition
 import type { TableOption } from "./codecs/table-options.ts";
 import type { TableReference } from "./codecs/table-reference.ts";
 import { flowLowering, rolledBack } from "./data-flow.ts";
-import type { DeclaredTable, StatementStructure } from "./data-flow.ts";
+import type { DeclaredTable } from "./data-flow.ts";
 import { resolveDataStatement, rowidNames, unresolvedIndexColumns } from "./data-resolution.ts";
 import { resolveExpression, traceColumn } from "./data-resolution.ts";
 import type { Access, Resolution, SchemaBody } from "./data-resolution.ts";
@@ -2606,9 +2606,30 @@ const structureBuilder = (
     }
   };
 
+  /** The attached schemas in attach order, with the folded names of their known objects. */
+  const attachments = () =>
+    Array.from(attached.keys(), (schema) => {
+      const own = (identity: string) => parts(identity)[0] === schema;
+      return {
+        objects: [
+          ...Array.from(relationNames)
+            .filter(([identity]) => own(identity))
+            .map(([identity, kind]) => ({
+              name: parts(identity)[1],
+              type: kind.slice(kind.indexOf(" ") + 1),
+            })),
+          ...[...triggers.keys()]
+            .filter(own)
+            .map((identity) => ({ name: parts(identity)[1], type: "trigger" })),
+        ],
+        schema,
+      };
+    });
+
   return {
     apply,
     attached: (schema: string) => attached.has(schema),
+    attachments,
     catalog,
     created,
     database,
@@ -2836,7 +2857,7 @@ const toDatabaseSchemaOf = (
     readonly onStatement?: (
       statement: Statement,
       index: number,
-      structure: StatementStructure,
+      structure: ReturnType<typeof structureBuilder>,
     ) => Effect.Effect<void, EncodeError>;
   } = {},
 ): Effect.Effect<DatabaseSchema, SchemaDiffError | EncodeError> =>
@@ -3424,6 +3445,23 @@ export function sqliteModel(
 }
 
 const defaultModel = sqliteModel();
+
+/**
+ * Replays with the default model and tells `observe` the attachment state before each statement.
+ * Not exported by the package: `tests/attached-native.test.ts` compares it with the engine.
+ */
+export const observeAttachments = (
+  statements: readonly Statement[],
+  observe: (attachments: ReturnType<ReturnType<typeof structureBuilder>["attachments"]>) => void,
+): Effect.Effect<DatabaseSchema, SchemaDiffError | EncodeError> =>
+  toDatabaseSchemaOf(
+    codecsOf(sqliteModelProfile.grammar as SqliteProfileGrammar),
+    sqliteModelProfile.tableOptions,
+    statements,
+    "after",
+    undefined,
+    { onStatement: (_statement, _index, at) => Effect.sync(() => observe(at.attachments())) },
+  );
 
 /** Resolves identifiers, placement and vendor options with the default model. */
 export const toDatabaseSchema: SqliteModel["toDatabaseSchema"] = defaultModel.toDatabaseSchema;

@@ -55,17 +55,17 @@ Accepted with ADR 0077 at SQV-01:
 
 ## Milestones
 
-| ID     | Owner            | Depends on     | Deliverable                                                                      | Relative effort | Status         |
-| ------ | ---------------- | -------------- | -------------------------------------------------------------------------------- | --------------- | -------------- |
-| SQV-01 | Docs             | —              | ADR 0077 accepted, open questions answered, native checks, speed budget          | Low             | ✅ Done        |
-| SQV-02 | SQLite / harness | SQV-01         | Attached schemas in replay; one-document setups; driver message                  | Medium–high     | 🔄 In progress |
-| SQV-03 | Core / SQLite    | SQV-01         | The virtual table object in replay; shadow names; unknown modules                | Medium          | ⏳ Pending     |
-| SQV-04 | SQLite           | SQV-03         | Known modules: arguments, columns, hidden columns, refusals                      | Medium–high     | ⏳ Pending     |
-| SQV-05 | SQLite           | SQV-02, SQV-04 | Queries and data flows over virtual tables: `MATCH`, hidden columns, writes, fit | Medium–high     | ⏳ Pending     |
-| SQV-06 | Driver           | SQV-04         | Inspection, `adopt`, `extract`, `compact` with virtual tables; native comparison | Medium          | ⏳ Pending     |
-| SQV-07 | Core / SQLite    | SQV-05, SQV-06 | `diff` and `generate` of virtual tables                                          | High            | ⏳ Pending     |
-| SQV-08 | Codegen          | SQV-05         | Semantic relations and generators for virtual tables                             | Medium          | ⏳ Pending     |
-| SQV-09 | Harness / all    | SQV-02..08     | Rejection probes, 100%, D1 and libSQL, documentation, release                    | Medium          | ⏳ Pending     |
+| ID     | Owner            | Depends on     | Deliverable                                                                      | Relative effort | Status     |
+| ------ | ---------------- | -------------- | -------------------------------------------------------------------------------- | --------------- | ---------- |
+| SQV-01 | Docs             | —              | ADR 0077 accepted, open questions answered, native checks, speed budget          | Low             | ✅ Done    |
+| SQV-02 | SQLite / harness | SQV-01         | Attached schemas in replay; one-document setups; driver message                  | Medium–high     | ✅ Done    |
+| SQV-03 | Core / SQLite    | SQV-01         | The virtual table object in replay; shadow names; unknown modules                | Medium          | ⏳ Pending |
+| SQV-04 | SQLite           | SQV-03         | Known modules: arguments, columns, hidden columns, refusals                      | Medium–high     | ⏳ Pending |
+| SQV-05 | SQLite           | SQV-02, SQV-04 | Queries and data flows over virtual tables: `MATCH`, hidden columns, writes, fit | Medium–high     | ⏳ Pending |
+| SQV-06 | Driver           | SQV-04         | Inspection, `adopt`, `extract`, `compact` with virtual tables; native comparison | Medium          | ⏳ Pending |
+| SQV-07 | Core / SQLite    | SQV-05, SQV-06 | `diff` and `generate` of virtual tables                                          | High            | ⏳ Pending |
+| SQV-08 | Codegen          | SQV-05         | Semantic relations and generators for virtual tables                             | Medium          | ⏳ Pending |
+| SQV-09 | Harness / all    | SQV-02..08     | Rejection probes, 100%, D1 and libSQL, documentation, release                    | Medium          | ⏳ Pending |
 
 ```mermaid
 flowchart TD
@@ -79,8 +79,7 @@ flowchart TD
     V2 & V7 & V8 --> V9[SQV-09 Rejection probes, 100%, release]
     classDef done fill:#d3f9d8,stroke:#2b8a3e,color:#1b4332
     classDef active fill:#fff3bf,stroke:#e67700,color:#5c3c00
-    class V1 done
-    class V2 active
+    class V1,V2 done
 ```
 
 Green nodes are done, yellow nodes are in progress. The task that starts a milestone marks it in progress, and the task that ticks its last checklist item marks it done.
@@ -107,7 +106,7 @@ Status 2026-12-27: done; planner decisions A to C are in [ADR 0077](../adr/0077-
 
 ### SQV-02 — Attached schemas in replay; one-document setups; driver message
 
-Status 2026-12-27: attached schemas replay; the `temp` view probe of `FROM schema.table` is refused by design (ADR 0077 Decisions 5.1 and 5.3).
+Status 2026-12-27: done; the `temp` view probe of `FROM schema.table` is refused by design (ADR 0077 Decisions 5.1 and 5.3).
 
 - [x] `ATTACH expression AS name`: the expression checked and recorded, the name folded; `DuplicateNamespace` for `main`, `temp` and an attached name; the `MAX_ATTACHED` refusal (ADR 0077 Decision 4.1).
 - [x] The attached schema: its known part (objects the document creates, changes and drops there) and its unknown part, resolved as Decision 4.2 states. The `NotModelledYet` of `attachment` goes.
@@ -118,8 +117,8 @@ Status 2026-12-27: attached schemas replay; the `temp` view probe of `FROM schem
 - [x] `ANALYZE aux`, `VACUUM aux`, `PRAGMA aux.name`, and `INSERT`, `UPDATE`, `DELETE` on `aux.` tables, with their data flows (opaque for the unknown part) (Decision 4.7). Status (2026-12-27): done with the unknown part; known attached tables keep their flows and get no fit question.
 - [x] Attachments end with their document, and a `temp` object that still reads an attached schema is refused (`DependentObject`); no attached object reaches the `DatabaseSchema` result (Decisions 4.8, 5.1). Status (2026-12-27): the coverage probe `CREATE VIEW temp.v AS SELECT a FROM aux.x` is refused by design, as ADR 0077 Decision 5.3 says.
 - [x] Harness: the field that replays setup and probe as one document covers setups that leave a database attached (`oneDocument`, or `openTransaction` generalized, as ADR 0077 Decision 5.3 says); the `attached` setup sets it; the native check reads `pragma_database_list`. `pnpm coverage:syntax --check` passes; `apps/syntax-coverage/DEVELOPMENT.md` says so. Status (2026-12-27): done; `openTransaction` is renamed `oneDocument` with no alias, and the SQLite figures are unchanged.
-- [ ] Driver: the `ATTACH` and `DETACH` refusal says that UncutSQL checks the migration but does not run attached databases (Decision 11.1); a driver test per refusal.
-- [ ] A native test with node:sqlite directly: scripts with `ATTACH`, objects in `aux`, a rollback and a `DETACH`, comparing `pragma_database_list` and each attached `sqlite_schema` with replay's attachment state (Decision 11.4).
+- [x] Driver: the `ATTACH` and `DETACH` refusal says that UncutSQL checks the migration but does not run attached databases (Decision 11.1); a driver test per refusal.
+- [x] A native test with node:sqlite directly: scripts with `ATTACH`, objects in `aux`, a rollback and a `DETACH`, comparing `pragma_database_list` and each attached `sqlite_schema` with replay's attachment state (Decision 11.4).
 
 **Acceptance:** the coverage report shows `ATTACH [DATABASE]`, `DETACH [DATABASE]` and every probe the `attached` setup blocked as modelled, except `CREATE VIRTUAL TABLE schema.table` (SQV-03). A test per refusal; the native attachment test passes.
 **Depends on:** SQV-01

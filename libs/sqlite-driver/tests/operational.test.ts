@@ -63,6 +63,32 @@ test("VACUUM is refused before any statement of its migration runs", async (cont
   assert.deepEqual(target.names(applied), ["1"]);
 });
 
+for (const statement of ["ATTACH 'other.sqlite' AS aux", "detach DATABASE aux"]) {
+  const verb = statement.split(" ")[0]!.toUpperCase();
+  test(`${verb} is refused before any statement of its migration runs`, async (context) => {
+    const target = database(context);
+    const first = "BEGIN; CREATE TABLE t (x); COMMIT;";
+    await target.apply(first);
+    // The first statement of the second migration would fail if it ran.
+    await assert.rejects(
+      target.apply(first, `BEGIN; CREATE TABLE t (y); -- then\n ${statement}; COMMIT;`),
+      {
+        message: `Execute migration 2: statement 3: UncutSQL checks the migration but does not run attached databases: ${statement}`,
+      },
+    );
+    assert.deepEqual(target.names(tables), ["__uncutsql_migrations", "t"]);
+    assert.deepEqual(target.names(applied), ["1"]);
+  });
+}
+
+test("EXPLAIN ATTACH is left to the authorizer", async (context) => {
+  const target = database(context);
+  await assert.rejects(target.apply("BEGIN; EXPLAIN ATTACH '' AS aux; COMMIT;"), {
+    message:
+      "Execute migration 1: UncutSQL checks the migration but does not run attached databases",
+  });
+});
+
 test("semicolons in strings, names and trigger bodies do not split statements", async (context) => {
   const target = database(context);
   await assert.rejects(

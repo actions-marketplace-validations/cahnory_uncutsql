@@ -14,22 +14,33 @@ const excerpt = (sql: string): string => {
   return line.length > 80 ? `${line.slice(0, 77)}...` : line;
 };
 
+const attachedRefusal = "UncutSQL checks the migration but does not run attached databases";
+
+/** The reason to refuse a statement by its first word, which follows `statement <n>`. */
+const refusals: ReadonlyMap<string, string> = new Map([
+  ["ATTACH", `: ${attachedRefusal}`],
+  ["DETACH", `: ${attachedRefusal}`],
+  ["VACUUM", " cannot run inside the migration transaction"],
+]);
+
 /**
  * Refuses, before anything runs, a statement SQLite cannot run inside a transaction (ADR 0053
- * Decision 5.2). The script is split without preparing it: a later statement may need an earlier one.
+ * Decision 5.2), and `ATTACH` and `DETACH` (ADR 0077 Decision 11.1). The script is split without
+ * preparing it: a later statement may need an earlier one.
  */
-const checkTransactional = (sql: string): Effect.Effect<void, SqliteExecutionError> => {
-  const statements = splitScript(sql);
-  const index = statements.findIndex(
-    ({ tokens }) => tokens[0]?.kind === "word" && tokens[0].value.toUpperCase() === "VACUUM",
-  );
-  return index < 0
-    ? Effect.void
-    : Effect.fail(
+const checkRunnable = (sql: string): Effect.Effect<void, SqliteExecutionError> => {
+  for (const [index, { sql: statement, tokens }] of splitScript(sql).entries()) {
+    const reason =
+      tokens[0]?.kind === "word" ? refusals.get(tokens[0].value.toUpperCase()) : undefined;
+    if (reason !== undefined) {
+      return Effect.fail(
         new SqliteExecutionError({
-          message: `statement ${index + 1} cannot run inside the migration transaction: ${excerpt(statements[index]!.sql)}`,
+          message: `statement ${index + 1}${reason}: ${excerpt(statement)}`,
         }),
       );
+    }
+  }
+  return Effect.void;
 };
 
 /** Execute the body of one transaction script inside a driver-owned transaction. */
@@ -90,7 +101,7 @@ export const executeScriptBody = (
         return constants.SQLITE_OK;
       }
       if (action === constants.SQLITE_ATTACH || action === constants.SQLITE_DETACH) {
-        return deny("Attached databases are not supported by this executor");
+        return deny(attachedRefusal);
       }
       if (namespace !== null && namespace !== "main" && namespace !== "temp") {
         return deny("Only the main database may be migrated");
@@ -109,7 +120,7 @@ export const executeScriptBody = (
     const fail = (message: string) => Effect.fail(new SqliteExecutionError({ message }));
     return Effect.acquireUseRelease(
       Effect.andThen(
-        checkTransactional(sql),
+        checkRunnable(sql),
         library(() => database.setAuthorizer(authorizer)),
       ),
       () =>

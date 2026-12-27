@@ -462,6 +462,12 @@ Without a catalog, an unqualified column belongs to the innermost query level th
       driver reads back after in-memory native replay (`adopt`), on every conformance fixture
       (up, and up then teardown) and on rebuild, rename, add-column, drop and drop-guard
       transitions. The SQLite list of fixtures not replayable yet is empty.
+- [x] Attached schemas cannot go through the driver: `tests/attached-native.test.ts`
+      ([ADR 0077 Decision 11.4](../../docs/adr/0077-sqlite-attached-and-virtual-tables.md#decision-11--driver))
+      runs scripts on `node:sqlite` (3.54.1) and, after each statement, compares
+      `pragma_database_list` and each attached `sqlite_schema` with replay's attachment state
+      (`observeAttachments`, not a package export). It also checks that both refuse the same
+      `DETACH` statements.
 
 ### Static replay: transactions and savepoints (ADR 0053 Decision 4)
 
