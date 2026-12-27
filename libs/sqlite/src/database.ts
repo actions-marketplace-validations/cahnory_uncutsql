@@ -51,6 +51,7 @@ import type { CreateTrigger } from "./codecs/create-trigger/create-trigger-rule.
 import type { CreateView } from "./codecs/create-view/create-view-rule.ts";
 import type { DataStatement } from "./codecs/data-statements.ts";
 import type { Vacuum } from "./codecs/database-statements.ts";
+import type { Attach, Detach } from "./codecs/database-statements.ts";
 import type { DropStatement } from "./codecs/drop-statement.ts";
 import type { Expression } from "./codecs/expression/types.ts";
 import type { Pragma, PragmaValue } from "./codecs/session-statements.ts";
@@ -344,6 +345,47 @@ const hasRowid = (statement: CreateTable): boolean =>
 /** The schemas that exist without ATTACH. */
 export const schemaNames: ReadonlySet<string> = new Set(["main", "temp"]);
 
+/** SQLite's `SQLITE_MAX_ATTACHED` in the reference build. */
+const maxAttached = 10;
+
+/** An attached schema (ADR 0077 Decision 4). The object identifies one attachment of the name. */
+interface Attachment {
+  /** The open transaction read or wrote it, so SQLite refuses its DETACH. */
+  locked: boolean;
+}
+
+/** Pragmas that read the database of their schema, without one `main` only. */
+const schemaReads: ReadonlySet<string> = new Set([
+  "application_id",
+  "data_version",
+  "default_cache_size",
+  "freelist_count",
+  "incremental_vacuum",
+  "max_page_count",
+  "page_count",
+  "schema_version",
+  "user_version",
+]);
+
+/** Pragmas that, without a schema, read every database. */
+const everyRead: ReadonlySet<string> = new Set([
+  "integrity_check",
+  "optimize",
+  "quick_check",
+  "table_list",
+]);
+
+/** Pragmas that read the object their argument names. */
+const objectReads: ReadonlySet<string> = new Set([
+  "foreign_key_check",
+  "foreign_key_list",
+  "index_info",
+  "index_list",
+  "index_xinfo",
+  "table_info",
+  "table_xinfo",
+]);
+
 /** What REINDEX reads as other than a table or index: SQLite's collations, and EXPRESSIONS. */
 export const reindexNames: ReadonlySet<string> = new Set([
   "binary",
@@ -371,8 +413,23 @@ const structureBuilder = (
   /** Schemas that have ever held an AUTOINCREMENT table, whose `sqlite_sequence` outlives it. */
   const sequenced = new Set<string>();
   const failed: FailedName[] = [];
+  /** In attach order. No rollback undoes an attachment, so `snapshot` does not restore it. */
+  const attached = new Map<string, Attachment>();
+  /** The schemas that were attached and are no longer. */
+  const detached = new Set<string>();
   const key = (schema: string, name: string) => JSON.stringify([schema, name]);
   const parts = (identity: string) => JSON.parse(identity) as [schema: string, name: string];
+  const touch = (schema: string | undefined) => {
+    const attachment = schema === undefined ? undefined : attached.get(foldIdentifier(schema));
+    if (attachment) {
+      attachment.locked = true;
+    }
+  };
+  const touchAll = () => {
+    for (const attachment of attached.values()) {
+      attachment.locked = true;
+    }
+  };
   const viewModels = () => Array.from(views.values(), (entry) => entry.model);
   const triggerModels = () => Array.from(triggers.values(), (entry) => entry.model);
 
@@ -525,9 +582,48 @@ const structureBuilder = (
     return createTable(table, at);
   };
 
+  /**
+   * With a database attached, SQLite keeps the names that a view or trigger outside `temp` reads
+   * within its schema (ADR 0077 Decision 4.3). `undefined` when `references` stay there.
+   */
+  const crossSchema = (
+    kind: "trigger" | "view",
+    name: string,
+    holder: string,
+    references: readonly NameReference[],
+  ): readonly DiffDiagnostic[] | undefined => {
+    const other =
+      attached.size && holder !== "temp"
+        ? references.find((item) => item.schema !== undefined && item.schema !== holder)
+        : undefined;
+    return other === undefined
+      ? undefined
+      : refuse(
+          [
+            {
+              kind: kind === "view" ? "relation" : "trigger",
+              name: foldIdentifier(name),
+              schema: holder,
+            },
+          ],
+          [
+            {
+              code: "IncompatibleChange",
+              message: `${kind} ${name} cannot reference objects in database ${other.schema}`,
+              side,
+              table: { catalog: holder, name },
+            },
+          ],
+        );
+  };
+
   const createView = (statement: CreateView, at: number): readonly DiffDiagnostic[] => {
     const model = viewModel(statement);
     const id = tableIdentity(statement);
+    const outside = crossSchema("view", statement.name, id.schema, viewReferences(statement));
+    if (outside) {
+      return outside;
+    }
     const identity = key(id.schema, id.name);
     const existing = views.get(identity)?.model;
     const kind = relationNames.get(identity);
@@ -569,7 +665,16 @@ const structureBuilder = (
         const { identity } = "model" in entry ? entry.model : entry;
         return identity.name === tableName && (schema === undefined || identity.catalog === schema);
       });
-    let candidates = named(tables.values()) as TableEntry[];
+    // An index is in the schema of its name, `main` or `temp` without one (ADR 0077 Decision 4.3).
+    const reachable = ({ identity }: { readonly identity: TableIdentity }) =>
+      schema !== undefined || !attached.has(identity.catalog!);
+    const matches = named(tables.values()) as TableEntry[];
+    let candidates = matches.filter((entry) => reachable(entry.model));
+    const outside =
+      schema === undefined
+        ? candidates.length < matches.length ||
+          (named(viewModels()) as DatabaseView[]).some((view) => !reachable(view))
+        : attached.has(schema);
     if (schema === undefined) {
       const preferred =
         candidates.find((entry) => entry.model.identity.catalog === "temp") ??
@@ -581,7 +686,7 @@ const structureBuilder = (
     const requested = { catalog: index.schema ?? "main", name: index.table };
     const target = written(index.schema, index.name);
     if (candidates.length === 0) {
-      const view = named(viewModels()).length > 0;
+      const view = (named(viewModels()) as DatabaseView[]).some(reachable);
       const unresolved: FailedName = {
         kind: "relation",
         name: tableName,
@@ -596,7 +701,9 @@ const structureBuilder = (
             message: `CREATE INDEX ${target}: ${
               view
                 ? `${index.table} is a view, not a table`
-                : `table ${written(index.schema, index.table)} is not declared by an earlier statement`
+                : outside
+                  ? `no such table: ${schema ?? "main"}.${index.table}`
+                  : `table ${written(index.schema, index.table)} is not declared by an earlier statement`
             }`,
             side,
             table: requested,
@@ -706,17 +813,45 @@ const structureBuilder = (
         name,
         ...(schema === undefined ? {} : { schema }),
       };
+      // A trigger is `temp` by its keyword or schema, or for a `temp` target.
+      const temporary =
+        trigger.temporary ||
+        schema === "temp" ||
+        (schema === undefined &&
+          (targetSchema === "temp" ||
+            (targetSchema === undefined && relationNames.has(key("temp", targetName)))));
+      const holder = temporary ? "temp" : (schema ?? "main");
+      const outside = crossSchema("trigger", trigger.name, holder, [
+        ...(targetSchema === undefined
+          ? []
+          : [{ kind: "relation" as const, name: targetName, schema: targetSchema }]),
+        ...triggerReferences(trigger),
+      ]);
+      if (outside) {
+        return outside;
+      }
+      // A target without a schema is in the trigger's: only `temp` ones reach an attached one.
+      const [first] = search(relationNames.keys(), targetName, targetSchema);
+      const reachable = ({ identity }: { readonly identity: TableIdentity }) =>
+        !attached.has(identity.catalog!) ||
+        schema !== undefined ||
+        (temporary && identity.catalog === first);
       const current: DatabaseSchema = {
-        tables: Array.from(tables.values(), (entry) => entry.model),
-        views: viewModels(),
+        tables: Array.from(tables.values(), (entry) => entry.model).filter(reachable),
+        views: viewModels().filter(reachable),
       };
       const result = yield* Effect.result(triggerModel(trigger, current));
       if (Result.isFailure(result)) {
+        // An attached schema holds the target of its own triggers.
+        const scope = targetSchema ?? (attached.has(holder) ? holder : undefined);
         const declared = [...current.tables, ...current.views!].some(
           ({ identity }) =>
-            identity.name === targetName &&
-            (targetSchema === undefined || identity.catalog === targetSchema),
+            identity.name === targetName && (scope === undefined || identity.catalog === scope),
         );
+        const unreachable =
+          targetSchema === undefined &&
+          (attached.has(holder) ||
+            [...attached.keys()].some((item) => relationNames.has(key(item, targetName))));
         const requested = {
           catalog: trigger.target.schema ?? trigger.schema ?? "main",
           name: trigger.target.name,
@@ -731,17 +866,20 @@ const structureBuilder = (
         const unresolved: FailedName = {
           kind: "relation",
           name: targetName,
-          ...(targetSchema === undefined ? {} : { schema: targetSchema }),
+          ...(scope === undefined ? {} : { schema: scope }),
         };
         const silent = isFailed(unresolved);
+        const noun = view ? "view" : "table";
         const reported = refuse(
           [own],
           [
             {
               code: view ? "UndeclaredView" : "UndeclaredTable",
               message: `CREATE TRIGGER ${written(trigger.schema, trigger.name)}: ${
-                view ? "view" : "table"
-              } ${written(trigger.target.schema, trigger.target.name)} is not declared by an earlier statement`,
+                unreachable
+                  ? `no such ${noun}: ${holder}.${trigger.target.name}`
+                  : `${noun} ${written(trigger.target.schema, trigger.target.name)} is not declared by an earlier statement`
+              }`,
               side,
               table: requested,
             },
@@ -812,14 +950,14 @@ const structureBuilder = (
 
   /**
    * The schemas among `identities` that SQLite searches for `name`: the written one, otherwise
-   * `temp`, then `main`, then the others.
+   * `temp`, then `main`, then the attached ones in attach order, then the others.
    */
   const search = (identities: Iterable<string>, name: string, schema: string | undefined) => {
     const found = [...identities]
       .map(parts)
       .filter((item) => item[1] === name && (schema === undefined || item[0] === schema))
       .map((item) => item[0]);
-    const preferred = ["temp", "main"].find((item) => found.includes(item));
+    const preferred = ["temp", "main", ...attached.keys()].find((item) => found.includes(item));
     return preferred === undefined ? found : [preferred];
   };
 
@@ -863,6 +1001,11 @@ const structureBuilder = (
       return fail("IncompatibleChange", "the name is in several schemas; qualify it");
     }
     const [found] = schemas;
+    touch(found ?? schema);
+    // SQLite verifies every schema for a name that IF EXISTS does not find.
+    if (found === undefined && schema === undefined && statement.ifExists) {
+      touchAll();
+    }
     if (found !== undefined) {
       const identity = key(found, name);
       const actual = among.get(identity)!;
@@ -925,6 +1068,7 @@ const structureBuilder = (
       return fail("IncompatibleChange", "the name is in several schemas; qualify it");
     }
     const [found] = schemas;
+    touch(found);
     if (found !== undefined) {
       const identity = key(found, name);
       const entry = tables.get(identity);
@@ -1565,7 +1709,11 @@ const structureBuilder = (
         at,
         `CREATE TRIGGER ${written(statement.schema, statement.name)}`,
         model.identity,
-        triggerReferences(statement),
+        // DETACH leaves a `temp` trigger without its target.
+        [
+          { kind: "relation", name: model.target.name, schema: model.target.catalog! },
+          ...triggerReferences(statement),
+        ],
       );
     }
     return found.sort((a, b) => a.at - b.at);
@@ -1585,12 +1733,15 @@ const structureBuilder = (
         return system(["table", "rowid", "parent", "fkid", "arg", "schema"], false);
       }
       case "sqlite_schema": {
-        // A schema exists when it is main or temp, or has held an object.
+        // A schema exists when it is main, temp or attached, or has held an object without ATTACH.
+        const held = (items: ReadonlyMap<string, RelationKind>) =>
+          [...items.keys()].some((item) => parts(item)[0] === schema);
         const known =
           schema === undefined ||
-          schema === "main" ||
-          schema === "temp" ||
-          [...relationNames.keys(), ...dropped.keys()].some((item) => parts(item)[0] === schema);
+          schemaNames.has(schema) ||
+          attached.has(schema) ||
+          held(relationNames) ||
+          (!detached.has(schema) && held(dropped));
         return known
           ? system(["type", "name", "tbl_name", "rootpage", "sql"], true, schema ?? "main")
           : undefined;
@@ -1672,8 +1823,244 @@ const structureBuilder = (
     return reported;
   };
 
+  /** Locks the attached schemas of the relations that a statement reads or writes. */
+  const reading = (relations: Resolution["relations"]) => {
+    for (const { name, schema } of relations) {
+      touch(catalog.relation(name, schema)?.schema ?? schema);
+    }
+  };
+
+  /** Locks what the bodies of the triggers that a write fires read and write. */
+  const fire = (target: TableIdentity, event: string, seen: Set<unknown>) => {
+    for (const { model, statement } of triggers.values()) {
+      if (
+        seen.has(statement) ||
+        model.target.catalog !== target.catalog ||
+        model.target.name !== target.name ||
+        statement.event._tag !== event
+      ) {
+        continue;
+      }
+      seen.add(statement);
+      const own = model.identity.catalog!;
+      const holder = own === "temp" ? undefined : own;
+      readThrough(triggerReferences(statement), holder, seen);
+      for (const action of statement.actions) {
+        if (action._tag === "TriggerSelect") {
+          continue;
+        }
+        const name = foldIdentifier(action.value.table);
+        const found = catalog.relation(name, holder)?.schema;
+        if (found !== undefined) {
+          fire({ catalog: found, name }, action._tag.slice("Trigger".length).toUpperCase(), seen);
+        }
+      }
+    }
+  };
+
+  const readThrough = (
+    references: readonly NameReference[],
+    holder: string | undefined,
+    seen: Set<unknown>,
+  ) => {
+    for (const reference of references) {
+      const found = catalog.relation(reference.name, reference.schema ?? holder);
+      touch(found?.schema);
+      if (found?.kind === "view" && !seen.has(found.view)) {
+        seen.add(found.view);
+        readThrough(
+          viewReferences(found.view),
+          found.schema === "temp" ? undefined : found.schema,
+          seen,
+        );
+      }
+    }
+  };
+
+  /**
+   * ATTACH and DETACH (ADR 0077 Decision 4). The expression of ATTACH is checked with no relation
+   * in scope and never evaluated; SQLite reads a bare identifier there as a string.
+   */
+  const checkAttached = ({ expression }: Attach): readonly DiffDiagnostic[] => {
+    if (expression._tag === "ColumnReference" && expression.parts.length === 1) {
+      return [];
+    }
+    const resolution = resolveExpression(expression, catalog, "ATTACH");
+    reading(resolution.relations);
+    return unresolvedNames(resolution, { name: "ATTACH" });
+  };
+
+  const connectionRefusal = (
+    code: string,
+    verb: string,
+    name: string,
+    reason: string,
+  ): readonly DiffDiagnostic[] => [
+    { code, message: `${verb} ${name}: ${reason}`, side, table: { catalog: name, name } },
+  ];
+
+  const attach = (statement: Attach): readonly DiffDiagnostic[] => {
+    const unresolvedExpression = checkAttached(statement);
+    if (unresolvedExpression.length) {
+      return unresolvedExpression;
+    }
+    const { name } = statement;
+    const schema = foldIdentifier(name);
+    const fail = (code: string, reason: string) => connectionRefusal(code, "ATTACH", name, reason);
+    if (attached.size >= maxAttached) {
+      return fail("IncompatibleChange", `too many attached databases - max ${maxAttached}`);
+    }
+    // Objects declared in the schema without ATTACH would end with the attachment.
+    if (
+      schemaNames.has(schema) ||
+      attached.has(schema) ||
+      [...relationNames.keys()].some((item) => parts(item)[0] === schema)
+    ) {
+      return fail("DuplicateNamespace", `database ${name} is already in use`);
+    }
+    attached.set(schema, { locked: false });
+    detached.delete(schema);
+    return [];
+  };
+
+  /** Removes what the structure holds of a schema whose attachment ended. */
+  const purge = (schema: string) => {
+    const own = (identity: string) => parts(identity)[0] === schema;
+    for (const identity of [...relationNames.keys()].filter(own)) {
+      release(identity);
+    }
+    for (const entries of [tables, views, triggers]) {
+      for (const identity of [...entries.keys()].filter(own)) {
+        entries.delete(identity);
+      }
+    }
+    sequenced.delete(schema);
+    failed.splice(0, failed.length, ...failed.filter((item) => item.schema !== schema));
+  };
+
+  const detach = (schema: string) => {
+    attached.delete(schema);
+    detached.add(schema);
+    purge(schema);
+  };
+
+  const detachStatement = ({ name }: Detach): readonly DiffDiagnostic[] => {
+    const schema = foldIdentifier(name);
+    const fail = (code: string, reason: string) => connectionRefusal(code, "DETACH", name, reason);
+    if (schemaNames.has(schema)) {
+      return fail("IncompatibleChange", `cannot detach database ${name}`);
+    }
+    const attachment = attached.get(schema);
+    if (attachment === undefined) {
+      return fail("UndeclaredNamespace", `no such database: ${name}`);
+    }
+    if (attachment.locked) {
+      return fail("IncompatibleChange", `database ${name} is locked`);
+    }
+    detach(schema);
+    return [];
+  };
+
+  /**
+   * The attachments end with their document, as with the connection (ADR 0077 Decision 5.1). A
+   * `temp` view or trigger that still reads one is refused at the statement that created it.
+   */
+  const endDocument = (): readonly {
+    readonly at: number;
+    readonly diagnostic: DiffDiagnostic;
+  }[] => {
+    if (!attached.size) {
+      return [];
+    }
+    const found: { at: number; diagnostic: DiffDiagnostic }[] = [];
+    const check = (
+      verb: string,
+      { at, model }: { readonly at: number; readonly model: DatabaseView | DatabaseTrigger },
+      references: readonly NameReference[],
+    ) => {
+      const schema = references
+        .map((item) => item.schema ?? search(relationNames.keys(), item.name, undefined)[0])
+        .find((item) => item !== undefined && attached.has(item));
+      if (schema === undefined) {
+        return false;
+      }
+      found.push({
+        at,
+        diagnostic: {
+          code: "DependentObject",
+          message: `${verb}: it reads database ${schema}, which is detached at the end of the document; drop it before`,
+          side,
+          table: model.identity,
+        },
+      });
+      return true;
+    };
+    for (const [identity, entry] of views) {
+      const { model, statement } = entry;
+      if (
+        model.identity.catalog === "temp" &&
+        check(
+          `CREATE VIEW ${written(statement.schema, statement.name)}`,
+          entry,
+          viewReferences(statement),
+        )
+      ) {
+        views.delete(identity);
+        relationNames.delete(identity);
+      }
+    }
+    for (const [identity, entry] of triggers) {
+      const { model, statement } = entry;
+      if (
+        model.identity.catalog === "temp" &&
+        check(`CREATE TRIGGER ${written(statement.schema, statement.name)}`, entry, [
+          { kind: "relation", name: model.target.name, schema: model.target.catalog! },
+          ...triggerReferences(statement),
+        ])
+      ) {
+        triggers.delete(identity);
+      }
+    }
+    for (const schema of attached.keys()) {
+      detach(schema);
+    }
+    return found.sort((a, b) => a.at - b.at);
+  };
+
+  /** Locks what a PRAGMA reads of the attached schemas, as SQLite does. */
+  const pragmaReads = ({ name, schema, value }: Pragma) => {
+    const pragma = foldIdentifier(name);
+    const argument =
+      value === undefined || value.value._tag === "UnaryExpression"
+        ? undefined
+        : foldIdentifier(value.value.value);
+    if (objectReads.has(pragma) && argument !== undefined) {
+      const found = search(relationNames.keys(), argument, undefined)[0];
+      if (schema !== undefined) {
+        touch(schema);
+      } else if (found === undefined || pragma === "table_info" || pragma === "table_xinfo") {
+        touchAll();
+      } else {
+        touch(found);
+      }
+    } else if (everyRead.has(pragma) && schema === undefined) {
+      touchAll();
+    } else if (everyRead.has(pragma) || schemaReads.has(pragma) || pragma === "foreign_key_check") {
+      touch(schema);
+    }
+  };
+
   const resolve = (statement: DataStatement): readonly DiffDiagnostic[] => {
     const resolution = resolveDataStatement(statement, catalog);
+    reading(resolution.relations);
+    const { write } = resolution.access;
+    if (write !== undefined && attached.size) {
+      const seen = new Set<unknown>();
+      fire(write.target, statement._tag.toUpperCase(), seen);
+      if (statement._tag === "Insert" && statement.upsert !== undefined) {
+        fire(write.target, "UPDATE", seen);
+      }
+    }
     lastUse = dataStatementFacts(statement, resolution.access, resolution.failures.length > 0);
     // A column is reported on the written table; for SELECT, on the first relation read.
     return unresolvedNames(
@@ -1692,16 +2079,34 @@ const structureBuilder = (
     others: ReadonlySet<string>,
   ): readonly DiffDiagnostic[] => {
     if (reference === undefined) {
+      touchAll();
       return [];
     }
     const name = foldIdentifier(reference.name);
     const schema = reference.schema === undefined ? undefined : foldIdentifier(reference.schema);
-    if (
-      (schema === undefined && others.has(name)) ||
-      search(relationNames.keys(), name, schema).length ||
-      // SQLite's own tables; a table-valued pragma is not one of them.
-      (!name.startsWith("pragma_") && catalog.relation(name, schema))
-    ) {
+    if (schema === undefined && (others.has(name) || (verb === "ANALYZE" && attached.has(name)))) {
+      if (verb === "ANALYZE") {
+        touch(name);
+      }
+      return [];
+    }
+    const [found] = search(relationNames.keys(), name, schema);
+    // SQLite's own tables; a table-valued pragma is not one of them.
+    const system = !name.startsWith("pragma_") && catalog.relation(name, schema);
+    if (found !== undefined || system) {
+      const holder = found ?? (system ? system.schema : undefined);
+      // REINDEX reads nothing of a table without an index.
+      const entry = holder === undefined ? undefined : tables.get(key(holder, name));
+      const unindexed =
+        verb === "REINDEX" &&
+        entry !== undefined &&
+        !entry.indexes.length &&
+        !entry.model.constraints.some(
+          (item) => item.kind === "PrimaryKey" || item.kind === "Unique",
+        );
+      if (!unindexed) {
+        touch(holder);
+      }
       return [];
     }
     const target = written(reference.schema, reference.name);
@@ -1719,7 +2124,9 @@ const structureBuilder = (
   };
 
   const vacuum = ({ into, schema }: Vacuum): readonly DiffDiagnostic[] => [
-    ...(schema === undefined || schemaNames.has(foldIdentifier(schema))
+    ...(schema === undefined ||
+    schemaNames.has(foldIdentifier(schema)) ||
+    attached.has(foldIdentifier(schema))
       ? []
       : [
           {
@@ -1734,22 +2141,25 @@ const structureBuilder = (
       : unresolvedNames(resolveExpression(into, catalog, "VACUUM"), { name: "VACUUM" })),
   ];
 
-  /** The refusal of ATTACH and DETACH, which the replay cannot follow (ADR 0053 Decision 3). */
-  const attachment = (verb: string, name: string): readonly DiffDiagnostic[] => [
-    {
-      code: NotModelledYet,
-      message: `${verb} ${name}: attached databases are not supported yet`,
-      side,
-      table: { catalog: name, name },
-    },
-  ];
-
-  /** EXPLAIN checks its statement as written, then restores what that statement changed. */
+  /**
+   * EXPLAIN checks its statement as written, then restores what that statement changed. SQLite
+   * refuses ATTACH and DETACH when they run, so EXPLAIN only compiles their expression.
+   */
   const explain = (statement: Statement, at: number) =>
     Effect.suspend(() => {
       const restore = snapshot();
-      return Effect.map(apply(statement, at), (diagnostics) => {
+      const locks = Array.from(attached.values(), (item) => [item, item.locked] as const);
+      const checked =
+        statement._tag === "Attach"
+          ? Effect.sync(() => checkAttached(statement))
+          : statement._tag === "Detach"
+            ? Effect.succeed([])
+            : apply(statement, at);
+      return Effect.map(checked, (diagnostics) => {
         restore();
+        for (const [item, locked] of locks) {
+          item.locked = locked;
+        }
         lastUse = undefined;
         return diagnostics;
       });
@@ -1760,6 +2170,17 @@ const structureBuilder = (
     statement: Statement,
     at: number,
   ): Effect.Effect<readonly DiffDiagnostic[], never, never> => {
+    // A statement of an attached schema reads or writes it. ALTER and DROP also lock what they find.
+    if (
+      (statement._tag === "CreateTable" ||
+        statement._tag === "CreateTableAs" ||
+        statement._tag === "CreateIndex" ||
+        statement._tag === "CreateView" ||
+        statement._tag === "CreateTrigger") &&
+      statement.schema !== undefined
+    ) {
+      touch(statement.schema);
+    }
     switch (statement._tag) {
       case "AlterTableAddCheck":
       case "AlterTableDropConstraint":
@@ -1824,7 +2245,13 @@ const structureBuilder = (
       }
       // Session and transaction statements declare nothing; `transactionReplay` restores the
       // structure that a rollback undoes.
-      case "Begin":
+      case "Begin": {
+        // They lock the schemas attached before them.
+        if (statement.mode === "IMMEDIATE" || statement.mode === "EXCLUSIVE") {
+          touchAll();
+        }
+        return Effect.succeed([]);
+      }
       case "Commit":
       case "Release":
       case "Rollback":
@@ -1832,7 +2259,10 @@ const structureBuilder = (
         return Effect.succeed([]);
       }
       case "Pragma": {
-        return Effect.succeed(pragmaOutcome(statement, side));
+        return Effect.sync(() => {
+          pragmaReads(statement);
+          return pragmaOutcome(statement, side);
+        });
       }
       // Operational statements declare nothing: their names must resolve (Decision 5).
       case "Analyze": {
@@ -1848,10 +2278,10 @@ const structureBuilder = (
         return explain(statement.statement, at);
       }
       case "Attach": {
-        return Effect.succeed(attachment("ATTACH DATABASE … AS", statement.name));
+        return Effect.sync(() => attach(statement));
       }
       case "Detach": {
-        return Effect.succeed(attachment("DETACH DATABASE", statement.name));
+        return Effect.sync(() => detachStatement(statement));
       }
     }
   };
@@ -1884,6 +2314,7 @@ const structureBuilder = (
       triggers: new Map(triggers),
       views: new Map(views),
     };
+    const attachments = new Map(attached);
     return () => {
       replace(dropped, saved.dropped);
       replace(relationNames, saved.relationNames);
@@ -1895,7 +2326,20 @@ const structureBuilder = (
       for (const schema of saved.sequenced) {
         sequenced.add(schema);
       }
+      // A schema detached since does not come back with its objects.
+      for (const [schema, attachment] of attachments) {
+        if (attached.get(schema) !== attachment) {
+          purge(schema);
+        }
+      }
     };
+  };
+
+  /** A transaction ended, or none is open: nothing stays locked. */
+  const unlock = () => {
+    for (const attachment of attached.values()) {
+      attachment.locked = false;
+    }
   };
 
   return {
@@ -1903,11 +2347,13 @@ const structureBuilder = (
     catalog,
     created,
     database,
+    endDocument,
     snapshot,
     table,
     tables: () => tables.values(),
     takeDataUse,
     triggers: () => triggers.values(),
+    unlock,
     unresolved,
   };
 };
@@ -1928,7 +2374,7 @@ const transactionReplay = (side: DiffDiagnostic["side"], save: () => () => void)
   const unmatched = (verb: string, message: string): readonly DiffDiagnostic[] => [
     { code: UnmatchedTransaction, message, side, table: { catalog: "main", name: verb } },
   ];
-  return (statement: Statement, document: number): readonly DiffDiagnostic[] => {
+  const apply = (statement: Statement, document: number): readonly DiffDiagnostic[] => {
     const open = documents.get(document) ?? [];
     documents.set(document, open);
     const find = (name: string) =>
@@ -1982,6 +2428,8 @@ const transactionReplay = (side: DiffDiagnostic["side"], save: () => () => void)
       }
     }
   };
+  const isOpen = (document: number) => Boolean(documents.get(document)?.length);
+  return { apply, isOpen };
 };
 
 /**
@@ -2140,15 +2588,30 @@ const toDatabaseSchemaOf = (
         undo?.();
       };
     });
+    const endDocument = () => {
+      for (const { at, diagnostic } of structure.endDocument()) {
+        diagnostics.push({ ...diagnostic, ...statementLocation(statements, at) });
+        failures += 1;
+      }
+    };
+    let current: number | undefined;
     for (const [index, statement] of statements.entries()) {
+      const { document = 0 } = statementLocation(statements, index);
+      if (current !== undefined && current !== document) {
+        endDocument();
+      }
+      current = document;
       if (onStatement !== undefined) {
         yield* onStatement(statement, index, structure);
       }
       const found = [
         ...transactionRules(statement, side, envelopes.get(index)),
-        ...transactions(statement, statementLocation(statements, index).document ?? 0),
+        ...transactions.apply(statement, document),
         ...(yield* structure.apply(statement, index)),
       ];
+      if (!transactions.isOpen(document)) {
+        structure.unlock();
+      }
       const facts = structure.takeDataUse();
       if (facts !== undefined && onDataStatement !== undefined) {
         const { statement: data, ...rest } = facts;
@@ -2165,6 +2628,7 @@ const toDatabaseSchemaOf = (
       }
       failures += found.length;
     }
+    endDocument();
     for (const { at, diagnostic } of structure.unresolved()) {
       diagnostics.push({ ...diagnostic, ...statementLocation(statements, at) });
       failures += 1;

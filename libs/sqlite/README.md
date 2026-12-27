@@ -26,15 +26,14 @@ Or select it in an existing configuration:
 Schema files contain these statements, applied in the order they are written (several files in
 their combined order). Every statement has one class, and the class sets its effect:
 
-| Class                   | Statements                                                             | Effect on the schema                                                                               |
-| ----------------------- | ---------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| Structural              | `CREATE`, `ALTER TABLE`, `DROP`                                        | Changes the schema, as described below                                                             |
-| Data                    | `INSERT`, `REPLACE`, `UPDATE`, `DELETE`, queries                       | None in a schema file; checked against the schema at that point. Migrations run them as data steps |
-| Session and transaction | `BEGIN`, `COMMIT`, `END`, `ROLLBACK`, `SAVEPOINT`, `RELEASE`, `PRAGMA` | Savepoints and rollbacks restore the schema; a pragma has no effect, except as noted               |
-| Operational             | `ANALYZE`, `REINDEX`, `VACUUM`, `EXPLAIN`                              | None; the names they use must exist. `VACUUM` cannot run in a migration transaction and is refused |
-| Environment             | `ATTACH`, `DETACH`                                                     | Refused: attached databases are not supported yet                                                  |
-| Opaque                  | `PRAGMA writable_schema`                                               | Refused: write the statements directly                                                             |
-| Not modelled yet        | `CREATE VIRTUAL TABLE`, `PRAGMA legacy_alter_table` on                 | Refused: not supported yet                                                                         |
+| Class                   | Statements                                                                                 | Effect on the schema                                                                                             |
+| ----------------------- | ------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------- |
+| Structural              | `CREATE`, `ALTER TABLE`, `DROP`                                                            | Changes the schema, as described below                                                                           |
+| Data                    | `INSERT`, `REPLACE`, `UPDATE`, `DELETE`, queries                                           | None in a schema file; checked against the schema at that point. Migrations run them as data steps               |
+| Session and transaction | `BEGIN`, `COMMIT`, `END`, `ROLLBACK`, `SAVEPOINT`, `RELEASE`, `PRAGMA`, `ATTACH`, `DETACH` | Savepoints and rollbacks restore the schema, not the attached databases; a pragma has no effect, except as noted |
+| Operational             | `ANALYZE`, `REINDEX`, `VACUUM`, `EXPLAIN`                                                  | None; the names they use must exist. `VACUUM` cannot run in a migration transaction and is refused               |
+| Opaque                  | `PRAGMA writable_schema`                                                                   | Refused: write the statements directly                                                                           |
+| Not modelled yet        | `CREATE VIRTUAL TABLE`, `PRAGMA legacy_alter_table` on                                     | Refused: not supported yet                                                                                       |
 
 A refused statement fails at its file and statement number (the editor marks the statement). A statement the parser does not read yet is
 a parse error at its position.
@@ -112,8 +111,11 @@ a parse error at its position.
   cannot run inside a migration transaction, so the driver refuses a migration that contains it
   before anything runs.
 - **`EXPLAIN [QUERY PLAN] statement`** checks the statement as written and applies none of its effect.
-- **`ATTACH`** and **`DETACH`** are parsed and formatted, but refused: attached databases are not
-  supported yet.
+- **`ATTACH`** and **`DETACH`** are checked as SQLite checks them, and the statements that name
+  an attached database apply to the objects your script creates there. An attachment lasts to the
+  end of its file, so a `temp` view or trigger that reads it must be dropped first. Attached
+  objects never reach the schema, and only those the script creates are known: any other name of
+  an attached database is reported as not declared. The SQLite driver still refuses to run both.
 
 The table of a `CREATE INDEX`, the table or view of a `CREATE TRIGGER` and the target of a `DROP`
 or `ALTER TABLE` must be declared by an earlier statement; in a schema directory, which is read in sorted path

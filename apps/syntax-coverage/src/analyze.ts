@@ -162,6 +162,20 @@ const failureOf = (error: unknown): ProbeModel => {
 /** ADR 0036: `IF NOT EXISTS` over a different object is refused, so the engine's skip is not silent. */
 const ignoredIfNotExists = "IgnoredIfNotExists";
 
+/**
+ * ADR 0055 Decision 1.2 and ADR 0077 Decisions 5.1 and 5.3: a `temp` view or trigger that still reads
+ * an attached schema when its document ends is refused by design. The code alone does not identify
+ * it: replay also uses `DependentObject` for renames and dropped columns, which stay defects.
+ */
+const endOfDocumentRefusal =
+  /^CREATE (?:VIEW|TRIGGER) .+?: it reads database .+?, which is detached at the end of the document; drop it before$/;
+
+/** Whether a diagnostic is a refusal the ADR keeps by design, not a defect. */
+const isRefusedByDesign = (code: string, message: string): boolean =>
+  code === OpaqueStatement ||
+  code === ignoredIfNotExists ||
+  (code === "DependentObject" && endOfDocumentRefusal.test(message));
+
 /** The outcome of a replay that parsed both documents, from its first diagnostic. */
 const classify = (replay: ProbeReplay): ProbeModel => {
   switch (replay._tag) {
@@ -183,12 +197,11 @@ const classify = (replay: ProbeReplay): ProbeModel => {
       if (!first) {
         return { outcome: "modelled" };
       }
-      const outcome: ModelOutcome =
-        first.code === OpaqueStatement || first.code === ignoredIfNotExists
-          ? "refused by design"
-          : first.code === NotModelledYet
-            ? "not modelled yet"
-            : "defect";
+      const outcome: ModelOutcome = isRefusedByDesign(first.code, first.message)
+        ? "refused by design"
+        : first.code === NotModelledYet
+          ? "not modelled yet"
+          : "defect";
       return { code: first.code, message: first.message, outcome };
     }
   }

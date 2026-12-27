@@ -2474,8 +2474,10 @@ const exists = (
 /** Whether the statement writes to the database, and so needs its write lock. */
 const writes = (statement: Statement, at: StatementStructure): boolean => {
   switch (statement._tag) {
+    case "Attach":
     case "Begin":
     case "Commit":
+    case "Detach":
     case "Explain":
     case "Pragma":
     case "Release":

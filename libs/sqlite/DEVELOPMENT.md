@@ -174,11 +174,11 @@ and generated-column dependencies remain SQLite's responsibility.
 Statements that parse but that `toDatabaseSchema` refuses, by core code
 ([`@uncutsql/core`](../core/DEVELOPMENT.md#replay)):
 
-| Code                   | Statements                                                                                                                                                |
-| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `NotModelledYet`       | `CREATE VIRTUAL TABLE`, `ATTACH`, `DETACH`, `PRAGMA legacy_alter_table` turned on; `CREATE TABLE … AS` whose column name or type needs the engine (below) |
-| `OpaqueStatement`      | `PRAGMA writable_schema`                                                                                                                                  |
-| `UnmatchedTransaction` | `COMMIT`, `END`, `ROLLBACK`, `RELEASE` and `ROLLBACK TO` without a match; `BEGIN` inside a transaction                                                    |
+| Code                   | Statements                                                                                                                            |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `NotModelledYet`       | `CREATE VIRTUAL TABLE`, `PRAGMA legacy_alter_table` turned on; `CREATE TABLE … AS` whose column name or type needs the engine (below) |
+| `OpaqueStatement`      | `PRAGMA writable_schema`                                                                                                              |
+| `UnmatchedTransaction` | `COMMIT`, `END`, `ROLLBACK`, `RELEASE` and `ROLLBACK TO` without a match; `BEGIN` inside a transaction                                |
 
 ### Virtual tables (ADR 0053 Decision 3)
 
@@ -233,9 +233,9 @@ index against table keeps `DuplicateIndex`); a differing `CREATE … IF NOT EXIS
 - [x] `DROP TABLE | INDEX | VIEW | TRIGGER [IF EXISTS] [schema.]name`
       (`src/codecs/drop-statement.ts`) is one statement member, `DROP`, with the tags `DropTable`,
       `DropIndex`, `DropView` and `DropTrigger`. `temp` scratch tables are ordinary structure.
-- [x] An unqualified name is searched in `temp`, then `main`, then the other schemas; found in
-      several of those others, it is `IncompatibleChange` (the script does not give SQLite's
-      `ATTACH` order).
+- [x] An unqualified name is searched in `temp`, then `main`, then the attached schemas in
+      attach order, then the schemas declared without `ATTACH`; found in several of those last
+      ones, it is `IncompatibleChange` (nothing gives SQLite's order).
 - [x] **H1 confirmed** on SQLite 3.54.1 (`libs/sqlite-driver/tests/replay-drop.test.ts`):
       foreign-key parents, view bodies and trigger bodies are accepted at `CREATE` and at the
       `DROP` of what they name, and fail only when used.
@@ -476,6 +476,8 @@ Transaction state is per document, and a document starts with no open transactio
 | `ROLLBACK TO name` | Restores the latest savepoint of the name, keeps it and drops those after it            | no savepoint matches        |
 
 - Names match case-insensitively.
+- `ATTACH` and `DETACH` are not undone: the attachments are kept outside the saved state. A schema
+  detached since the save does not come back with its objects.
 - The restored state carries no trace of the undone statements: objects, failed names and pending
   end-of-script references. Diagnostics they already reported stay.
 - `toDataFlow` turns the flow of each undone statement into a `StructureFlow` without steps, keeping
@@ -507,14 +509,14 @@ compares names case-insensitively and ignores the schema.
 
 ### Operational and environment statements (ADR 0053 Decisions 2, 3, 5)
 
-| Statement | Replay                                                                                   |
-| --------- | ---------------------------------------------------------------------------------------- |
-| `ANALYZE` | `main` or `temp` alone is a schema; any other name is a table, view or index             |
-| `REINDEX` | `BINARY`, `NOCASE`, `RTRIM` and `EXPRESSIONS` alone; any other name as for `ANALYZE`     |
-| `VACUUM`  | The schema is `main` or `temp`; the names in the `INTO` expression resolve with no table |
-| `EXPLAIN` | Applies its statement, keeps the diagnostics and restores the structure (`snapshot`)     |
-| `ATTACH`  | `NotModelledYet`                                                                         |
-| `DETACH`  | `NotModelledYet`                                                                         |
+| Statement | Replay                                                                                             |
+| --------- | -------------------------------------------------------------------------------------------------- |
+| `ANALYZE` | `main`, `temp` or an attached schema alone is a schema; any other name is a table, view or index   |
+| `REINDEX` | `BINARY`, `NOCASE`, `RTRIM` and `EXPRESSIONS` alone; any other name as for `ANALYZE`               |
+| `VACUUM`  | The schema is `main`, `temp` or attached; the names in the `INTO` expression resolve with no table |
+| `EXPLAIN` | Applies its statement, keeps the diagnostics and restores the structure and the locks (`snapshot`) |
+| `ATTACH`  | Adds a schema ([attached databases](#attached-databases-adr-0077-decisions-4-and-5))               |
+| `DETACH`  | Removes the schema ([attached databases](#attached-databases-adr-0077-decisions-4-and-5))          |
 
 - A missing name is `UndeclaredTable` (`UndeclaredColumn` inside `INTO`). SQLite's autoindex names
   and `sqlite_stat1` are not modelled, so they count as missing.
@@ -524,6 +526,34 @@ compares names case-insensitively and ignores the schema.
   and nothing inside `EXPLAIN`.
 - Parsing does not make a statement runnable in a migration: that is the driver's decision.
 - Tests: `tests/database-statements.test.ts`.
+
+### Attached databases (ADR 0077 Decisions 4 and 5)
+
+Checked on SQLite 3.54.1 (`node:sqlite`). Tests: `tests/attached-databases.test.ts`. An attached
+schema holds only the objects the document creates; any other name of it is `UndeclaredTable`.
+
+- `ATTACH` checks its expression with no relation in scope; a bare identifier is a string.
+  Refusals: `DuplicateNamespace` (`main`, `temp`, an attached name), `IncompatibleChange` (an
+  eleventh database). `DETACH`: `IncompatibleChange` (`main`, `temp`, locked),
+  `UndeclaredNamespace`.
+- A schema name that is neither `main`, `temp` nor attached is a schema of the model, as without
+  `ATTACH` (`CREATE TABLE aux.t` is accepted).
+- `ATTACH … AS aux` while such a schema `aux` holds objects is `DuplicateNamespace`, so that the
+  end of the attachment does not remove them.
+- With a database attached, a view or trigger outside `temp` naming another schema is
+  `IncompatibleChange`. An index or a trigger without a schema does not reach an attached table.
+- Locked: in an open transaction, a statement read or wrote the schema (through views and the
+  triggers it fires; `IF EXISTS` over a missing name and some pragmas read every schema), or
+  `BEGIN IMMEDIATE` or `EXCLUSIVE` started after the attachment. `EXPLAIN` locks nothing.
+  Known edge, not modelled: `REINDEX NOCASE` (a collation) in an open transaction locks the
+  attached schemas that use it. On SQLite 3.54.1 (node:sqlite), `BEGIN; REINDEX NOCASE; DETACH aux;`
+  fails with `database aux is locked`, while replay accepts it. After `COMMIT` or `ROLLBACK`
+  the `DETACH` succeeds.
+- `EXPLAIN ATTACH` and `EXPLAIN DETACH` check the expression only: SQLite refuses the rest when
+  the statement runs.
+- Attachments end with their document. A `temp` view or trigger that then still reads one is
+  `DependentObject`, at the statement that created it. After `DETACH`, such an object stays and
+  its references, a trigger's target included, are resolved at the end of the script.
 
 ### Table options hook
 

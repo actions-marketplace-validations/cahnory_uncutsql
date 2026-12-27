@@ -453,6 +453,9 @@ const walk = (source: string, parsed = parse(source), probe?: number) => {
     foreignKeys(definition, index, table);
   };
 
+  /** The attached schemas at the statement, which ANALYZE names as it does `main`. */
+  const attached = new Set<string>();
+
   /**
    * The name of ANALYZE or REINDEX, which may be that of a table. As for DROP INDEX, an index name
    * is not a reference.
@@ -470,7 +473,9 @@ const walk = (source: string, parsed = parse(source), probe?: number) => {
       found === undefined &&
       (creates(target.name) ||
         relations.some((item) => uppercaseAscii(item.name) === name) ||
-        (target.schema === undefined && nonTables[statement._tag].has(foldIdentifier(target.name))))
+        (target.schema === undefined &&
+          (nonTables[statement._tag].has(foldIdentifier(target.name)) ||
+            (statement._tag === "Analyze" && attached.has(foldIdentifier(target.name))))))
     ) {
       return;
     }
@@ -483,6 +488,13 @@ const walk = (source: string, parsed = parse(source), probe?: number) => {
 
   for (const [index, statement] of statements.entries()) {
     const node = parsed.success.sourceMap[index]!;
+    if ((statement._tag === "Attach" || statement._tag === "Detach") && !failed.has(index)) {
+      if (statement._tag === "Attach") {
+        attached.add(foldIdentifier(statement.name));
+      } else {
+        attached.delete(foldIdentifier(statement.name));
+      }
+    }
     if (statement._tag === "Analyze" || statement._tag === "Reindex") {
       maintained(statement, index, node);
       continue;
