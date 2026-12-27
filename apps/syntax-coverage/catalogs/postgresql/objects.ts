@@ -3954,7 +3954,7 @@ const subOption = (
   rejects: readonly string[] = [],
 ) =>
   item(`CREATE SUBSCRIPTION … WITH ( ${form} )`, subParam(anchor), probes, {
-    openTransaction: true,
+    oneDocument: true,
     ...(rejects.length === 0 ? {} : { rejects }),
     setup: "BEGIN;",
   });
@@ -3969,7 +3969,7 @@ const subscriptions: Section = {
         "CREATE SUBSCRIPTION obj_sub CONNECTION 'dbname=obj_nowhere' PUBLICATION obj_pub, obj_pub2 WITH (connect = false)",
       ],
       {
-        openTransaction: true,
+        oneDocument: true,
         rejects: [
           "CREATE SUBSCRIPTION obj_sub PUBLICATION obj_pub",
           "CREATE SUBSCRIPTION obj_sub CONNECTION 'dbname=obj_nowhere'",
@@ -4069,7 +4069,7 @@ const subscriptions: Section = {
       altSub("CONNECTION"),
       ["ALTER SUBSCRIPTION obj_sub CONNECTION 'dbname=obj_elsewhere'"],
       {
-        openTransaction: true,
+        oneDocument: true,
         rejects: [
           "ALTER SUBSCRIPTION obj_sub",
           "ALTER SUBSCRIPTION obj_sub CONNECTION",
@@ -4092,7 +4092,7 @@ const subscriptions: Section = {
         "ALTER SUBSCRIPTION obj_sub DROP PUBLICATION obj_pub2 WITH (refresh = false)",
       ],
       {
-        openTransaction: true,
+        oneDocument: true,
         rejects: [
           "ALTER SUBSCRIPTION obj_sub SET PUBLICATION",
           "ALTER SUBSCRIPTION obj_sub ADD PUBLICATION",
@@ -4117,7 +4117,7 @@ const subscriptions: Section = {
         "ALTER SUBSCRIPTION obj_sub DROP PUBLICATION obj_pub2",
       ],
       {
-        openTransaction: true,
+        oneDocument: true,
         setup: subEnabled,
         skipNative:
           "refreshing needs an enabled subscription connected to a publisher, and a committed subscription keeps the probe database from being dropped",
@@ -4131,14 +4131,14 @@ const subscriptions: Section = {
         "ALTER SUBSCRIPTION obj_sub REFRESH PUBLICATION WITH (copy_data = false)",
       ],
       {
-        openTransaction: true,
+        oneDocument: true,
         setup: subEnabled,
         skipNative:
           "needs an enabled subscription connected to a publisher, and a committed subscription keeps the probe database from being dropped",
       },
     ),
     item("ALTER SUBSCRIPTION … ENABLE", altSub("ENABLE"), ["ALTER SUBSCRIPTION obj_sub ENABLE"], {
-      openTransaction: true,
+      oneDocument: true,
       rejects: [
         "ALTER SUBSCRIPTION obj_sub ENABLE WITH (refresh = false)",
         "ALTER SUBSCRIPTION obj_sub ENABLE DISABLE",
@@ -4154,7 +4154,7 @@ const subscriptions: Section = {
       altSub("DISABLE"),
       ["ALTER SUBSCRIPTION obj_sub DISABLE"],
       {
-        openTransaction: true,
+        oneDocument: true,
         setup: subExisting,
       },
     ),
@@ -4171,7 +4171,7 @@ const subscriptions: Section = {
       ],
       {
         note: "SET (failover) is left out: it refuses transaction blocks, and a committed subscription keeps the probe database from being dropped.",
-        openTransaction: true,
+        oneDocument: true,
         rejects: [
           "ALTER SUBSCRIPTION obj_sub SET",
           "ALTER SUBSCRIPTION obj_sub SET ()",
@@ -4195,7 +4195,7 @@ const subscriptions: Section = {
         "ALTER SUBSCRIPTION obj_sub SKIP (lsn = NONE)",
       ],
       {
-        openTransaction: true,
+        oneDocument: true,
         rejects: [
           "ALTER SUBSCRIPTION obj_sub SKIP",
           "ALTER SUBSCRIPTION obj_sub SKIP ()",
@@ -4217,7 +4217,7 @@ const subscriptions: Section = {
       ],
       {
         cleanup: superOwner.cleanup,
-        openTransaction: true,
+        oneDocument: true,
         setup: `${join(superOwner.setup, subOpen)};`,
       },
     ),
@@ -4226,7 +4226,7 @@ const subscriptions: Section = {
       altSub("NEW-NAME"),
       ["ALTER SUBSCRIPTION obj_sub RENAME TO obj_sub2"],
       {
-        openTransaction: true,
+        oneDocument: true,
         rejects: [
           "ALTER SUBSCRIPTION obj_sub RENAME",
           "ALTER SUBSCRIPTION obj_sub RENAME TO",
@@ -5953,7 +5953,7 @@ const comments: Section = {
       setup: statsExisting,
     }),
     item("COMMENT ON SUBSCRIPTION", comment, ["COMMENT ON SUBSCRIPTION obj_sub IS 'obj comment'"], {
-      openTransaction: true,
+      oneDocument: true,
       setup: subExisting,
     }),
     item(
@@ -6037,7 +6037,7 @@ const labelKinds: readonly [string, string][] = [
 /** What each label item creates: the setups of the same objects of `COMMENT ON` and `ALTER EXTENSION`. */
 const labelSetup = (
   kind: string,
-): { readonly cleanup?: string; readonly openTransaction?: true; readonly setup?: string } => {
+): { readonly cleanup?: string; readonly oneDocument?: true; readonly setup?: string } => {
   switch (kind) {
     case "COLUMN":
       return { setup: "CREATE TABLE obj_tab (a int)" };
@@ -6053,7 +6053,7 @@ const labelSetup = (
     case "ROLE":
       return commentRole;
     case "SUBSCRIPTION":
-      return { openTransaction: true, setup: subExisting };
+      return { oneDocument: true, setup: subExisting };
     case "TABLESPACE":
       return tsExisting;
     default:

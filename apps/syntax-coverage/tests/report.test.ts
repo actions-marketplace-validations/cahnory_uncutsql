@@ -295,23 +295,40 @@ test("the report counts the Modelled share and lists the probes that are not mod
   );
 });
 
-test("openTransaction needs a setup and must match the engine", () => {
+test("oneDocument needs a setup and must match the engine", () => {
   const catalogOf = (item: Omit<Item, "form" | "reference">): Catalog => ({
     ...sample,
     sections: [{ items: [{ form: "T", reference: "r", ...item }], title: "S" }],
   });
-  assert.deepEqual(catalogProblems(catalogOf({ openTransaction: true, probes: ["COMMIT;"] })), [
-    "openTransaction without setup in S / T",
+  assert.deepEqual(catalogProblems(catalogOf({ oneDocument: true, probes: ["COMMIT;"] })), [
+    "oneDocument without setup in S / T",
   ]);
   assert.deepEqual(
-    sqliteFailures(catalogOf({ openTransaction: true, probes: ["COMMIT;"], setup: "BEGIN;" })),
+    sqliteFailures(catalogOf({ oneDocument: true, probes: ["COMMIT;"], setup: "BEGIN;" })),
     [],
   );
   assert.deepEqual(sqliteFailures(catalogOf({ probes: ["COMMIT;"], setup: "BEGIN;" })), [
-    "S / T: the setup leaves a transaction open but openTransaction is not set in COMMIT;",
+    "S / T: the setup leaves a transaction open but oneDocument is not set in COMMIT;",
   ]);
   assert.deepEqual(
-    sqliteFailures(catalogOf({ openTransaction: true, probes: ["SELECT 1;"], setup: "SELECT 1;" })),
-    ["S / T: openTransaction is set but the setup leaves no transaction open in SELECT 1;"],
+    sqliteFailures(catalogOf({ oneDocument: true, probes: ["SELECT 1;"], setup: "SELECT 1;" })),
+    [
+      "S / T: oneDocument is set but the setup leaves no transaction open and no database attached in SELECT 1;",
+    ],
+  );
+});
+
+test("a setup that leaves a database attached needs oneDocument", () => {
+  const attach = "ATTACH ':memory:' AS aux;";
+  const catalogOf = (item: Omit<Item, "form" | "reference">): Catalog => ({
+    ...sample,
+    sections: [{ items: [{ form: "T", reference: "r", ...item }], title: "S" }],
+  });
+  assert.deepEqual(sqliteFailures(catalogOf({ probes: ["SELECT 1;"], setup: attach })), [
+    "S / T: the setup leaves a database attached but oneDocument is not set in SELECT 1;",
+  ]);
+  assert.deepEqual(
+    sqliteFailures(catalogOf({ oneDocument: true, probes: ["SELECT 1;"], setup: attach })),
+    [],
   );
 });

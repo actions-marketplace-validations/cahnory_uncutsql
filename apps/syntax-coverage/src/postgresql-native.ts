@@ -76,7 +76,7 @@ const inTransaction = async (client: pg.Client): Promise<boolean> => {
 };
 
 /**
- * Runs the item's setup on `client` and compares the open transaction with `openTransaction`;
+ * Runs the item's setup on `client` and compares the open transaction with `oneDocument`;
  * returns the message of a disagreement. A setup the engine refuses rejects.
  */
 const runSetup = async (client: pg.Client, item: Item): Promise<string | undefined> => {
@@ -85,12 +85,12 @@ const runSetup = async (client: pg.Client, item: Item): Promise<string | undefin
   }
   await runStatements(client, item.setup);
   const open = await inTransaction(client);
-  if (open === (item.openTransaction === true)) {
+  if (open === (item.oneDocument === true)) {
     return undefined;
   }
   return open
-    ? "the setup leaves a transaction open but openTransaction is not set"
-    : "openTransaction is set but the setup leaves no transaction open";
+    ? "the setup leaves a transaction open but oneDocument is not set"
+    : "oneDocument is set but the setup leaves no transaction open";
 };
 
 /** Runs every probe that is not skipped; `progress` is called once per item. */

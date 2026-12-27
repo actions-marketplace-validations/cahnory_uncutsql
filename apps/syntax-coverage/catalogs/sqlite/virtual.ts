@@ -30,6 +30,7 @@ export const virtualTables: Section = {
     },
     {
       form: "CREATE VIRTUAL TABLE schema.table",
+      oneDocument: true,
       probes: [
         "CREATE VIRTUAL TABLE main.docs3 USING fts5(body);",
         "CREATE VIRTUAL TABLE aux.docs4 USING fts5(body);",
