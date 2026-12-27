@@ -97,10 +97,12 @@ import { viewsFromDatabaseSchema } from "./views.ts";
 import {
   alsoDroppedShadowNames,
   createdShadowTables,
+  knownModule,
   reservedShadowNames,
   shadowCollisionMessage,
   shippedModules,
 } from "./virtual-modules.ts";
+import { isModuleRefusal } from "./virtual-modules/shared.ts";
 import { virtualTableModel, virtualTablesFromDatabaseSchema } from "./virtual-tables.ts";
 
 /**
@@ -785,36 +787,48 @@ const structureBuilder = (
     statement: CreateVirtualTable,
     at: number,
   ): readonly DiffDiagnostic[] => {
-    const model = virtualTableModel(statement);
-    const schema = model.identity.catalog!;
-    const { name } = model.identity;
+    const { name, schema } = tableIdentity({ ...statement, temporary: false });
+    const table = { catalog: schema, name };
     const identity = key(schema, name);
+    const read = virtualTableModel(
+      statement,
+      (database) => schemaNames.has(database) || attached.has(database),
+    );
     const kind = relationNames.get(identity);
     const own: FailedName = { kind: "relation", name, schema };
     const target = written(statement.schema, statement.name);
-    const shadowed = shadowNameRefusal(
-      "CREATE VIRTUAL TABLE",
-      statement,
-      { name, schema },
-      model.identity,
-    );
+    const shadowed = shadowNameRefusal("CREATE VIRTUAL TABLE", statement, { name, schema }, table);
     if (shadowed) {
       return shadowed;
     }
     if (statement.ifNotExists && kind !== undefined) {
       const existing = virtualTables.get(identity)?.model;
       return ifNotExisting(
-        existing !== undefined && sameModel(existing, model),
+        existing !== undefined && !isModuleRefusal(read) && sameModel(existing, read),
         "CREATE VIRTUAL TABLE",
         target,
         kind,
         own,
-        model.identity,
+        table,
       );
     }
     if (kind !== undefined) {
-      return refuse([own], [taken("CREATE VIRTUAL TABLE", target, kind, model.identity)]);
+      return refuse([own], [taken("CREATE VIRTUAL TABLE", target, kind, table)]);
     }
+    if (isModuleRefusal(read)) {
+      return refuse(
+        [own],
+        [
+          {
+            code: read.code,
+            message: `CREATE VIRTUAL TABLE ${target}: ${read.refusal}`,
+            side,
+            table,
+          },
+        ],
+      );
+    }
+    const model = read;
     const blocked = createdShadowTables(model).find((item) =>
       relationNames.has(key(schema, item.name)),
     );
@@ -833,7 +847,7 @@ const structureBuilder = (
             code: "RelationNameCollision",
             message: `CREATE VIRTUAL TABLE ${target}: ${reason}`,
             side,
-            table: model.identity,
+            table,
           },
         ],
       );
@@ -2349,8 +2363,23 @@ const structureBuilder = (
           const { columns, rowid } = shadow;
           return { columns, kind: "shadow", rowid, schema: found };
         }
-        const kind = virtualTables.has(identity) ? "virtual" : "opaque";
-        return { columns: undefined, kind, schema: found };
+        const virtual = virtualTables.get(identity)?.model;
+        if (!virtual) {
+          return { columns: undefined, kind: "opaque", schema: found };
+        }
+        const keys = (hidden: boolean) =>
+          virtual.columns
+            ?.filter((column) => (column.hidden ?? false) === hidden)
+            .map((column) => column.key);
+        const module = knownModule(virtual.module);
+        return {
+          columns: keys(false),
+          hidden: keys(true) ?? [],
+          kind: "virtual",
+          readsAnyTable: module?.readsAnyTable ?? true,
+          rowid: module?.rowid ?? false,
+          schema: found,
+        };
       }
       const { model, statement } = entry;
       return {
@@ -2669,14 +2698,20 @@ const structureBuilder = (
         fire(write.target, "UPDATE", seen);
       }
     }
-    if (write !== undefined && isShadow(write.target.catalog!, write.target.name)) {
+    const virtual =
+      write && virtualTables.get(key(write.target.catalog!, write.target.name))?.model;
+    const readOnly = virtual && knownModule(virtual.module)?.readOnly ? virtual.name : undefined;
+    if (
+      write !== undefined &&
+      (readOnly !== undefined || isShadow(write.target.catalog!, write.target.name))
+    ) {
       const { catalog: schema, name } = write.target;
       return refuse(
         [{ kind: "relation", name, schema: schema! }],
         [
           {
             code: "IncompatibleChange",
-            message: `${statement._tag.toUpperCase()} ${name}: table ${name} may not be modified`,
+            message: `${statement._tag.toUpperCase()} ${name}: table ${readOnly ?? name} may not be modified`,
             side,
             table: write.target,
           },

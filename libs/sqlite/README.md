@@ -124,9 +124,17 @@ a parse error at its position.
 
 #### Virtual tables
 
-`CREATE VIRTUAL TABLE` (FTS5, R-Tree or any other module) declares a virtual table. Its module
-arguments are kept as written and its columns are not known yet: any column name is accepted, and
-no check assumes what a read returns or a write accepts.
+`CREATE VIRTUAL TABLE` (FTS5, R-Tree or any other module) declares a virtual table.
+
+- For `rtree`, `rtree_i32`, `geopoly`, `dbstat`, `fts5vocab`, `fts4aux` and `fts3tokenize`, the
+  arguments are checked with SQLite's messages, and columns are known: an undeclared column is
+  refused, `*` and `INSERT` without a column list leave hidden columns out, and the editor lists the
+  visible ones. Written SQL uses a canonical spelling of the arguments, without what SQLite ignores.
+- For FTS3, FTS4, FTS5 and other modules, the arguments are kept as written and the columns are not
+  known yet: any column name is accepted.
+- No check assumes what a read returns or a write accepts.
+- `dbstat`, `fts5vocab`, `fts4aux` and `fts3tokenize` are read-only: `INSERT`, `UPDATE` and
+  `DELETE` are refused. The FTS table that `fts5vocab` or `fts4aux` names is not checked.
 
 - `DROP TABLE` drops it. `ALTER TABLE … RENAME TO` works for the modules SQLite ships.
 - Other `ALTER TABLE` forms, `CREATE INDEX` and `CREATE TRIGGER` on it are refused, as SQLite
@@ -148,6 +156,9 @@ default in node:sqlite on Node 24, absent on Node 22):
 Known limits:
 
 - `CREATE INDEX` on a shadow table, which SQLite accepts, is not supported yet.
+- A table constraint in the arguments of `geopoly`, which SQLite accepts, is not supported yet.
+- `fts3tokenize` accepts SQLite's own tokenizers only (`simple`, `porter`, `unicode61`): one that
+  your application registers is refused.
 - The shadow tables of other modules are not known: nothing is reserved or protected, and reading
   one is refused.
 - A table named `<name>_stat` before an FTS4 table `<name>` is refused, although SQLite takes it

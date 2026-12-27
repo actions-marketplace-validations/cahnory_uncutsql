@@ -4,6 +4,29 @@ import type { DatabaseVirtualTable } from "@uncutsql/core";
 
 import type { ModuleArgument } from "./codecs/create-virtual-table.ts";
 import { foldIdentifier } from "./schema-identity.ts";
+import { dbstat } from "./virtual-modules/dbstat.ts";
+import { fts3tokenize, fts4aux, fts5vocab } from "./virtual-modules/full-text-tools.ts";
+import { dequoted } from "./virtual-modules/shared.ts";
+import type { KnownModule } from "./virtual-modules/shared.ts";
+import { geopoly, rtree, rtreeInteger } from "./virtual-modules/spatial.ts";
+import type { GeopolyDefinition, RtreeDefinition } from "./virtual-modules/spatial.ts";
+
+/**
+ * The modules whose arguments are read. Those of `fts3`, `fts4` and `fts5` are still tokens. A
+ * definition is only ever given back to the module that read it.
+ */
+const known = {
+  dbstat,
+  fts3tokenize,
+  fts4aux,
+  fts5vocab,
+  geopoly,
+  rtree,
+  rtree_i32: rtreeInteger,
+} as unknown as Readonly<Record<string, KnownModule<unknown>>>;
+
+export const knownModule = (module: string) =>
+  Object.hasOwn(known, module) ? known[module] : undefined;
 
 /** The ten modules of SQLite's build, which all support `ALTER TABLE … RENAME TO`. */
 export const shippedModules: ReadonlySet<string> = new Set([
@@ -46,17 +69,6 @@ const reserved: Readonly<Record<string, readonly string[]>> = {
 export const reservedShadowNames = (table: Pick<ShadowOwner, "identity" | "module">) =>
   (reserved[table.module] ?? []).map((suffix) => `${table.identity.name}_${suffix}`);
 
-/** A module argument as SQLite reads a name or a value: without its quotes. */
-const unquoted = (text: string): string => {
-  const quote = text[0];
-  if (quote === "[") {
-    return text.slice(1, -1);
-  }
-  return quote === "'" || quote === '"' || quote === "`"
-    ? text.slice(1, -1).replaceAll(quote + quote, quote)
-    : text;
-};
-
 /** The FTS5 option keys, in the order in which SQLite matches a prefix of one. */
 const fts5Options = [
   "prefix",
@@ -71,36 +83,31 @@ const fts5Options = [
 ];
 
 /**
- * The arguments that decide the shadow tables: the column names as written, unquoted, and the
- * options. SQV-04 replaces this with the modules' argument readers.
+ * The arguments of an FTS table that decide its shadow tables: the column names as written,
+ * unquoted, and the options.
  */
 const readArguments = (table: ShadowOwner) => {
   const list = (table.definition["arguments"] ?? []) as unknown as readonly ModuleArgument[];
   const columns: { readonly name: string; readonly unindexed: boolean }[] = [];
   const options = new Map<string, string>();
-  const auxiliary: ModuleArgument[] = [];
   for (const argument of list) {
     const [first, second, third] = argument;
     if (first === undefined) {
       continue;
     }
-    if (table.module === "rtree" || table.module === "rtree_i32") {
-      if (first.text.startsWith("+")) {
-        auxiliary.push(argument);
-      }
-    } else if (second?.text === "=" && table.module !== "fts3") {
+    if (second?.text === "=" && table.module !== "fts3") {
       const written = foldIdentifier(first.text);
       const option =
         table.module === "fts5" ? fts5Options.find((item) => item.startsWith(written)) : written;
-      options.set(option ?? written, foldIdentifier(unquoted(third?.text ?? "")));
+      options.set(option ?? written, foldIdentifier(dequoted(third?.text ?? "")));
     } else if (table.module === "fts5" || foldIdentifier(first.text) !== "tokenize") {
       columns.push({
-        name: unquoted(first.text),
+        name: dequoted(first.text),
         unindexed: foldIdentifier(second?.text ?? "") === "unindexed",
       });
     }
   }
-  return { arguments: list, auxiliary, columns, options };
+  return { columns, options };
 };
 
 type Arguments = ReturnType<typeof readArguments>;
@@ -199,11 +206,13 @@ export const createdShadowTables = (table: ShadowOwner): readonly ShadowTable[] 
     }
     case "rtree":
     case "rtree_i32": {
-      return treeShadows(table, readArguments(table).auxiliary.length);
+      const { auxiliary } = table.definition as unknown as RtreeDefinition;
+      return treeShadows(table, auxiliary.length);
     }
     case "geopoly": {
       // `_shape` is the first auxiliary column.
-      return treeShadows(table, readArguments(table).arguments.length + 1);
+      const { columns } = table.definition as unknown as GeopolyDefinition;
+      return treeShadows(table, columns.length + 1);
     }
     default: {
       return [];

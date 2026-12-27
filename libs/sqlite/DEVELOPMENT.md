@@ -158,7 +158,7 @@ Limits:
 - [x] CREATE TRIGGER with optional timing, UPDATE OF columns, FOR EACH ROW and WHEN. Use `createTrigger` for one declaration or `schema` for a file. Bodies support queries, INSERT from VALUES or a query, UPDATE assignments and DELETE with an optional WHERE. INSERT takes REPLACE and upsert clauses; as SQLite, it has no WITH before it, DEFAULT VALUES, RETURNING or schema. SQLite also accepts a table alias there, not read yet (its renames then fail). UPDATE FROM is outside the current body grammar. Renaming an upsert's target table rewrites its `excluded.<column>` to the new name, as SQLite 3.54.1 does.
 - [x] Contextual and single-quoted names for trigger UPDATE OF columns, INSERT targets and column lists, UPDATE targets and SET columns, and DELETE targets.
 - [x] CREATE VIEW, including TEMP, IF NOT EXISTS, schema qualification, optional column names and AS queries. Use `createView` for one declaration.
-- [x] CREATE VIRTUAL TABLE, parsed, formatted and [replayed](#virtual-tables-adr-0077-decisions-6-and-8).
+- [x] CREATE VIRTUAL TABLE, parsed, formatted and [replayed](#virtual-tables-adr-0077-decisions-6-to-8).
 - [ ] Remaining SQLite grammar edge cases beyond this explicit subset; this is
       not a claim of exhaustive CREATE TABLE compatibility.
 
@@ -180,24 +180,40 @@ Statements that parse but that `toDatabaseSchema` refuses, by core code
 | `OpaqueStatement`      | `PRAGMA writable_schema`                                                                                                                                                      |
 | `UnmatchedTransaction` | `COMMIT`, `END`, `ROLLBACK`, `RELEASE` and `ROLLBACK TO` without a match; `BEGIN` inside a transaction                                                                        |
 
-### Virtual tables (ADR 0077 Decisions 6 and 8)
+### Virtual tables (ADR 0077 Decisions 6 to 8)
 
 - Replay keeps a virtual table as a relation kind of its own in `main`, `temp` and attached schemas.
-  Every module keeps its argument tokens and has unknown columns.
+- `virtual-modules.ts` lists the modules whose arguments are read: a `KnownModule`
+  (`virtual-modules/shared.ts`) has a reader, a canonical writer, the columns (hidden flag and
+  reported type), `rowid`, `readOnly` and `readsAnyTable`. `spatial.ts` holds `rtree`, `rtree_i32`
+  and `geopoly`, `full-text-tools.ts` `fts5vocab`, `fts4aux` and `fts3tokenize`, `dbstat.ts` `dbstat`.
+  `fts3`, `fts4`, `fts5` and unknown modules keep their tokens and have unknown columns.
+- Canonical form, each checked on node:sqlite 3.54.1: the types of R*Tree columns are dropped;
+  `geopoly` keeps name, type, `HIDDEN` and a non-binary collation (SQLite enforces no constraint or
+  default of a virtual table); `dbstat(main)` is `dbstat`; a `temp` schema before the FTS table of
+  `fts5vocab` and `fts4aux` is dropped, and their names are folded; `fts3tokenize(simple)` is
+  `fts3tokenize`.
+- `geopoly` reads each argument as a column definition. Its syntax-error messages name the first
+  token that is not read, which is not proven equal to SQLite's for every malformed text.
+- `fts3tokenize` accepts the built-in tokenizers only; one that the application registers is a
+  stated limit.
+- A trigger that writes a read-only module is accepted, as SQLite creates it; the statements that
+  would fire it are not refused.
+- `dbstat` of an attached schema is accepted and stays after the document ends, although SQLite can
+  then not use it, and `fromDatabaseSchema` output for it does not replay.
 - Shadow tables are never in the model (Decision 6.3). `virtual-modules.ts` holds, per module, the
   reserved suffixes, the created tables with their columns and the names `DROP TABLE` takes besides;
   replay derives them from the virtual tables, and the driver is to reuse them.
   `tests/virtual-table-native.test.ts` compares the list with `pragma_table_list` and
-  `pragma_table_xinfo`. Its argument reader covers only what decides the shadow tables (`content`,
-  `columnsize`, `contentless_unindexed`, `contentless_delete`, `locale`, `matchinfo`,
-  `languageid`, column names, `+` columns); SQV-04 replaces it.
+  `pragma_table_xinfo`. FTS tables have their own argument reader, which covers only what decides
+  the shadow tables; SQV-04 replaces it.
 - A reserved name is looked up as SQLite does: the virtual table that an unqualified base name
   finds, whatever the schema of the new object. Protection is per schema.
 - A read of a shadow table has its columns, is `opaque` and has `Opaque` rows (relation kind
   `shadow`).
 - SQLite 3.54.1 keeps protecting a user's table with a reserved name after `DROP TABLE` of the
   virtual table until the schema is read again; replay does not follow this.
-- `definition` is `{ arguments }`, the `ModuleToken`s. `USING m` and `USING m()` have no tokens:
+- `definition` is what a known module read, and otherwise `{ arguments }`, the `ModuleToken`s. `USING m` and `USING m()` have no tokens:
   they are the same value, written without parentheses (`virtual-tables.ts`).
 - `virtual-modules.ts` names the ten modules SQLite ships. Only they take `RENAME TO`, which
   rewrites views, triggers and foreign-key parents as for a table.
@@ -205,8 +221,9 @@ Statements that parse but that `toDatabaseSchema` refuses, by core code
   SQLite's messages. `ANALYZE` locks an attached schema, `REINDEX` does not (SQLite 3.54.1).
 - A name starting with `sqlite_` is refused by the codec check at the end of replay, as for a view.
 - Data flows: `CREATE`, `RENAME TO` and `DROP` are `TableCreated` (no columns), `TableRenamed` and
-  `TableDropped` steps. A read is `opaque` (a module may read any table); a write has `opaque` rows,
-  `Opaque` values and `mayAbort`.
+  `TableDropped` steps. A read has `Opaque` rows. It reads every table when the module may read any
+  (`readsAnyTable`, unknown columns included), and otherwise the columns it names. A write has
+  `Opaque` rows and values and `mayAbort`.
 - `fromDatabaseSchema` writes virtual tables after tables, before indexes, views and triggers.
   `lowerMigration` refuses a model that has one.
 - SQLite passes each module argument to the module as text, unread. `ModuleArgument` is its token
@@ -214,7 +231,9 @@ Statements that parse but that `toDatabaseSchema` refuses, by core code
   comments preceded a token, and prints as one space: modules read the difference (`rtree` accepts
   `+label` but not `+ label`).
 - `arguments` is absent without parentheses and `[]` for `()`. An empty argument (`(a,)`) is kept.
-- The language service declares the table with a `subject` and no columns.
+- The language service declares the table with a `subject`, and the visible columns of a known
+  module at the span of the table's name, without `nameKey` (not renamable).
+- `CREATE TABLE … AS` over a virtual table is still refused.
 - Tests: `tests/create-virtual-table.test.ts`, `tests/virtual-table-replay.test.ts`,
   `tests/virtual-tables.test.ts`.
 

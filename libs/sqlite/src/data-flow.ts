@@ -1903,9 +1903,15 @@ const ordinaryFlow = (statement: DataStatement, at: StatementStructure): Flow =>
     where !== undefined && feeds
       ? { _tag: "Filtered", condition: { _tag: "OpaqueCondition", reads: every } }
       : filtered(where, reads, modeled);
-  // Nothing tells which rows of a table with unknown columns a statement writes.
-  const kind = target && at.catalog.relation(target.name, target.catalog)?.kind;
-  const hidden = kind === "opaque" || kind === "virtual" || kind === "shadow";
+  const kindOf = ({ catalog, name }: TableIdentity) => at.catalog.relation(name, catalog)?.kind;
+  // Nothing tells which rows of a table with unknown columns a statement writes, nor which rows a
+  // virtual table gives.
+  const kind = target && kindOf(target);
+  const hidden =
+    kind === "opaque" ||
+    kind === "virtual" ||
+    kind === "shadow" ||
+    access.readTables.some((table) => kindOf(table) === "virtual");
   const shaped = (rows: DataFlow["rows"]): DataFlow["rows"] =>
     unresolved || hidden ? { ...rows, shape: { _tag: "Opaque" } } : rows;
   switch (statement._tag) {

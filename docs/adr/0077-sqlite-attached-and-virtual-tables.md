@@ -179,6 +179,7 @@ The FTS5 options of the table below are accepted by SQLite 3.54.1 and by 3.50.4 
    - the shadow tables of unknown modules (Decision 8.3);
    - module behaviour that depends on a tokenizer or a ranking function the application registers;
    - an index on a shadow table (Decision 6.3): `NotModelledYet` in replay, and inspection reports it and does not skip it;
+   - a table constraint among the arguments of `geopoly`: `NotModelledYet`;
    - a foreign key whose parent is a virtual table: SQLite accepts it and refuses the child's writes ("foreign key mismatch"); replay checks no mismatched parent key for any table, as today (Decision 6.4).
 3. **Messages** mirror SQLite's where SQLite refuses, and say "is not supported yet" for `NotModelledYet` (ADR 0053 Decision 3.1).
 

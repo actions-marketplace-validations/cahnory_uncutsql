@@ -1,5 +1,6 @@
-// Virtual tables in the model (ADR 0077 Decisions 6 and 8): the module and its arguments as tokens.
-import { Effect } from "effect";
+// Virtual tables in the model (ADR 0077 Decisions 6 to 8): the module and its definition, which
+// is what a known module reads from the arguments, and otherwise their tokens.
+import { Effect, Option } from "effect";
 
 import { EncodeError } from "@uncutsql/codec";
 import { schemaValueEqual, tableKey } from "@uncutsql/core";
@@ -9,16 +10,54 @@ import type { StatementDocument } from "./codecs/create-table-statement/create-t
 import type { CreateVirtualTable, ModuleArgument } from "./codecs/create-virtual-table.ts";
 import { foldIdentifier, tableIdentity } from "./schema-identity.ts";
 import { semanticValue } from "./schema-value.ts";
+import { knownModule } from "./virtual-modules.ts";
+import { isModuleRefusal } from "./virtual-modules/shared.ts";
+import type { ModuleContext, ModuleRefusal } from "./virtual-modules/shared.ts";
 
 /** `USING m` and `USING m()` have no tokens: they are the same value. */
-export const virtualTableModel = (statement: CreateVirtualTable): DatabaseVirtualTable => {
+export const virtualTableModel = (
+  statement: CreateVirtualTable,
+  attached: ModuleContext["attached"],
+): DatabaseVirtualTable | ModuleRefusal => {
   const { name, schema } = tableIdentity({ ...statement, temporary: false });
+  const module = foldIdentifier(statement.module);
+  const known = knownModule(module);
+  const args = statement.arguments ?? [];
+  const read = known?.read(args, { attached, name: statement.name, schema });
+  if (isModuleRefusal(read)) {
+    return read;
+  }
   return {
-    definition: { arguments: semanticValue(statement.arguments ?? []) },
+    ...(known
+      ? {
+          columns: known.columns(read).map(({ hidden, name: column }) => ({
+            ...(hidden ? { hidden } : {}),
+            key: foldIdentifier(column),
+            name: column,
+          })),
+        }
+      : {}),
+    definition: known
+      ? (semanticValue(read) as DatabaseVirtualTable["definition"])
+      : { arguments: semanticValue(args) },
     identity: { catalog: schema, name },
-    module: foldIdentifier(statement.module),
+    module,
     name: statement.name,
   };
+};
+
+/** The arguments that `fromDatabaseSchema` writes; `undefined` when the definition has none. */
+const writtenArguments = ({
+  definition,
+  module,
+}: DatabaseVirtualTable): readonly ModuleArgument[] | undefined => {
+  const known = knownModule(module);
+  if (!known) {
+    const list: SchemaValue | undefined = definition["arguments"];
+    return Array.isArray(list) ? (list as unknown as readonly ModuleArgument[]) : undefined;
+  }
+  // A definition that the module did not read may be of any shape.
+  return Option.getOrUndefined(Option.liftThrowable(known.write)(definition));
 };
 
 /** `codec` writes and rereads each virtual table, as views are. */
@@ -45,13 +84,13 @@ export const virtualTablesFromDatabaseSchema = (
       }
       const invalid = () =>
         new EncodeError({ message: `Invalid SQLite virtual table ${table.name} in snapshot` });
-      const list: SchemaValue | undefined = table.definition["arguments"];
-      if (!Array.isArray(list)) {
+      const list = writtenArguments(table);
+      if (list === undefined) {
         return yield* Effect.fail(invalid());
       }
       const ast: CreateVirtualTable = {
         _tag: "CreateVirtualTable",
-        ...(list.length ? { arguments: list as unknown as readonly ModuleArgument[] } : {}),
+        ...(list.length ? { arguments: list } : {}),
         module: table.module,
         name: table.name,
         schema: identity.catalog,
@@ -60,7 +99,9 @@ export const virtualTablesFromDatabaseSchema = (
       const parsed = yield* codec
         .decode(sql)
         .pipe(Effect.mapError((error) => new EncodeError({ message: error.message })));
-      if (!schemaValueEqual(table.definition, virtualTableModel(parsed).definition)) {
+      // A snapshot does not say which schemas were attached.
+      const model = virtualTableModel(parsed, () => true);
+      if (isModuleRefusal(model) || !schemaValueEqual(table.definition, model.definition)) {
         return yield* Effect.fail(invalid());
       }
       return parsed;

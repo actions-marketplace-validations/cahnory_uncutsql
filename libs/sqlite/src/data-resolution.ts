@@ -24,8 +24,19 @@ import { foldIdentifier } from "./schema-identity.ts";
 export type Relation =
   /** Its columns are not known: any column name resolves, `rowid` included. */
   | { readonly columns: undefined; readonly kind: "opaque"; readonly schema: string }
-  /** A virtual table of unknown columns, whose module may read any table (ADR 0077 Decision 8.2). */
-  | { readonly columns: undefined; readonly kind: "virtual"; readonly schema: string }
+  /**
+   * A virtual table (ADR 0077 Decisions 7 and 8): the columns of a known module, and none for
+   * another, whose names are then not checked.
+   */
+  | {
+      readonly columns: readonly string[] | undefined;
+      /** The columns that only their name reaches. */
+      readonly hidden: readonly string[];
+      readonly kind: "virtual";
+      readonly readsAnyTable: boolean;
+      readonly rowid: boolean;
+      readonly schema: string;
+    }
   /** A shadow table: known columns, rows that its module writes (ADR 0077 Decision 6.3). */
   | {
       readonly columns: readonly string[];
@@ -112,6 +123,8 @@ type Columns = readonly string[] | undefined;
 
 interface Source {
   readonly columns: Columns;
+  /** The columns that only their name reaches: `*`, NATURAL and INSERT leave them out. */
+  readonly hidden?: readonly string[];
   /** The columns that NATURAL or USING merges into those of an earlier source. */
   readonly merged?: ReadonlySet<string>;
   /** The name that qualifies its columns: the alias, otherwise the table's. */
@@ -151,6 +164,7 @@ const written = (schema: string | undefined, name: string) =>
 const has = (source: Source, column: string) =>
   source.columns === undefined ||
   source.columns.includes(column) ||
+  source.hidden?.includes(column) === true ||
   (source.rowid && rowidNames.has(column));
 
 /** A column reference that is a whole ORDER BY term, COLLATE aside. */
@@ -380,6 +394,7 @@ const resolver = (
         readonly schema?: string;
         readonly source: Source;
         readonly view: boolean;
+        /** A virtual table whose rows may follow from any table. */
         readonly virtual: boolean;
       }
     | undefined => {
@@ -401,19 +416,20 @@ const resolver = (
     if (reads) {
       readTable({ name: folded, ...own });
       // A shadow table's content follows from what its module reads.
-      opaque ||= found.kind === "virtual" || found.kind === "shadow";
+      opaque ||= (found.kind === "virtual" && found.readsAnyTable) || found.kind === "shadow";
     }
     return {
       ...own,
       source: {
         columns: found.kind === "view" ? view(found.view, found.schema, env) : found.columns,
         name: folded,
-        rowid: (found.kind === "table" || found.kind === "shadow") && found.rowid,
+        ...(found.kind === "virtual" ? { hidden: found.hidden } : {}),
+        rowid: found.kind !== "view" && found.kind !== "opaque" && found.rowid,
         table: { name: folded, ...own },
         ...own,
       },
       view: found.kind === "view",
-      virtual: found.kind === "virtual",
+      virtual: found.kind === "virtual" && found.readsAnyTable,
     };
   };
 
@@ -594,6 +610,7 @@ const resolver = (
         : {
             columns: source.columns,
             name: alias,
+            ...("hidden" in source ? { hidden: source.hidden } : {}),
             rowid: source.rowid,
             ...("table" in source ? { table: source.table } : {}),
           },
@@ -816,6 +833,7 @@ const resolver = (
     // The table without an alias or a schema, which is how RETURNING reaches it.
     const unqualified: Source = {
       columns: own.columns,
+      ...("hidden" in own ? { hidden: own.hidden } : {}),
       name: foldIdentifier(value.name),
       rowid: own.rowid,
       ...(target?.table === undefined ? {} : { table: target.table }),
