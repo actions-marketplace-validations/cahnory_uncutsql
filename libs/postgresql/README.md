@@ -1950,14 +1950,17 @@ are current limits.
   or enabled only for replication, and constraints it cannot model: `EXCLUDE`, `PERIOD`, and a
   `NO INHERIT` `CHECK`. It reads column `STORAGE`, `COMPRESSION` and statistics targets, and the
   included columns, parameters and tablespace of a key's index, the tablespace of tables and indexes, and
-  every object's owner, but not the storage parameters, access method, replica identity or clustering
-  index of a table.
-  `extract` lists
-  the storage parameters, replica identity and clustering it finds as unsupported and
-  writes their object without them; it does not see a table's access method. `drift` and `apply` do
-  not see a change of these or of the access method. So `apply` does not compare one of these
-  properties with the database after a migration sets it, and it cannot verify a migration that
-  leaves a table the driver refuses. `DETACH PARTITION … CONCURRENTLY` and `FINALIZE` are refused by the
+  every object's owner, and a table's access method other than the built-in `heap`, which it
+  compares. It does not read the storage parameters, replica identity or clustering index of a
+  table. `extract` lists the storage parameters, replica identity and clustering it finds as
+  unsupported and writes their object without them.
+  - Clustering index: `apply` and `adopt` leave it out of the comparison, so a migration or schema
+    file that sets it applies, and a change made by hand is not reported.
+  - Storage parameters and replica identity: they are still expected from the schema files, so
+    `apply` cannot verify a last migration that leaves one set; it fails and rolls back. `drift`
+    does not see a change of them made by hand.
+
+  `apply` also cannot verify a migration that leaves a table the driver refuses. `DETACH PARTITION … CONCURRENTLY` and `FINALIZE` are refused by the
   script check before anything runs, and `CREATE INDEX CONCURRENTLY` stays a step after `COMMIT`.
 
 ### Enum migrations

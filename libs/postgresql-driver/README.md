@@ -484,6 +484,9 @@ stand-ins, and roles, tablespaces and databases are handled as in
 **The baseline** creates the schema as migration N left it, with the rows your migrations left in
 its tables. It keeps each sequence's next value, pins extension versions only where your migrations
 did, and builds every index without `CONCURRENTLY`, inside its transaction.
+It does not keep a table's clustering index (`CLUSTER … USING`, `ALTER TABLE … CLUSTER ON`) and
+does not report it: if new databases need one, set it again with `ALTER TABLE … CLUSTER ON` in a
+later migration.
 
 **Rows** are written as `INSERT` statements, loaded before foreign keys and triggers exist, so your
 triggers do not fire on them. While compacting, `DateStyle = 'ISO, MDY'`,
