@@ -5,6 +5,8 @@ import type { DatabaseVirtualTable } from "@uncutsql/core";
 import type { ModuleArgument } from "./codecs/create-virtual-table.ts";
 import { foldIdentifier } from "./schema-identity.ts";
 import { dbstat } from "./virtual-modules/dbstat.ts";
+import { fts5 } from "./virtual-modules/fts5.ts";
+import type { Fts5Definition } from "./virtual-modules/fts5.ts";
 import { fts3tokenize, fts4aux, fts5vocab } from "./virtual-modules/full-text-tools.ts";
 import { dequoted } from "./virtual-modules/shared.ts";
 import type { KnownModule } from "./virtual-modules/shared.ts";
@@ -12,13 +14,14 @@ import { geopoly, rtree, rtreeInteger } from "./virtual-modules/spatial.ts";
 import type { GeopolyDefinition, RtreeDefinition } from "./virtual-modules/spatial.ts";
 
 /**
- * The modules whose arguments are read. Those of `fts3`, `fts4` and `fts5` are still tokens. A
+ * The modules whose arguments are read. Those of `fts3` and `fts4` are still tokens. A
  * definition is only ever given back to the module that read it.
  */
 const known = {
   dbstat,
   fts3tokenize,
   fts4aux,
+  fts5,
   fts5vocab,
   geopoly,
   rtree,
@@ -69,42 +72,23 @@ const reserved: Readonly<Record<string, readonly string[]>> = {
 export const reservedShadowNames = (table: Pick<ShadowOwner, "identity" | "module">) =>
   (reserved[table.module] ?? []).map((suffix) => `${table.identity.name}_${suffix}`);
 
-/** The FTS5 option keys, in the order in which SQLite matches a prefix of one. */
-const fts5Options = [
-  "prefix",
-  "tokenize",
-  "content",
-  "contentless_delete",
-  "contentless_unindexed",
-  "content_rowid",
-  "columnsize",
-  "locale",
-  "detail",
-];
-
 /**
- * The arguments of an FTS table that decide its shadow tables: the column names as written,
- * unquoted, and the options.
+ * The arguments of an FTS3 or FTS4 table that decide its shadow tables: the column names as
+ * written, unquoted, and the options.
  */
 const readArguments = (table: ShadowOwner) => {
   const list = (table.definition["arguments"] ?? []) as unknown as readonly ModuleArgument[];
-  const columns: { readonly name: string; readonly unindexed: boolean }[] = [];
+  const columns: string[] = [];
   const options = new Map<string, string>();
   for (const argument of list) {
     const [first, second, third] = argument;
     if (first === undefined) {
       continue;
     }
-    if (second?.text === "=" && table.module !== "fts3") {
-      const written = foldIdentifier(first.text);
-      const option =
-        table.module === "fts5" ? fts5Options.find((item) => item.startsWith(written)) : written;
-      options.set(option ?? written, foldIdentifier(dequoted(third?.text ?? "")));
-    } else if (table.module === "fts5" || foldIdentifier(first.text) !== "tokenize") {
-      columns.push({
-        name: dequoted(first.text),
-        unindexed: foldIdentifier(second?.text ?? "") === "unindexed",
-      });
+    if (second?.text === "=" && table.module === "fts4") {
+      options.set(foldIdentifier(first.text), foldIdentifier(dequoted(third?.text ?? "")));
+    } else if (foldIdentifier(first.text) !== "tokenize") {
+      columns.push(dequoted(first.text));
     }
   }
   return { columns, options };
@@ -127,31 +111,32 @@ const shadow = (
   suffix,
 });
 
-const fts5Shadows = (table: ShadowOwner, { columns, options }: Arguments) => {
-  const content = options.get("content");
+const fts5Shadows = (table: ShadowOwner) => {
+  const definition = table.definition as unknown as Fts5Definition;
+  const { columns, content } = definition;
   const kept = columns.flatMap((column, index) => (column.unindexed ? [`c${index}`] : []));
   const stored =
     content === undefined
       ? [
           ...numbered("c", columns.length),
-          ...(options.get("locale") === "1"
+          ...(definition.locale
             ? columns.flatMap((column, index) => (column.unindexed ? [] : [`l${index}`]))
             : []),
         ]
-      : content === "" && options.get("contentless_unindexed") === "1" && kept.length
+      : definition.contentlessUnindexed && kept.length
         ? kept
         : undefined;
   return [
     shadow(table, "data", ["id", "block"]),
     shadow(table, "idx", ["segid", "term", "pgno"], false),
     ...(stored ? [shadow(table, "content", ["id", ...stored])] : []),
-    ...(options.get("columnsize") === "0"
+    ...(definition.columnsize === false
       ? []
       : [
           shadow(table, "docsize", [
             "id",
             "sz",
-            ...(content === "" && options.get("contentless_delete") === "1" ? ["origin"] : []),
+            ...(definition.contentlessDelete ? ["origin"] : []),
           ]),
         ]),
     shadow(table, "config", ["k", "v"], false),
@@ -161,7 +146,7 @@ const fts5Shadows = (table: ShadowOwner, { columns, options }: Arguments) => {
 /** `_stat` of FTS3 comes with an `automerge` command, which replay does not follow. */
 const fts3Shadows = (table: ShadowOwner, { columns, options }: Arguments) => {
   const four = table.module === "fts4";
-  const names = columns.length ? columns.map((column) => column.name) : ["content"];
+  const names = columns.length ? columns : ["content"];
   return [
     ...(options.has("content")
       ? []
@@ -198,7 +183,7 @@ const treeShadows = (table: ShadowOwner, auxiliary: number) => [
 export const createdShadowTables = (table: ShadowOwner): readonly ShadowTable[] => {
   switch (table.module) {
     case "fts5": {
-      return fts5Shadows(table, readArguments(table));
+      return fts5Shadows(table);
     }
     case "fts3":
     case "fts4": {

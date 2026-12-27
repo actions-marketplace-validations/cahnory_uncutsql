@@ -161,6 +161,7 @@ test("maps every statement kind to a neutral kind without detail", () => {
     analysis.symbols.flatMap((symbol) => symbol.children.map((child) => [child.kind, child.name])),
     [
       ["column", "a"],
+      ["column", "x"],
       ["column", "c"],
     ],
   );
@@ -171,6 +172,7 @@ test("maps every statement kind to a neutral kind without detail", () => {
       ["MAIN", "T"],
       ["MAIN", "T", "A"],
       ["MAIN", "S"],
+      ["MAIN", "S", "X"],
     ],
   );
 });

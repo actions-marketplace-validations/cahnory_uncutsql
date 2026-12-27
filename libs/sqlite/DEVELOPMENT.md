@@ -186,8 +186,20 @@ Statements that parse but that `toDatabaseSchema` refuses, by core code
 - `virtual-modules.ts` lists the modules whose arguments are read: a `KnownModule`
   (`virtual-modules/shared.ts`) has a reader, a canonical writer, the columns (hidden flag and
   reported type), `rowid`, `readOnly` and `readsAnyTable`. `spatial.ts` holds `rtree`, `rtree_i32`
-  and `geopoly`, `full-text-tools.ts` `fts5vocab`, `fts4aux` and `fts3tokenize`, `dbstat.ts` `dbstat`.
-  `fts3`, `fts4`, `fts5` and unknown modules keep their tokens and have unknown columns.
+  and `geopoly`, `fts5.ts` `fts5`, `full-text-tools.ts` `fts5vocab`, `fts4aux` and `fts3tokenize`, `dbstat.ts` `dbstat`.
+  `fts3`, `fts4` and unknown modules keep their tokens and have unknown columns.
+- `fts5.ts` reads arguments as `fts5ConfigParse` does, checked on node:sqlite 3.54.1: option names
+  match by prefix, without case; only spaces separate words. Canonical form: columns, then full
+  option names in one order, without defaults (`detail=full`, `columnsize=1`, `content_rowid=rowid`,
+  `tokenize=unicode61` …); tokenizer names are lower case and `porter unicode61` is `porter`. The
+  order of `prefix` lengths is kept, as it is that of the indexes. `readsAnyTable` stays true for
+  external content until SQV-05.
+- D1 and libSQL read the 3.54.1 option list; libSQL 3.45.1 refuses `locale` and
+  `contentless_unindexed`.
+- Differences from SQLite: `ModuleToken` keeps a line break or comment as one space, so FTS5
+  arguments that SQLite refuses for it are accepted; SQLite’s column limit ("too many columns") is
+  not checked; `ALTER TABLE … RENAME TO` a column name or `rank` is accepted as SQLite accepts it,
+  though the table then cannot be opened and `fromDatabaseSchema` refuses it.
 - Canonical form, each checked on node:sqlite 3.54.1: the types of R*Tree columns are dropped;
   `geopoly` keeps name, type, `HIDDEN` and a non-binary collation (SQLite enforces no constraint or
   default of a virtual table); `dbstat(main)` is `dbstat`; a `temp` schema before the FTS table of
@@ -205,8 +217,8 @@ Statements that parse but that `toDatabaseSchema` refuses, by core code
   reserved suffixes, the created tables with their columns and the names `DROP TABLE` takes besides;
   replay derives them from the virtual tables, and the driver is to reuse them.
   `tests/virtual-table-native.test.ts` compares the list with `pragma_table_list` and
-  `pragma_table_xinfo`. FTS tables have their own argument reader, which covers only what decides
-  the shadow tables; SQV-04 replaces it.
+  `pragma_table_xinfo`. FTS3 and FTS4 have their own argument reader, which covers only what
+  decides the shadow tables; SQV-04 replaces it.
 - A reserved name is looked up as SQLite does: the virtual table that an unqualified base name
   finds, whatever the schema of the new object. Protection is per schema.
 - A read of a shadow table has its columns, is `opaque` and has `Opaque` rows (relation kind
@@ -978,6 +990,8 @@ while the grammar is assembled from factories
 - `SqliteModelObject` includes `CreateVirtualTable`, which `fromDatabaseSchema` returns after
   the tables. The data-resolution `Relation` union has `virtual` and `shadow` kinds.
 - The refusal "Virtual table … cannot be written" now comes from `lowerMigration` only.
+- `fts5` arguments are read (SQV-04): its `definition` is typed, its columns are known and the
+  arguments SQLite refuses are refused.
 - Reserved shadow names and changes to shadow tables are refused (`RelationNameCollision`,
   `IncompatibleChange`, `NotModelledYet` for an index).
 

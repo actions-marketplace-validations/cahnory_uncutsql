@@ -11,7 +11,7 @@ import { dialect, fromDatabaseSchema, lowerMigration, toDatabaseSchema } from ".
 const docs: DatabaseVirtualTable = {
   definition: { arguments: [[{ text: "body" }]] },
   identity: { catalog: "main", name: "docs" },
-  module: "fts5",
+  module: "fts4",
   name: "docs",
 };
 const model: DatabaseSchema = { tables: [], virtualTables: [docs] };

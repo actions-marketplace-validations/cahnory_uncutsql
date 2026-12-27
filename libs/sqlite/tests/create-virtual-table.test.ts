@@ -190,15 +190,23 @@ test("the language service lists a virtual table as a table declaration", () => 
   const source = "CREATE VIRTUAL TABLE docs USING fts5(body);\nSELECT 1;";
   const analysis = languageService.analyze(source);
   assert.deepEqual(
-    analysis.symbols.map(({ children, kind, name }) => ({ children, kind, name })),
-    [{ children: [], kind: "table", name: "docs" }],
+    analysis.symbols.map(({ children, kind, name }) => ({
+      children: children.map((child) => child.name),
+      kind,
+      name,
+    })),
+    [{ children: ["body"], kind: "table", name: "docs" }],
   );
   assert.deepEqual(
     analysis.declarations.map(({ kind, selection }) => [
       kind,
       source.slice(selection.start, selection.end),
     ]),
-    [["table", "docs"]],
+    [
+      ["table", "docs"],
+      // A known column is declared at the span of the table's name.
+      ["column", "docs"],
+    ],
   );
   assert.deepEqual(analysis.diagnostics, []);
   assert.deepEqual(analysis.declarations[0]!.subject, {

@@ -31,7 +31,8 @@ export interface ModuleContext {
 
 /** A module whose arguments the dialect reads into a definition of its own shape. */
 export interface KnownModule<Definition> {
-  readonly columns: (definition: Definition) => readonly ModuleColumn[];
+  /** `table` is the virtual table's name. */
+  readonly columns: (definition: Definition, table: string) => readonly ModuleColumn[];
   readonly read: (
     args: readonly ModuleArgument[],
     context: ModuleContext,

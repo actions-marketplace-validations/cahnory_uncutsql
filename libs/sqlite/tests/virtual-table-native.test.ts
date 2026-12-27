@@ -70,6 +70,8 @@ const modules = [
   "fts5(a, b UNINDEXED, content='', contentless_unindexed=1, columnsize=0)",
   "fts5(a, content='', contentless_delete=1)",
   "fts5(a, b UNINDEXED, c, locale=1)",
+  "fts5(a, b UNINDEXED, content=src, content_rowid=a, locale=1, contentless_unindexed=0)",
+  "fts5(a, content='', contentless_delete=1, contentless_unindexed=1, tokendata=1)",
   "fts5(a, tokenize = 'porter ascii', prefix='2 3', detail=none)",
   "fts3",
   "fts3(a integer, content=x, 'b c')",
@@ -345,4 +347,186 @@ test("the outline and completion list the visible columns of a known module", ()
   );
   const query = "CREATE VIRTUAL TABLE t USING rtree(id, x, y); CREATE TABLE c (a REFERENCES t (";
   assert.equal(languageService.complete!(query, query.length)!.expected, "column");
+});
+
+// FTS5 options.
+
+/** FTS5 argument lists, each with other spellings of the same definition. */
+const fts5Accepted: readonly (readonly string[])[] = [
+  ["a", "[a]", "a, "],
+  ['a, "B c" UNINDEXED, ', "a, 'B c' unindexed", "a, `B c` 'UnIndexed'"],
+  ['rank2, "x y", "1", \'\''],
+  ["a, tokenize=porter", "a, TOK = 'PORTER Unicode61'", 'a, t="porter"'],
+  ["a, tokenize='porter ascii tokenchars ''-_'''", "a, tokenize=\"Porter ASCII TOKENCHARS '-_'\""],
+  ["a, tokenize='unicode61 remove_diacritics 2 categories ''L* N* Co'''"],
+  ["a, tokenize='unicode61 separators X tokenchars '''''''''"],
+  ["a, tokenize='trigram case_sensitive 1 case_sensitive 0 remove_diacritics 1'"],
+  ["a, tokenize='porter trigram case_sensitive 1'"],
+  ["a", "a, tokenize=''", "a, tokenize=unicode61"],
+  ["a, prefix='2 3'", "a, prefix=2, PRE='3'", "a, p=' 2 , 3 '"],
+  ["a", "a, prefix=''"],
+  ["a, prefix=999, prefix='1 1'"],
+  ["a, content=src", "a, CONTENT = 'SRC'", "a, c=[src]"],
+  ["a, content=''", 'a, content=""', "a, content="],
+  ["a, content=src, content_rowid=a", "a, content_rowid='A', content=src"],
+  ["a", "a, content_rowid=ROWID", "a, content_r='rowid'"],
+  ["a, content_rowid=''"],
+  ["a", "a, columnsize=1", "a, columnsize=0, colum=1"],
+  ["a, columnsize=0", "a, col='0'"],
+  ["a", "a, detail=full", "a, d=F", "a, detail=none, detail=FULL"],
+  ["a, detail=none", "a, detail='N'"],
+  ["a, detail=columns", "a, detail=col"],
+  ["a, content='', contentless_delete=1", "a, contentless=1, content=''"],
+  ["a", "a, contentless_delete=0", "a, contentless_delete=1, contentless_delete=0"],
+  ["a, b UNINDEXED, content='', contentless_unindexed=1"],
+  ["a", "a, contentless_unindexed=0"],
+  ["a, locale=1", "a, l=1"],
+  ["a", "a, locale=0"],
+  ["a, tokendata=1", "a, tokenda=1"],
+  ["a", "a, tokendata=0"],
+];
+
+const nativeConfig = (sql: string) => {
+  const database = new DatabaseSync(":memory:");
+  try {
+    database.exec(sql);
+    return database.prepare("SELECT k, v FROM t_config ORDER BY k").all();
+  } finally {
+    database.close();
+  }
+};
+
+test("equivalent spellings of FTS5 arguments give the same definition and the same table", () => {
+  for (const [module, ...variants] of fts5Accepted) {
+    const sql = `CREATE TABLE src (a); CREATE VIRTUAL TABLE t USING fts5(${module});`;
+    const table = modelled(sql);
+    const columns = table.columns!.map(({ hidden, name }) => [name, hidden === true]);
+    const shadows = nativeShadows(sql);
+    assert.deepEqual(columns, nativeColumns(sql), module);
+    assert.deepEqual(listedShadows(sql), shadows, module);
+    const canonical = `CREATE TABLE src (a); ${written(sql)};`;
+    for (const other of [
+      canonical,
+      ...variants.map(
+        (variant) => `CREATE TABLE src (a); CREATE VIRTUAL TABLE t USING fts5(${variant});`,
+      ),
+    ]) {
+      assert.deepEqual(modelled(other).definition, table.definition, other);
+      assert.deepEqual(nativeColumns(other), columns, other);
+      assert.deepEqual(nativeShadows(other), shadows, other);
+      assert.deepEqual(nativeConfig(other), nativeConfig(sql), other);
+    }
+  }
+});
+
+test("FTS5 argument lists that make different tables give different definitions", () => {
+  const definitions = fts5Accepted.map(([module]) =>
+    JSON.stringify(
+      modelled(`CREATE TABLE src (a); CREATE VIRTUAL TABLE t USING fts5(${module});`).definition,
+    ),
+  );
+  // The argument lists that start with `a` alone are the default table again.
+  const defaults = JSON.stringify(modelled("CREATE VIRTUAL TABLE t USING fts5(a);").definition);
+  const others = definitions.filter((item) => item !== defaults);
+  assert.equal(new Set(others).size, others.length);
+  for (const [first, second] of [
+    ["a, prefix='2 3'", "a, prefix='3 2'"],
+    ["a, prefix=2", "a, prefix='2 2'"],
+    ["a, tokenize=porter", "a, tokenize='porter ascii'"],
+    ["a, b", "b, a"],
+  ]) {
+    assert.notDeepEqual(
+      modelled(`CREATE VIRTUAL TABLE t USING fts5(${first});`).definition,
+      modelled(`CREATE VIRTUAL TABLE t USING fts5(${second});`).definition,
+      second,
+    );
+  }
+});
+
+const fts5Refused = [
+  "",
+  "a, A",
+  "a, T",
+  "rank",
+  "a, 'ROWID'",
+  "a b",
+  "a, b TEXT",
+  "a unindexed x",
+  "a$",
+  "a()",
+  "a, bogus=1",
+  "a, BOGUS=1",
+  "a, =1",
+  "a, 'content'=x",
+  "a, content=x.y",
+  "a, content=x y",
+  "a, prefix='2,,3'",
+  "a, prefix='2,'",
+  "a, prefix=x",
+  "a, prefix=0",
+  "a, prefix=1000",
+  `a, prefix='${"1 ".repeat(32)}'`,
+  "a, tokenize=nope",
+  "a, tokenize=''''",
+  "a, tokenize=porter, tokenize=porter",
+  "a, tokenize=porter ascii",
+  "a, tokenize='porter \"ascii\"'",
+  "a, tokenize='unicode61 tokenchars -'",
+  "a, tokenize='unicode61 remove_diacritics'",
+  "a, tokenize='unicode61 remove_diacritics 3'",
+  "a, tokenize='unicode61 bogus 1'",
+  "a, tokenize='unicode61 categories ''Xx'''",
+  "a, tokenize='unicode61 categories L'",
+  "a, tokenize='ascii remove_diacritics 1'",
+  "a, tokenize='trigram case_sensitive 2'",
+  "a, tokenize='trigram case_sensitive 1 remove_diacritics 1'",
+  "a, tokenize='porter nope'",
+  "a, tokenize='porter porter nope'",
+  "a, content='', content=''",
+  "a, content_rowid=x, content_rowid=x",
+  "a, columnsize=2",
+  "a, columnsize=",
+  "a, detail=nope",
+  "a, detail=''",
+  "a, contentless_delete=1",
+  "a, content=x, contentless_delete=1",
+  "a, content='', contentless_delete=2",
+  "a, content='', contentless_delete=1, columnsize=0",
+  "a, contentless_unindexed=1",
+  "a, contentless_unindexed=2",
+  "a, locale=2",
+  "a, tokendata=2",
+  "a, bogus=1, rank",
+  "a, a, tokenize=nope",
+  "a, content=x, contentless_delete=1, tokenize=nope",
+];
+
+test("the FTS5 arguments that SQLite refuses are refused with its message", () => {
+  for (const [name, module] of [
+    ...fts5Refused.map((item) => ["t", item] as const),
+    ["Rank", "a"] as const,
+  ]) {
+    const sql = `CREATE VIRTUAL TABLE ${name} USING fts5(${module});`;
+    const message = nativeMessage(sql);
+    assert.ok(message, module);
+    const found = refusal(sql);
+    assert.ok(found, module);
+    assert.equal(found.code, "IncompatibleChange", module);
+    assert.equal(found.message, `CREATE VIRTUAL TABLE ${name}: ${message}`, module);
+  }
+});
+
+test("the hidden columns of an FTS5 table resolve, and follow a rename", () => {
+  const table = "CREATE VIRTUAL TABLE t USING fts5(a); ";
+  for (const sql of [
+    `${table}SELECT rank, rowid FROM t WHERE t MATCH 'x';`,
+    `${table}INSERT INTO t (t) VALUES ('optimize');`,
+    `${table}ALTER TABLE t RENAME TO u; SELECT u FROM u WHERE u MATCH 'x';`,
+  ]) {
+    assert.equal(nativeMessage(sql), undefined, sql);
+    assert.equal(refusal(sql), undefined, sql);
+  }
+  const renamed = `${table}ALTER TABLE t RENAME TO u; SELECT t FROM u;`;
+  assert.ok(nativeMessage(renamed));
+  assert.equal(refusal(renamed)!.code, "UndeclaredColumn");
 });

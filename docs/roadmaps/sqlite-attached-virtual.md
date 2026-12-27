@@ -142,7 +142,7 @@ Status 2026-12-27: done; the `temp` view probe of `FROM schema.table` is refused
 
 ### SQV-04 — Known modules: arguments, columns, hidden columns, refusals
 
-- [ ] `fts5`: columns with `UNINDEXED`, every option of the SQV-01 list, refusal of an unknown option; columns, the hidden `<table>` and `rank` columns, `rowid` (ADR 0077 Decision 7).
+- [x] `fts5`: columns with `UNINDEXED`, every option of the SQV-01 list, refusal of an unknown option; columns, the hidden `<table>` and `rank` columns, `rowid` (ADR 0077 Decision 7). Status (2026-12-27): done; [records](../../libs/sqlite/DEVELOPMENT.md#virtual-tables-adr-0077-decisions-6-to-8).
 - [x] `fts5vocab` with `row`, `col` and `instance`; the named table checked at reads (Decision 7.2). Status (2026-12-27): done; the check at reads is SQV-05.
 - [ ] `fts3` and `fts4`: columns with their ignored types, every option; hidden `<table>`, `docid`, `__langid`. `fts4aux` and `fts3tokenize` columns. Status (2026-12-27): `fts4aux` and `fts3tokenize` done.
 - [x] `rtree` and `rtree_i32`: `id`, 1 to 5 coordinate pairs, auxiliary columns `+name [type]`, the column-count refusals. `geopoly`: `_shape` and auxiliary columns. `dbstat` with its optional schema and hidden columns. Status (2026-12-27): done; [records](../../libs/sqlite/DEVELOPMENT.md#virtual-tables-adr-0077-decisions-6-to-8).

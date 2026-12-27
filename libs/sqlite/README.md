@@ -126,11 +126,14 @@ a parse error at its position.
 
 `CREATE VIRTUAL TABLE` (FTS5, R-Tree or any other module) declares a virtual table.
 
-- For `rtree`, `rtree_i32`, `geopoly`, `dbstat`, `fts5vocab`, `fts4aux` and `fts3tokenize`, the
+- For `fts5`, `rtree`, `rtree_i32`, `geopoly`, `dbstat`, `fts5vocab`, `fts4aux` and `fts3tokenize`, the
   arguments are checked with SQLite's messages, and columns are known: an undeclared column is
   refused, `*` and `INSERT` without a column list leave hidden columns out, and the editor lists the
   visible ones. Written SQL uses a canonical spelling of the arguments, without what SQLite ignores.
-- For FTS3, FTS4, FTS5 and other modules, the arguments are kept as written and the columns are not
+- FTS5 column names, options and built-in tokenizers (`unicode61`, `ascii`, `porter`, `trigram`)
+  are read, and the hidden `<table>` and `rank` columns are known. The content of an external
+  `content=` source is not checked.
+- For FTS3, FTS4 and other modules, the arguments are kept as written and the columns are not
   known yet: any column name is accepted.
 - No check assumes what a read returns or a write accepts.
 - `dbstat`, `fts5vocab`, `fts4aux` and `fts3tokenize` are read-only: `INSERT`, `UPDATE` and
@@ -156,6 +159,9 @@ default in node:sqlite on Node 24, absent on Node 22):
 Known limits:
 
 - `CREATE INDEX` on a shadow table, which SQLite accepts, is not supported yet.
+- FTS5 tokenizers that your application registers are refused ("no such tokenizer").
+- A line break or comment inside one FTS5 argument (between a name and `UNINDEXED` or `=`), which
+  SQLite refuses, is accepted.
 - A table constraint in the arguments of `geopoly`, which SQLite accepts, is not supported yet.
 - `fts3tokenize` accepts SQLite's own tokenizers only (`simple`, `porter`, `unicode61`): one that
   your application registers is refused.

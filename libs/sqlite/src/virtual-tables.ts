@@ -12,7 +12,28 @@ import { foldIdentifier, tableIdentity } from "./schema-identity.ts";
 import { semanticValue } from "./schema-value.ts";
 import { knownModule } from "./virtual-modules.ts";
 import { isModuleRefusal } from "./virtual-modules/shared.ts";
-import type { ModuleContext, ModuleRefusal } from "./virtual-modules/shared.ts";
+import type { KnownModule, ModuleContext, ModuleRefusal } from "./virtual-modules/shared.ts";
+
+const moduleColumns = (known: KnownModule<unknown>, definition: unknown, table: string) =>
+  known.columns(definition, table).map(({ hidden, name }) => ({
+    ...(hidden ? { hidden } : {}),
+    key: foldIdentifier(name),
+    name,
+  }));
+
+/** The model under a new name, which a hidden column may bear. */
+export const renamedVirtualTable = (
+  model: DatabaseVirtualTable,
+  name: string,
+): DatabaseVirtualTable => {
+  const known = knownModule(model.module);
+  return {
+    ...model,
+    ...(known ? { columns: moduleColumns(known, model.definition, name) } : {}),
+    identity: { ...model.identity, name: foldIdentifier(name) },
+    name,
+  };
+};
 
 /** `USING m` and `USING m()` have no tokens: they are the same value. */
 export const virtualTableModel = (
@@ -28,15 +49,7 @@ export const virtualTableModel = (
     return read;
   }
   return {
-    ...(known
-      ? {
-          columns: known.columns(read).map(({ hidden, name: column }) => ({
-            ...(hidden ? { hidden } : {}),
-            key: foldIdentifier(column),
-            name: column,
-          })),
-        }
-      : {}),
+    ...(known ? { columns: moduleColumns(known, read, statement.name) } : {}),
     definition: known
       ? (semanticValue(read) as DatabaseVirtualTable["definition"])
       : { arguments: semanticValue(args) },

@@ -103,7 +103,11 @@ import {
   shippedModules,
 } from "./virtual-modules.ts";
 import { isModuleRefusal } from "./virtual-modules/shared.ts";
-import { virtualTableModel, virtualTablesFromDatabaseSchema } from "./virtual-tables.ts";
+import {
+  renamedVirtualTable,
+  virtualTableModel,
+  virtualTablesFromDatabaseSchema,
+} from "./virtual-tables.ts";
 
 /**
  * The fields of `sqliteModel` (ADR 0017 Decision 4). `tableOptions` maps each option word of
@@ -1683,11 +1687,7 @@ const structureBuilder = (
       nextVirtualTables.delete(identity);
       nextVirtualTables.set(next, {
         ...virtual,
-        model: {
-          ...virtual.model,
-          identity: { catalog: schema, name: foldIdentifier(to) },
-          name: to,
-        },
+        model: renamedVirtualTable(virtual.model, to),
         statement: { ...virtual.statement, name: to },
       });
     }
