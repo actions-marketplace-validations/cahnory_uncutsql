@@ -98,7 +98,7 @@ Green nodes are done, yellow nodes are in progress. The task that starts a miles
 - [x] Record `pnpm bench:dialects` for SQLite and set the speed budget in `libs/sqlite/DEVELOPMENT.md` ("Parser speed budget"), as the SQLite grammar roadmap did (synthetic `parse`, `languageService.analyze` and `toDatabaseSchema` medians, sum of the fixtures' `parse` medians; both commits measured in one session at SQV-09, at most 25% higher).
 - [x] Record the `pnpm coverage:syntax` run time (three runs) in `apps/syntax-coverage/DEVELOPMENT.md`.
 
-Status 2026-12-27: done. ADR 0077 is accepted. Planner decisions A (contentless FTS, Decisions 10.3 and 11.2), B (`DETACH` after a read or write, Decision 4.5) and C (`CREATE INDEX` on a shadow table, Decisions 6.3 and 13.2) are recorded in [ADR 0077](../adr/0077-sqlite-attached-and-virtual-tables.md#decisions-recorded-at-sqv-01).
+Status 2026-12-27: done. ADR 0077 is accepted. Planner decisions A (contentless FTS, Decisions 10.3 and 11.2), B (`DETACH` after a read or write, Decision 4.5) and C (`CREATE INDEX` on a shadow table, Decisions 6.3 and 13.2) are recorded in [ADR 0077](../adr/0077-sqlite-attached-and-virtual-tables.md#decisions-recorded-at-sqv-01). Reads of contentless FTS4 tables were corrected in Decision 9.1 (refused, not `NULL`).
 
 **Acceptance:** ADR 0077 is Accepted, cites existing paths, records the native checks and the decisions on its questions; the baseline and budgets are recorded.
 **Depends on:** —
@@ -151,7 +151,7 @@ Status 2026-12-27: done. ADR 0077 is accepted. Planner decisions A (contentless 
 
 ### SQV-05 — Queries and data flows over virtual tables: `MATCH`, hidden columns, writes, fit
 
-- [ ] Reads: visible columns for `SELECT *`, hidden columns and `rowid` when named, with the domains of ADR 0077 Decision 7.1 (Decision 9.1).
+- [ ] Reads: visible columns for `SELECT *`, hidden columns and `rowid` when named, with the domains of ADR 0077 Decision 7.1 (Decision 9.1). An unstored column of a contentless table reads `NULL` for `fts5` and is refused for `fts4` (`IncompatibleChange`, Decision 9.1).
 - [ ] Full-text queries: `table MATCH`, `column MATCH`, the call form `FROM table('query')`, `rank MATCH`, the auxiliary functions and their first argument; rows `filtered` by an `OpaqueCondition`; the refusal of `MATCH` on another relation (Decision 7.3).
 - [ ] Writes: `insert`, `update`, `delete` flows; FTS commands through the `<table>` column as flows with no row; the R*Tree pair rule (`mayAbort: true`) (Decision 9.2).
 - [ ] No silent coercion: writes into R*Tree columns get the fit question or guard unless their values provably fit an integer `id` and 32-bit coordinates (Decision 9.3); differential tests against node:sqlite show the converted values replay guards against.
