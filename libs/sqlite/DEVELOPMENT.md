@@ -704,6 +704,33 @@ base and head, two runs each. Medians in ms, run 1 / run 2:
 All three are within budget in both runs. The base's first synthetic `parse` (917 ms) is an outlier
 of a three-sample measure; the earlier SQG-09-3 run on `0758087c` gave 1.01, 1.08 and 1.00.
 
+### Attached databases and virtual tables roadmap (ADR 0077)
+
+Baseline of the [roadmap](../../docs/roadmaps/sqlite-attached-virtual.md) (SQV-01, 2026-12-27, load
+about 4 to 5), from `pnpm bench:dialects`:
+
+- command: `pnpm bench:dialects --runs 30 --warmup 5 --tables 200 --synthetic-runs 3 --synthetic-warmup 0 --postgresql-tables 25`
+- commit: ad653e2e
+- node: v24.22.3
+- os: darwin 25.6.0 arm64
+- cpu: Apple M1 Pro (10 logical cores)
+
+| Document                                       | Bytes  | Stmts | Operation                             | Median ms | p95 ms   |
+| ---------------------------------------------- | ------ | ----- | ------------------------------------- | --------- | -------- |
+| synthetic (200 tables)                         | 257203 | 766   | parse                                 | 744.485   | 862.566  |
+| synthetic (200 tables)                         | 257203 | 766   | format (encode)                       | 140.085   | 179.709  |
+| synthetic (200 tables)                         | 257203 | 766   | toDatabaseSchema                      | 368.811   | 408.616  |
+| synthetic (200 tables)                         | 257203 | 766   | analyzeSchema (diagnostics + outline) | 1292.900  | 1298.372 |
+| synthetic (200 tables) + trailing syntax error | 257249 | 767   | analyzeSchema (diagnostics + outline) | 792.920   | 851.828  |
+
+Sum of the `parse` medians of the 9 SQLite demo files: 9.677 ms.
+
+Budget: at SQV-09, run `pnpm bench:dialects` with default parameters on `ad653e2e` and on the final
+commit, on the same machine, in the same session. On the final commit, each of these may be at most
+25% higher: the synthetic (200 tables) `parse` median, `analyzeSchema (diagnostics + outline)` median
+(`languageService.analyze`) and `toDatabaseSchema` median, and the sum of the demo files' `parse`
+medians. Above budget, SQV-09 does not close.
+
 ## Migration script format
 
 `encodeMigration` writes a script that `@uncutsql/sqlite-driver` executes and that a second driver

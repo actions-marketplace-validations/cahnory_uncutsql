@@ -1,6 +1,6 @@
 # ADR 0053 — Full grammar coverage and what a parsed statement does
 
-**Accepted (2026-12-10)** ([SQLite grammar roadmap](../roadmaps/sqlite-grammar.md)). The goal for SQLite and PostgreSQL is to parse everything the engine accepts. This ADR decides what "parsed" means, what every parsed statement does once read, and how coverage is measured and grown. It amends [ADR 0036](0036-script-semantics.md) Decisions 1, 2 and 7. Experimental dialects are out of scope. Paths are relative to the repository root.
+**Accepted (2026-12-10)** ([SQLite grammar roadmap](../roadmaps/sqlite-grammar.md)). The goal for SQLite and PostgreSQL is to parse everything the engine accepts. This ADR decides what "parsed" means, what every parsed statement does once read, and how coverage is measured and grown. It amends [ADR 0036](0036-script-semantics.md) Decisions 1, 2 and 7. Experimental dialects are out of scope. Paths are relative to the repository root. [ADR 0077](0077-sqlite-attached-and-virtual-tables.md) amends Decisions 2 and 3 for `ATTACH`, `DETACH` and `CREATE VIRTUAL TABLE`.
 
 ## Context
 

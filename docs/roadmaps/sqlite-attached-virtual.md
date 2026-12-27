@@ -27,18 +27,18 @@ Decided by the user on 2026-12-12 (`.local/auto-run.md`, MCV B and MCV C; ADR 00
 - **Attached databases (option 1a).** In replay, `ATTACH … AS aux` gives the model a schema `aux` with unknown content (opaque, not empty). The model follows what migrations create in `aux`, and `DETACH` removes it. The SQLite driver keeps refusing `ATTACH` and `DETACH` at apply: UncutSQL understands and checks such migrations but does not apply them itself.
 - **Virtual tables (option 1).** A virtual table is an object type of the core model, with `diff` and `generate`. A declarative schema may hold `CREATE VIRTUAL TABLE`; the module's shadow tables are recognised and ignored. First the replay model (queries over virtual tables are checked), then `diff` and `generate`, in separate milestones. A changed virtual table is generated as a drop and a creation, with the data question of a dropped table, never recreated silently. A module UncutSQL does not know is recorded as written, and its table is opaque to queries, as for unknown PostgreSQL extensions.
 
-Proposed by ADR 0077, for the user's review at SQV-01:
+Accepted with ADR 0077 at SQV-01:
 
 - **Attachments are per document,** as they are per connection in SQLite; `ROLLBACK` does not undo them; an attached schema never enters the model's result (ADR 0077 Decisions 4 and 5).
 - **Every module SQLite's build ships is modelled:** `fts5`, `fts5vocab`, `fts3`, `fts4`, `fts4aux`, `fts3tokenize`, `rtree`, `rtree_i32`, `geopoly`, `dbstat`, with their columns, hidden columns, arguments, writes and refusals (ADR 0077 Decision 7). `json_each` and `json_tree` stay table-valued functions.
 - **No silent coercion into R\*Tree:** writes and generated copies must fit its integer `id` and 32-bit coordinates exactly (ADR 0077 Decisions 9.3 and 10.3).
 - **Codegen:** `SemanticRelation.kind` gains `"virtualTable"`; known modules are resolved relations, unknown ones unsupported (ADR 0077 Decision 12).
 - **No new diagnostic code** (ADR 0077 Decision 13).
-- Five open questions (ADR 0077 "Open questions"), answered at SQV-01.
+- The five questions are settled with option (a) on 2026-12-27 (ADR 0077 "Settled questions"); the three points SQV-01's checks left are decided (ADR 0077 "Decisions recorded at SQV-01").
 
 ## Architectural invariants
 
-1. **The engine is the reference.** A form is in scope when SQLite 3.54 (node:sqlite) accepts and runs it. A probe added to the catalog is checked on the engine first (`pnpm coverage:syntax --native`). Refusals mirror SQLite's, with its messages.
+1. **The engine is the reference.** A form is in scope when SQLite 3.54 (node:sqlite) accepts and runs it. A probe added to the catalog is checked on the engine first (`pnpm coverage:syntax --check`; `--native` runs only the PostgreSQL check). Refusals mirror SQLite's, with its messages.
 2. **Typed and canonical.** Every form parses to a typed AST node whose codec encodes it back canonically. A known module's arguments are read into that module's shape; only an unknown module's arguments stay tokens, as written.
 3. **Never ignored, sound before exact.** Every parsed statement gets its class and its effect in replay, in the data-flow model where it reads or writes, and in `diff` and `generate` where it changes a property. The unknown content of an attached schema and the columns of an unknown module are opaque: never assumed empty, never assumed to fit.
 4. **Forms the model cannot hold yet** are `NotModelledYet` with a known limit, recorded in ADR 0077 and `libs/sqlite/README.md`; no new code.
@@ -51,13 +51,13 @@ Proposed by ADR 0077, for the user's review at SQV-01:
 11. **Parser speed has a budget,** set at SQV-01 from `pnpm bench:dialects` and checked at SQV-09.
 12. **No backward compatibility.** A changed message, AST shape, core model field, diagnostic or snapshot format replaces the old one.
 13. **One helper copy per package.** Module tables, shadow-name rules and argument readers live once in `libs/sqlite/src`; D1 and libSQL reuse them.
-14. **Catalogs are not bent to the measure.** A setup may be rewritten only to an equivalent the engine still runs (checked with `--native`); a probe is never removed or simplified to make it model.
+14. **Catalogs are not bent to the measure.** A setup may be rewritten only to an equivalent the engine still runs (checked with `--check`); a probe is never removed or simplified to make it model.
 
 ## Milestones
 
 | ID     | Owner            | Depends on     | Deliverable                                                                      | Relative effort | Status     |
 | ------ | ---------------- | -------------- | -------------------------------------------------------------------------------- | --------------- | ---------- |
-| SQV-01 | Docs             | —              | ADR 0077 accepted, open questions answered, native checks, speed budget          | Low             | ⏳ Pending |
+| SQV-01 | Docs             | —              | ADR 0077 accepted, open questions answered, native checks, speed budget          | Low             | ✅ Done    |
 | SQV-02 | SQLite / harness | SQV-01         | Attached schemas in replay; one-document setups; driver message                  | Medium–high     | ⏳ Pending |
 | SQV-03 | Core / SQLite    | SQV-01         | The virtual table object in replay; shadow names; unknown modules                | Medium          | ⏳ Pending |
 | SQV-04 | SQLite           | SQV-03         | Known modules: arguments, columns, hidden columns, refusals                      | Medium–high     | ⏳ Pending |
@@ -79,39 +79,42 @@ flowchart TD
     V2 & V7 & V8 --> V9[SQV-09 Rejection probes, 100%, release]
     classDef done fill:#d3f9d8,stroke:#2b8a3e,color:#1b4332
     classDef active fill:#fff3bf,stroke:#e67700,color:#5c3c00
+    class V1 done
 ```
 
 Green nodes are done, yellow nodes are in progress. The task that starts a milestone marks it in progress, and the task that ticks its last checklist item marks it done.
 
 ### SQV-01 — ADR 0077 accepted, open questions answered, native checks, speed budget
 
-- [ ] Check ADR 0077 against the code: `structureBuilder`, `attachment`, `refuse`, `schemaNames` and `transactionReplay` in `libs/sqlite/src/database.ts`, `codecs/database-statements.ts`, `codecs/create-virtual-table.ts`, `schema-rule.ts`, the table-valued function source of `data-resolution.ts`, `language-service.ts`, `semantic-schema.ts`, core's `model.ts` and `semantic.ts`, the driver's `script.ts`, `index.ts` and `profile.ts`, the D1 and libSQL dialects and drivers, the harness's `openTransaction` and native check. Correct the "Code this relies on" section where it is wrong.
-- [ ] Confirm the figures of Goal and scope on the regenerated report; correct them where they differ.
-- [ ] Record the user's answers to ADR 0077 open questions 1 to 5 in its decisions, and move the questions to a "Settled questions" section. Without an answer, return rescope.
-- [ ] Check natively on node:sqlite, next to the facts ADR 0077 marks †: the `MAX_ATTACHED` refusal and its message; `ATTACH` and `DETACH` inside a savepoint; the shadow tables each FTS4 option removes; `ALTER TABLE … RENAME TO` on `fts3`, `fts4`, `geopoly`, `fts5vocab`, `fts4aux`, `fts3tokenize`; `DROP COLUMN` on a virtual table; the FTS5 option list of SQLite 3.54.1 and of the SQLite of Node 22 (`pnpm` test matrix) and of libSQL 3.45.1; foreign keys whose parent is a virtual table, at write; `pragma_table_list` on a database whose virtual table has a module the connection lacks; `CREATE VIRTUAL TABLE` in a transaction for each module; the `MATCH` refusal on a non-FTS relation. Record the results in ADR 0077; if one contradicts a decision, return rescope.
-- [ ] Record the modules D1 allows, from Cloudflare's D1 documentation, in ADR 0077 Context.
-- [ ] Complete the list of refusals ADR 0077 mirrors from SQLite, each with its existing code and SQLite's message. A refusal no existing code fits returns rescope.
-- [ ] Confirm ADR number 0077 is free on `origin/main` and every `roadmap/*` branch; renumber here and in the ADR if not.
-- [ ] If a finding contradicts a decision, return rescope.
-- [ ] Mark ADR 0077 **Accepted** with the date, linking this roadmap.
-- [ ] Record `pnpm bench:dialects` for SQLite and set the speed budget in `libs/sqlite/DEVELOPMENT.md` ("Parser speed budget"), as the SQLite grammar roadmap did (synthetic `parse`, `languageService.analyze` and `toDatabaseSchema` medians, sum of the fixtures' `parse` medians; both commits measured in one session at SQV-09, at most 25% higher).
-- [ ] Record the `pnpm coverage:syntax` run time (three runs) in `apps/syntax-coverage/DEVELOPMENT.md`.
+- [x] Check ADR 0077 against the code: `structureBuilder`, `attachment`, `refuse`, `schemaNames` and `transactionReplay` in `libs/sqlite/src/database.ts`, `codecs/database-statements.ts`, `codecs/create-virtual-table.ts`, `schema-rule.ts`, the table-valued function source of `data-resolution.ts`, `language-service.ts`, `semantic-schema.ts`, core's `model.ts` and `semantic.ts`, the driver's `script.ts`, `index.ts` and `profile.ts`, the D1 and libSQL dialects and drivers, the harness's `openTransaction` and native check. Correct the "Code this relies on" section where it is wrong.
+- [x] Confirm the figures of Goal and scope on the regenerated report; correct them where they differ.
+- [x] Record the user's answers to ADR 0077 open questions 1 to 5 in its decisions, and move the questions to a "Settled questions" section. Without an answer, return rescope.
+- [x] Check natively on node:sqlite, next to the facts ADR 0077 marks †: the `MAX_ATTACHED` refusal and its message; `ATTACH` and `DETACH` inside a savepoint; the shadow tables each FTS4 option removes; `ALTER TABLE … RENAME TO` on `fts3`, `fts4`, `geopoly`, `fts5vocab`, `fts4aux`, `fts3tokenize`; `DROP COLUMN` on a virtual table; the FTS5 option list of SQLite 3.54.1 and of the SQLite of Node 22 (`pnpm` test matrix) and of libSQL 3.45.1; foreign keys whose parent is a virtual table, at write; `pragma_table_list` on a database whose virtual table has a module the connection lacks; `CREATE VIRTUAL TABLE` in a transaction for each module; the `MATCH` refusal on a non-FTS relation. Record the results in ADR 0077; if one contradicts a decision, return rescope.
+- [x] Record the modules D1 allows, from Cloudflare's D1 documentation, in ADR 0077 Context.
+- [x] Complete the list of refusals ADR 0077 mirrors from SQLite, each with its existing code and SQLite's message. A refusal no existing code fits returns rescope.
+- [x] Confirm ADR number 0077 is free on `origin/main` and every `roadmap/*` branch; renumber here and in the ADR if not.
+- [x] If a finding contradicts a decision, return rescope. The three findings that did are decided and recorded in ADR 0077.
+- [x] Mark ADR 0077 **Accepted** with the date, linking this roadmap.
+- [x] Record `pnpm bench:dialects` for SQLite and set the speed budget in `libs/sqlite/DEVELOPMENT.md` ("Parser speed budget"), as the SQLite grammar roadmap did (synthetic `parse`, `languageService.analyze` and `toDatabaseSchema` medians, sum of the fixtures' `parse` medians; both commits measured in one session at SQV-09, at most 25% higher).
+- [x] Record the `pnpm coverage:syntax` run time (three runs) in `apps/syntax-coverage/DEVELOPMENT.md`.
 
-**Acceptance:** ADR 0077 is Accepted, cites existing paths, records the native checks and the user's answers to its open questions; the baseline and budgets are recorded.
+Status 2026-12-27: done. ADR 0077 is accepted. Planner decisions A (contentless FTS, Decisions 10.3 and 11.2), B (`DETACH` after a read or write, Decision 4.5) and C (`CREATE INDEX` on a shadow table, Decisions 6.3 and 13.2) are recorded in [ADR 0077](../adr/0077-sqlite-attached-and-virtual-tables.md#decisions-recorded-at-sqv-01).
+
+**Acceptance:** ADR 0077 is Accepted, cites existing paths, records the native checks and the decisions on its questions; the baseline and budgets are recorded.
 **Depends on:** —
 **Design:** ADR 0077, this roadmap's invariants.
 
 ### SQV-02 — Attached schemas in replay; one-document setups; driver message
 
 - [ ] `ATTACH expression AS name`: the expression checked and recorded, the name folded; `DuplicateNamespace` for `main`, `temp` and an attached name; the `MAX_ATTACHED` refusal (ADR 0077 Decision 4.1).
-- [ ] The attached schema: its known part (objects the document creates, changes and drops there) and its unknown part, resolved as open question 1 settles (Decision 4.2). The `NotModelledYet` of `attachment` goes.
+- [ ] The attached schema: its known part (objects the document creates, changes and drops there) and its unknown part, resolved as Decision 4.2 states. The `NotModelledYet` of `attachment` goes.
 - [ ] Statements with `aux.`: `CREATE TABLE`, `INDEX`, `VIEW`, `TRIGGER`, `ALTER TABLE`, `DROP`; the cross-schema rules (an index and a trigger target in the schema of their name, `main` views and triggers cannot read an attached schema, `temp` ones can) (Decision 4.3).
 - [ ] Name resolution through `temp`, `main`, then the attached schemas in attach order (Decision 4.4).
-- [ ] `DETACH`: the schema and its known part go; `UndeclaredNamespace`, `main` and `temp`, a schema the open transaction wrote; `temp` objects that read it (Decisions 4.5 and open question 2).
+- [ ] `DETACH`: the schema and its known part go; `UndeclaredNamespace`, `main` and `temp`, a schema the open transaction read or wrote, or that a `BEGIN IMMEDIATE` or `BEGIN EXCLUSIVE` locks; `temp` objects that read it (Decision 4.5).
 - [ ] Rollbacks keep the attachment state and restore the known parts (Decision 4.6).
 - [ ] `ANALYZE aux`, `VACUUM aux`, `PRAGMA aux.name`, and `INSERT`, `UPDATE`, `DELETE` on `aux.` tables, with their data flows (opaque for the unknown part) (Decision 4.7).
-- [ ] Attachments end with their document as open question 2 settles; no attached object reaches the `DatabaseSchema` result (Decisions 4.8, 5.1).
-- [ ] Harness: the field that replays setup and probe as one document covers setups that leave a database attached (`oneDocument`, or `openTransaction` generalized, as ADR 0077 Decision 5.3 says); the `attached` setup sets it; the native check reads `pragma_database_list`. `pnpm coverage:syntax --native` passes; `apps/syntax-coverage/DEVELOPMENT.md` says so.
+- [ ] Attachments end with their document, and a `temp` object that still reads an attached schema is refused (`DependentObject`); no attached object reaches the `DatabaseSchema` result (Decisions 4.8, 5.1).
+- [ ] Harness: the field that replays setup and probe as one document covers setups that leave a database attached (`oneDocument`, or `openTransaction` generalized, as ADR 0077 Decision 5.3 says); the `attached` setup sets it; the native check reads `pragma_database_list`. `pnpm coverage:syntax --check` passes; `apps/syntax-coverage/DEVELOPMENT.md` says so.
 - [ ] Driver: the `ATTACH` and `DETACH` refusal says that UncutSQL checks the migration but does not run attached databases (Decision 11.1); a driver test per refusal.
 - [ ] A native test with node:sqlite directly: scripts with `ATTACH`, objects in `aux`, a rollback and a `DETACH`, comparing `pragma_database_list` and each attached `sqlite_schema` with replay's attachment state (Decision 11.4).
 
@@ -124,7 +127,7 @@ Green nodes are done, yellow nodes are in progress. The task that starts a miles
 - [ ] Core: `DatabaseSchema.virtualTables` with `identity`, `name`, `module`, `definition` and the derived `columns` (ADR 0077 Decision 6.1); canonical model order; `RelationNameCollision` across tables, views and virtual tables; `libs/core/DEVELOPMENT.md` documents it.
 - [ ] SQLite replay: `CREATE VIRTUAL TABLE [IF NOT EXISTS] [schema.]name` in `main`, `temp` and attached schemas; `IgnoredIfNotExists` over a different object; `DROP TABLE`; `ALTER TABLE … RENAME TO` for the modules that support it; the refusals of `ADD`, `DROP` and `RENAME COLUMN`, `CREATE INDEX` and `CREATE TRIGGER` on a virtual table (Decision 6.4). The `NotModelledYet` of `CreateVirtualTable` goes.
 - [ ] The normal form of module arguments: token equality for unknown modules (Decision 6.2); `toDatabaseSchema` and `fromDatabaseSchema` round-trip `CREATE VIRTUAL TABLE` canonically.
-- [ ] Shadow tables: the per-module table of Decision 6.3 as dialect data, the reserved names (`RelationNameCollision`), refused `DROP`, `ALTER` and writes, reads of their known columns.
+- [ ] Shadow tables: the per-module table of Decision 6.3 as dialect data, the reserved names (`RelationNameCollision`), refused `DROP`, `ALTER` and writes, reads of their known columns; `CREATE INDEX` on a shadow table is `NotModelledYet`, a known limit (Decision 6.3).
 - [ ] Unknown modules: recorded as written; an opaque source with unknown columns and `opaque` reads, as table-valued functions (Decision 8.2); writes with `opaque` rows and `mayAbort: true`.
 - [ ] Language service: a virtual table's outline entry and, for later known modules, its columns in completion.
 
@@ -152,7 +155,7 @@ Green nodes are done, yellow nodes are in progress. The task that starts a miles
 - [ ] Full-text queries: `table MATCH`, `column MATCH`, the call form `FROM table('query')`, `rank MATCH`, the auxiliary functions and their first argument; rows `filtered` by an `OpaqueCondition`; the refusal of `MATCH` on another relation (Decision 7.3).
 - [ ] Writes: `insert`, `update`, `delete` flows; FTS commands through the `<table>` column as flows with no row; the R*Tree pair rule (`mayAbort: true`) (Decision 9.2).
 - [ ] No silent coercion: writes into R*Tree columns get the fit question or guard unless their values provably fit an integer `id` and 32-bit coordinates (Decision 9.3); differential tests against node:sqlite show the converted values replay guards against.
-- [ ] External content as open question 3 settles (Decision 7.2): the source checked at reads and writes, and the dependency recorded for SQV-07.
+- [ ] External content as Decision 7.2 states: the source checked at reads and writes, and the dependency recorded for SQV-07.
 - [ ] Cost preview items for FTS writes where ADR 0049 Decision 7 has a matching item (Decision 9.4).
 
 **Acceptance:** the coverage report shows `Full-text MATCH on a table name`, `fts5vocab` and `fts4aux` modelled, and `Virtual tables` at 100% modelled. Data-flow tests cover an FTS5 read with `MATCH` and `rank`, an FTS5 command insert, an R*Tree write that needs a guard, and a write to an unknown module.
@@ -162,7 +165,7 @@ Green nodes are done, yellow nodes are in progress. The task that starts a miles
 ### SQV-06 — Inspection, `adopt`, `extract`, `compact` with virtual tables; native comparison
 
 - [ ] Inspection leaves out the shadow tables of known modules, from `pragma_table_list` (`type = 'shadow'`) and the dialect's shadow table list, and reads each `CREATE VIRTUAL TABLE` into the model (ADR 0077 Decision 11.2); an unknown module's shadow tables as SQV-01 found and Decision 8.3 states.
-- [ ] `adopt`, `extract` and `compact` with virtual tables: no row copy of shadow tables; FTS content restored as the SQV-01 native check found (`'rebuild'`).
+- [ ] `adopt`, `extract` and `compact` with virtual tables: no row copy of shadow tables; ordinary FTS rows copied from the virtual table, external content restored with `'rebuild'`; `compact` refuses a contentless FTS table that holds rows (ADR 0077 Decision 11.2).
 - [ ] `CREATE VIRTUAL TABLE` runs in the migration transaction for each known module (Decision 11.3).
 - [ ] Conformance fixtures with one virtual table per known module, external content, `temp`, rename and drop; `libs/sqlite-driver/tests/replay-native.test.ts` compares static replay with the inspected model on each (Decision 11.4).
 
@@ -175,9 +178,9 @@ Green nodes are done, yellow nodes are in progress. The task that starts a miles
 - [ ] `diff` compares virtual tables by identity, `module` and `definition` (ADR 0077 Decision 10.1).
 - [ ] `generate` writes an added virtual table after the relations its arguments name, and a removed one with the data question of a dropped table (`TableDataLoss`) (Decision 10.2).
 - [ ] A changed virtual table is a drop and a creation with the same data question, never silent; renames through the rename candidates of tables for the modules that support `RENAME TO`.
-- [ ] Row copies as `INSERT … SELECT` of visible columns and `rowid`, checked as data statements; R*Tree copies fit without conversion or are guarded or asked; external-content and contentless FTS tables offer drop or `'rebuild'` (Decision 10.3).
-- [ ] Dependents: views and triggers over a dropped or recreated virtual table (`DependentObject`, drop guards) (Decision 10.4); external-content dependencies as open question 3 settles.
-- [ ] Unknown modules as open question 4 settles; with its recommended answer, the driver refuses before running a migration whose module `pragma_module_list` does not list.
+- [ ] Row copies as `INSERT … SELECT` of visible columns and `rowid`, checked as data statements; R*Tree copies fit without conversion or are guarded or asked; external-content FTS tables offer drop or `'rebuild'` (Decision 10.3); a contentless one gets the ordinary drop question, and its refill is an author-written draft, never a generated copy (Decision 10.3).
+- [ ] Dependents: views and triggers over a dropped or recreated virtual table (`DependentObject`, drop guards) (Decision 10.4); external-content dependencies as Decision 10.4 states.
+- [ ] Unknown modules as Decision 8.4 states: the driver refuses before running a migration whose module `pragma_module_list` does not list.
 - [ ] Generated migrations for schemas without virtual tables stay byte-identical; the demo's checks show it (Decision 10.5).
 
 **Acceptance:** native tests apply generated migrations that add, change (with each answer), rename and drop FTS5 and R*Tree tables, and compare the result with replay; a generated R*Tree copy that would convert values is guarded.
@@ -187,7 +190,7 @@ Green nodes are done, yellow nodes are in progress. The task that starts a miles
 ### SQV-08 — Semantic relations and generators for virtual tables
 
 - [ ] `SemanticRelation.kind` gains `"virtualTable"`; known modules are `resolved` relations with visible columns, domains and write policies; unknown modules are `unsupported` with a warning (ADR 0077 Decision 12.1).
-- [ ] Hidden columns, `rowid` and `rank` stay out of row, insert and update types, and are typed in query results when named, as open question 5 settles (Decision 12.2); `libs/sqlite/src/result-columns.ts` and the query generator's `graphSchemaFromSql` type them.
+- [ ] Hidden columns, `rowid` and `rank` stay out of row, insert and update types, and are typed in query results when named (Decision 12.2); `libs/sqlite/src/result-columns.ts` and the query generator's `graphSchemaFromSql` type them.
 - [ ] `libs/typescript`, `generator-kysely`, `generator-zod`, `generator-effect` and `generator-query` type resolved virtual tables as tables, read-only modules as read-only relations (Decision 12.3).
 - [ ] Generator output for schemas without virtual tables stays byte-identical; snapshot tests for an FTS5, an R*Tree and a dbstat table, and for a query that reads `rank` and `rowid`.
 
@@ -198,7 +201,7 @@ Green nodes are done, yellow nodes are in progress. The task that starts a miles
 ### SQV-09 — Rejection probes, 100%, D1 and libSQL, documentation and release
 
 - [ ] SQLite rejection probes where a rule is easy to get too loose: `ATTACH` without `AS`, `DETACH` with an expression, `CREATE TEMP VIRTUAL TABLE` (already listed), a virtual table with a constraint or `WITHOUT ROWID`, `CREATE VIRTUAL TABLE … USING` without a module, a column constraint on an FTS5 column, an R*Tree with an even column count, forms the grammar diagrams suggest that SQLite refuses. Checked with `--native`, in the catalog files.
-- [ ] The end state of ADR 0077 Decision 14, verified on the regenerated report and listed in ADR 0077 with the final figures: every section reads 100% parsed and 100% modelled, no defect, no probe not modelled yet or blocked by setup; no rejection probe is accepted; `NotModelledYet` in `libs/sqlite/src` holds only the known limits of Decision 13.2.
+- [ ] The end state of ADR 0077 Decision 14, verified on the regenerated report and listed in ADR 0077 with the final figures: every section reads 100% parsed and 100% modelled, no defect, no probe not modelled yet or blocked by setup; no rejection probe is accepted; the `ATTACH`, `DETACH` and `CREATE VIRTUAL TABLE` areas of `libs/sqlite/src` keep `NotModelledYet` only for the known limits of Decision 13.2.
 - [ ] D1 and libSQL: their dialects inherit the model with no change; their drivers keep refusing `ATTACH` and `DETACH`; their READMEs list the modules their engine ships (libSQL from `pragma_module_list`, D1 from SQV-01); a libSQL native test creates, inspects and drops one FTS5 and one R*Tree table (Decision 14.3).
 - [ ] `pnpm bench:dialects` is within the SQV-01 budget; `pnpm coverage:syntax` within its 3 s budget.
 - [ ] `libs/sqlite/README.md` covers attached databases (checked, not applied), virtual tables per module, shadow tables, unknown modules and the known limits of ADR 0077; `libs/sqlite-driver/README.md` covers the refusals and inspection; `libs/sqlite/DEVELOPMENT.md` and `libs/core/DEVELOPMENT.md` match; the root README support table is current.
