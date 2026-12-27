@@ -1511,7 +1511,8 @@ structure before it (`src/data-flow.ts`). `sqliteModel` provides it, so libSQL a
   only on a marked-as-other column, or on another expression when every source is known. R\*Tree
   columns are never refused (the application's geometry functions). Messages are node:sqlite
   3.54.1's. A contentless `fts4` source needs a `MATCH` on it among the `AND` terms of `WHERE` or
-  `ON`.
+  `ON`. These refusals apply to data statements only, not to the view and trigger bodies that
+  `DROP COLUMN` and `RENAME COLUMN` resolve.
 - Accepted although SQLite refuses it: `MATCH` under `OR`, `NOT` or in a result column, `NOT
   MATCH`, a second `MATCH` on `fts3`/`fts4`, and `MATCH` through a subquery SQLite does not flatten
   (`LIMIT`, `DISTINCT`). Refused although SQLite accepts it: `MATCH` through a view or subquery

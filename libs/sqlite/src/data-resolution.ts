@@ -316,7 +316,10 @@ const resolver = (
   watch?: WatchedColumn,
 ) => {
   const bound = new Set<unknown>();
-  /** A view or trigger body is not run: what its virtual tables name is not looked up. */
+  /**
+   * A view or trigger body is resolved, not run: the lookups of its virtual tables and the
+   * refusals of a running query (`failRead`) do not apply, only the names that must resolve.
+   */
   let inBody = false;
   /** The ORDER BY references that `observe` does not judge from the sources. */
   const ordering = new Set<unknown>();
@@ -364,8 +367,14 @@ const resolver = (
     }
     return names;
   };
+  /** Refusals that SQLite raises only when the query runs, so not in a view or trigger body. */
+  const failRead = (failure: ResolutionFailure) => {
+    if (!inBody) {
+      fail(failure);
+    }
+  };
   const logicError = (env: Environment) =>
-    fail({ code: "IncompatibleChange", message: `${env.verb}: SQL logic error` });
+    failRead({ code: "IncompatibleChange", message: `${env.verb}: SQL logic error` });
   const readColumn = (source: Source, column: string, env: Environment) => {
     if (!matching && source.refused?.has(column)) {
       logicError(env);
@@ -693,7 +702,7 @@ const resolver = (
     (scope.sources.every((source) => source.columns !== undefined) && allKnown(scope.parent));
 
   const unusable = (name: string, env: Environment) =>
-    fail({
+    failRead({
       code: "IncompatibleChange",
       message: `${env.verb}: unable to use function ${name} in the requested context`,
     });
@@ -717,7 +726,7 @@ const resolver = (
     if (mark === undefined) {
       unusable("MATCH", env);
     } else if (mark.role === "rowid") {
-      fail({ code: "IncompatibleChange", message: `${env.verb}: no query solution` });
+      failRead({ code: "IncompatibleChange", message: `${env.verb}: no query solution` });
     }
   };
 
@@ -742,7 +751,7 @@ const resolver = (
     if (mark === undefined || !auxiliaryFunctions[name]!.includes(mark.module)) {
       unusable(name, env);
     } else if (mark.role === "column") {
-      fail({
+      failRead({
         code: "IncompatibleChange",
         message: `${env.verb}: ${mark.module === "fts5" ? "no such cursor: 0" : `illegal first argument to ${name}`}`,
       });
@@ -964,7 +973,7 @@ const resolver = (
     if (called) {
       deferred.push(item.arguments);
       if (item.arguments!.length > relation.hidden.length) {
-        fail({
+        failRead({
           code: "IncompatibleChange",
           message: `${env.verb}: too many arguments on ${name}() - max ${relation.hidden.length}`,
         });

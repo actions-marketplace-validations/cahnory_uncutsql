@@ -268,6 +268,51 @@ test("a contentless fts4 table is only read through MATCH, and none of its value
   }
 });
 
+test("a column change is not refused by the run-time reads of a view or trigger body", () => {
+  const views: [string, string][] = [
+    ["CREATE VIEW w AS SELECT docid, c4 FROM c4;", "SQL logic error"],
+    [
+      "CREATE VIEW w AS SELECT a FROM t WHERE a MATCH 'x';",
+      "unable to use function MATCH in the requested context",
+    ],
+    ["CREATE VIEW w AS SELECT title FROM f5 WHERE rowid MATCH 'x';", "no query solution"],
+    ["CREATE VIEW w AS SELECT offsets(title) AS r FROM f4;", "illegal first argument to offsets"],
+    ["CREATE VIEW w AS SELECT title FROM f5('a', 'b', 'c');", "too many arguments on f5() - max 2"],
+  ];
+  const bodies = [
+    ...views.map(([body]) => body),
+    "CREATE TRIGGER g AFTER INSERT ON t BEGIN SELECT a FROM t WHERE a MATCH 'x'; END;",
+  ];
+  for (const body of bodies) {
+    for (const alter of ["ALTER TABLE o DROP COLUMN y;", "ALTER TABLE o RENAME COLUMN y TO z;"]) {
+      const sql = `CREATE TABLE o (x, y); ${body} ${alter}`;
+      assert.doesNotThrow(() => new DatabaseSync(":memory:").exec(setup + sql), sql);
+      assert.deepEqual(diagnostics(setup + sql), [], sql);
+    }
+  }
+  // A query through the view still runs it, so SQLite and replay refuse it.
+  for (const [body, message] of views) {
+    assert.throws(engine("SELECT * FROM w", body), { message }, body);
+    assert.deepEqual(
+      diagnostics(`${setup}${body} SELECT * FROM w;`).map((item) => [
+        item.code,
+        item.message.endsWith(`: ${message}`),
+      ]),
+      [["IncompatibleChange", true]],
+      body,
+    );
+  }
+  // A column that the view reads must still resolve.
+  const dependent = "CREATE TABLE o (x, y); CREATE VIEW w AS SELECT y FROM o WHERE y MATCH 'x';";
+  assert.throws(() =>
+    new DatabaseSync(":memory:").exec(setup + dependent + " ALTER TABLE o DROP COLUMN y;"),
+  );
+  assert.deepEqual(
+    diagnostics(`${setup}${dependent} ALTER TABLE o DROP COLUMN y;`).map((item) => item.code),
+    ["DependentObject"],
+  );
+});
+
 test("views, temp triggers and CREATE TABLE AS follow the same rules", () => {
   // SQLite creates the view and fails at the read, as replay does.
   const view = "CREATE VIEW w AS SELECT a FROM t WHERE a MATCH 'x';";
