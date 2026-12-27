@@ -9,7 +9,7 @@ import type { DatabaseSchema, DatabaseVirtualTable } from "@uncutsql/core";
 import { dialect, fromDatabaseSchema, lowerMigration, toDatabaseSchema } from "../src/index.ts";
 
 const docs: DatabaseVirtualTable = {
-  definition: { arguments: [[{ text: "body" }]] },
+  definition: { columns: ["body"] },
   identity: { catalog: "main", name: "docs" },
   module: "fts4",
   name: "docs",
@@ -53,7 +53,10 @@ test("fromDatabaseSchema writes virtual tables after tables, before indexes and 
 test("fromDatabaseSchema refuses a snapshot that SQL cannot say", () => {
   for (const [change, message] of [
     [{ definition: {} }, "Invalid SQLite virtual table docs in snapshot"],
-    [{ definition: { arguments: [[{ text: "a,b" }]] } }, "Invalid virtual table module arguments"],
+    [
+      { definition: { arguments: [[{ text: "a,b" }]] }, module: "nomod" },
+      "Invalid virtual table module arguments",
+    ],
     [{ module: "FTS5" }, 'Invalid or conflicting SQLite virtual table identity ["main","docs"]'],
   ] as const) {
     const found = failure(

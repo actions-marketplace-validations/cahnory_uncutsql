@@ -2,24 +2,26 @@
 // Names are folded unless said otherwise.
 import type { DatabaseVirtualTable } from "@uncutsql/core";
 
-import type { ModuleArgument } from "./codecs/create-virtual-table.ts";
 import { foldIdentifier } from "./schema-identity.ts";
 import { dbstat } from "./virtual-modules/dbstat.ts";
+import { fts3, fts4 } from "./virtual-modules/fts3.ts";
+import type { Fts3Definition } from "./virtual-modules/fts3.ts";
 import { fts5 } from "./virtual-modules/fts5.ts";
 import type { Fts5Definition } from "./virtual-modules/fts5.ts";
 import { fts3tokenize, fts4aux, fts5vocab } from "./virtual-modules/full-text-tools.ts";
-import { dequoted } from "./virtual-modules/shared.ts";
 import type { KnownModule } from "./virtual-modules/shared.ts";
 import { geopoly, rtree, rtreeInteger } from "./virtual-modules/spatial.ts";
 import type { GeopolyDefinition, RtreeDefinition } from "./virtual-modules/spatial.ts";
 
 /**
- * The modules whose arguments are read. Those of `fts3` and `fts4` are still tokens. A
- * definition is only ever given back to the module that read it.
+ * The modules whose arguments are read. A definition is only ever given back to the module that
+ * read it.
  */
 const known = {
   dbstat,
+  fts3,
   fts3tokenize,
+  fts4,
   fts4aux,
   fts5,
   fts5vocab,
@@ -72,30 +74,6 @@ const reserved: Readonly<Record<string, readonly string[]>> = {
 export const reservedShadowNames = (table: Pick<ShadowOwner, "identity" | "module">) =>
   (reserved[table.module] ?? []).map((suffix) => `${table.identity.name}_${suffix}`);
 
-/**
- * The arguments of an FTS3 or FTS4 table that decide its shadow tables: the column names as
- * written, unquoted, and the options.
- */
-const readArguments = (table: ShadowOwner) => {
-  const list = (table.definition["arguments"] ?? []) as unknown as readonly ModuleArgument[];
-  const columns: string[] = [];
-  const options = new Map<string, string>();
-  for (const argument of list) {
-    const [first, second, third] = argument;
-    if (first === undefined) {
-      continue;
-    }
-    if (second?.text === "=" && table.module === "fts4") {
-      options.set(foldIdentifier(first.text), foldIdentifier(dequoted(third?.text ?? "")));
-    } else if (foldIdentifier(first.text) !== "tokenize") {
-      columns.push(dequoted(first.text));
-    }
-  }
-  return { columns, options };
-};
-
-type Arguments = ReturnType<typeof readArguments>;
-
 const numbered = (prefix: string, count: number) =>
   Array.from({ length: count }, (_, index) => `${prefix}${index}`);
 
@@ -144,19 +122,19 @@ const fts5Shadows = (table: ShadowOwner) => {
 };
 
 /** `_stat` of FTS3 comes with an `automerge` command, which replay does not follow. */
-const fts3Shadows = (table: ShadowOwner, { columns, options }: Arguments) => {
+const fts3Shadows = (table: ShadowOwner) => {
+  const { columns, content, languageid, matchinfo } = table.definition as unknown as Fts3Definition;
   const four = table.module === "fts4";
-  const names = columns.length ? columns : ["content"];
   return [
-    ...(options.has("content")
-      ? []
-      : [
+    ...(content === undefined
+      ? [
           shadow(table, "content", [
             "docid",
-            ...names.map((name, index) => `c${index}${name}`),
-            ...(options.has("languageid") ? ["langid"] : []),
+            ...columns!.map((name, index) => `c${index}${name}`),
+            ...(languageid === undefined ? [] : ["langid"]),
           ]),
-        ]),
+        ]
+      : []),
     shadow(table, "segments", ["blockid", "block"]),
     shadow(table, "segdir", [
       "level",
@@ -166,9 +144,7 @@ const fts3Shadows = (table: ShadowOwner, { columns, options }: Arguments) => {
       "end_block",
       "root",
     ]),
-    ...(four && options.get("matchinfo") !== "fts3"
-      ? [shadow(table, "docsize", ["docid", "size"])]
-      : []),
+    ...(four && matchinfo === undefined ? [shadow(table, "docsize", ["docid", "size"])] : []),
     ...(four ? [shadow(table, "stat", ["id", "value"])] : []),
   ];
 };
@@ -187,7 +163,7 @@ export const createdShadowTables = (table: ShadowOwner): readonly ShadowTable[] 
     }
     case "fts3":
     case "fts4": {
-      return fts3Shadows(table, readArguments(table));
+      return fts3Shadows(table);
     }
     case "rtree":
     case "rtree_i32": {

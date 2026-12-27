@@ -787,6 +787,49 @@ const structureBuilder = (
     return applied(statement, id.schema, statement);
   };
 
+  /** The columns that a module takes from a relation of `schema` (ADR 0077 Decision 7). */
+  const sourceColumns =
+    (schema: string) =>
+    (name: string): readonly string[] | "missing" | undefined => {
+      const folded = foldIdentifier(name);
+      const found = catalog.relation(folded, schema);
+      if (!found) {
+        return isFailed({ kind: "relation", name: folded, schema }) ? undefined : "missing";
+      }
+      switch (found.kind) {
+        case "table": {
+          const entry = tables.get(key(schema, folded));
+          return entry ? entry.model.columns.map((column) => column.name) : found.columns;
+        }
+        case "shadow": {
+          return found.columns;
+        }
+        case "virtual": {
+          return virtualTables
+            .get(key(schema, folded))
+            ?.model.columns?.filter((column) => !column.hidden)
+            .map((column) => column.name);
+        }
+        case "view": {
+          // The names of an attached view's query would be resolved in `main` first.
+          if (schema !== "main" && schema !== "temp") {
+            return undefined;
+          }
+          const { columns, name: view, query } = found.view;
+          const table = createdTable(
+            { _tag: "CreateTableAs", ifNotExists: false, name: view, query, temporary: false },
+            typing(),
+          );
+          return (
+            columns ?? (isRefusal(table) ? undefined : table.columns.map((column) => column.name))
+          );
+        }
+        default: {
+          return undefined;
+        }
+      }
+    };
+
   const createVirtualTable = (
     statement: CreateVirtualTable,
     at: number,
@@ -797,6 +840,7 @@ const structureBuilder = (
     const read = virtualTableModel(
       statement,
       (database) => schemaNames.has(database) || attached.has(database),
+      sourceColumns,
     );
     const kind = relationNames.get(identity);
     const own: FailedName = { kind: "relation", name, schema };

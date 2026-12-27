@@ -76,7 +76,13 @@ test("a virtual table is created in main, temp and an attached schema, which end
   assert.deepEqual(virtualNames(sql), ["main.a", "temp.b"]);
   assert.deepEqual(model("CREATE VIRTUAL TABLE Docs USING 'FTS4'(body  TEXT)").virtualTables, [
     {
-      definition: { arguments: [[{ text: "body" }, { spaced: true, text: "TEXT" }]] },
+      columns: [
+        { key: "body", name: "body" },
+        { hidden: true, key: "docs", name: "Docs" },
+        { hidden: true, key: "docid", name: "docid" },
+        { hidden: true, key: "__langid", name: "__langid" },
+      ],
+      definition: { columns: ["body"] },
       identity: { catalog: "main", name: "docs" },
       module: "fts4",
       name: "Docs",

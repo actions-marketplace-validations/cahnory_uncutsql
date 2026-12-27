@@ -12,6 +12,7 @@ import {
   writtenName,
 } from "./shared.ts";
 import type { KnownModule, ModuleContext, ModuleRefusal } from "./shared.ts";
+import { constructsTokenizer, isFtsTokenizer } from "./tokenizers.ts";
 
 interface NamedTable {
   /** The schema of the FTS table, kept only where it is not that of the virtual table. */
@@ -94,11 +95,6 @@ export interface TokenizeDefinition {
   readonly tokenizer: string;
 }
 
-/** The tokenizers of SQLite's build; their names are case-sensitive. */
-const tokenizers: ReadonlySet<string> = new Set(["porter", "simple", "unicode61"]);
-
-const unicodeOption = /^(?:remove_diacritics=[012]$|tokenchars=|separators=)/;
-
 export const fts3tokenize: KnownModule<TokenizeDefinition> = {
   ...readOnly,
   columns: () => ["input", "token", "start", "end", "position"].map((name) => untyped(name)),
@@ -106,12 +102,12 @@ export const fts3tokenize: KnownModule<TokenizeDefinition> = {
     const [tokenizer = "simple", ...rest] = passed(args).map((argument) =>
       dequoted(argumentText(argument)),
     );
-    if (!tokenizers.has(tokenizer)) {
+    if (!isFtsTokenizer(tokenizer)) {
       return refuse(`unknown tokenizer: ${tokenizer}`);
     }
-    return tokenizer === "unicode61" && !rest.every((item) => unicodeOption.test(item))
-      ? refuse(`vtable constructor failed: ${name}`)
-      : { arguments: rest, tokenizer };
+    return constructsTokenizer(tokenizer, rest)
+      ? { arguments: rest, tokenizer }
+      : refuse(`vtable constructor failed: ${name}`);
   },
   readsAnyTable: false,
   write: ({ arguments: rest, tokenizer }) =>

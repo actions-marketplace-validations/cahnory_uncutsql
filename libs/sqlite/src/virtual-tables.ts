@@ -12,10 +12,20 @@ import { foldIdentifier, tableIdentity } from "./schema-identity.ts";
 import { semanticValue } from "./schema-value.ts";
 import { knownModule } from "./virtual-modules.ts";
 import { isModuleRefusal } from "./virtual-modules/shared.ts";
-import type { KnownModule, ModuleContext, ModuleRefusal } from "./virtual-modules/shared.ts";
+import type {
+  ColumnsOf,
+  KnownModule,
+  ModuleContext,
+  ModuleRefusal,
+} from "./virtual-modules/shared.ts";
 
-const moduleColumns = (known: KnownModule<unknown>, definition: unknown, table: string) =>
-  known.columns(definition, table).map(({ hidden, name }) => ({
+const moduleColumns = (
+  known: KnownModule<unknown>,
+  definition: unknown,
+  table: string,
+  columnsOf?: ColumnsOf,
+) =>
+  known.columns(definition, table, columnsOf)?.map(({ hidden, name }) => ({
     ...(hidden ? { hidden } : {}),
     key: foldIdentifier(name),
     name,
@@ -27,9 +37,19 @@ export const renamedVirtualTable = (
   name: string,
 ): DatabaseVirtualTable => {
   const known = knownModule(model.module);
+  // Columns that follow from another relation are not derived again: only the hidden column that
+  // bears the table's name changes.
+  const columns =
+    known &&
+    (moduleColumns(known, model.definition, name) ??
+      model.columns?.map((column) =>
+        column.hidden && column.key === model.identity.name
+          ? { ...column, key: foldIdentifier(name), name }
+          : column,
+      ));
   return {
     ...model,
-    ...(known ? { columns: moduleColumns(known, model.definition, name) } : {}),
+    ...(columns ? { columns } : {}),
     identity: { ...model.identity, name: foldIdentifier(name) },
     name,
   };
@@ -39,17 +59,25 @@ export const renamedVirtualTable = (
 export const virtualTableModel = (
   statement: CreateVirtualTable,
   attached: ModuleContext["attached"],
+  columnsOf?: (schema: string) => ColumnsOf,
 ): DatabaseVirtualTable | ModuleRefusal => {
   const { name, schema } = tableIdentity({ ...statement, temporary: false });
   const module = foldIdentifier(statement.module);
   const known = knownModule(module);
   const args = statement.arguments ?? [];
-  const read = known?.read(args, { attached, name: statement.name, schema });
+  const sources = columnsOf?.(schema);
+  const read = known?.read(args, {
+    attached,
+    ...(sources ? { columnsOf: sources } : {}),
+    name: statement.name,
+    schema,
+  });
   if (isModuleRefusal(read)) {
     return read;
   }
+  const columns = known && moduleColumns(known, read, statement.name, sources);
   return {
-    ...(known ? { columns: moduleColumns(known, read, statement.name) } : {}),
+    ...(columns ? { columns } : {}),
     definition: known
       ? (semanticValue(read) as DatabaseVirtualTable["definition"])
       : { arguments: semanticValue(args) },

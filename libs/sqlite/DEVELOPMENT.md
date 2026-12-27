@@ -186,8 +186,18 @@ Statements that parse but that `toDatabaseSchema` refuses, by core code
 - `virtual-modules.ts` lists the modules whose arguments are read: a `KnownModule`
   (`virtual-modules/shared.ts`) has a reader, a canonical writer, the columns (hidden flag and
   reported type), `rowid`, `readOnly` and `readsAnyTable`. `spatial.ts` holds `rtree`, `rtree_i32`
-  and `geopoly`, `fts5.ts` `fts5`, `full-text-tools.ts` `fts5vocab`, `fts4aux` and `fts3tokenize`, `dbstat.ts` `dbstat`.
-  `fts3`, `fts4` and unknown modules keep their tokens and have unknown columns.
+  and `geopoly`, `fts5.ts` `fts5`, `fts3.ts` `fts3` and `fts4`, `full-text-tools.ts` `fts5vocab`, `fts4aux` and `fts3tokenize`, `dbstat.ts` `dbstat`.
+  Unknown modules keep their tokens and have unknown columns. `tokenizers.ts` checks the FTS3
+  tokenizers for `fts3`, `fts4` and `fts3tokenize`.
+- `fts3.ts` reads arguments as `fts3InitVtab` does, checked on node:sqlite 3.54.1: only `fts4` has
+  options, with no space before `=`, and a value is taken as written after it. Canonical form:
+  columns (none when `content` is the only one), `tokenize`, `prefix`, `content`, `compress`,
+  `uncompress`, `languageid`, `matchinfo`, `notindexed` (sorted), `order`. Left out: column types,
+  `order=asc`, zero prefix lengths, `tokenize=simple`, the arguments that `porter` ignores, and
+  `compress` with `content=`.
+- An `fts4` table with `content=` and no column has no columns in its definition: the model's
+  columns come from the source at creation (`ColumnsOf`), and `fromDatabaseSchema` output replays
+  only if the source is written before the table, which holds for tables, not for views.
 - `fts5.ts` reads arguments as `fts5ConfigParse` does, checked on node:sqlite 3.54.1: option names
   match by prefix, without case; only spaces separate words. Canonical form: columns, then full
   option names in one order, without defaults (`detail=full`, `columnsize=1`, `content_rowid=rowid`,
@@ -217,8 +227,7 @@ Statements that parse but that `toDatabaseSchema` refuses, by core code
   reserved suffixes, the created tables with their columns and the names `DROP TABLE` takes besides;
   replay derives them from the virtual tables, and the driver is to reuse them.
   `tests/virtual-table-native.test.ts` compares the list with `pragma_table_list` and
-  `pragma_table_xinfo`. FTS3 and FTS4 have their own argument reader, which covers only what
-  decides the shadow tables; SQV-04 replaces it.
+  `pragma_table_xinfo`.
 - A reserved name is looked up as SQLite does: the virtual table that an unqualified base name
   finds, whatever the schema of the new object. Protection is per schema.
 - A read of a shadow table has its columns, is `opaque` and has `Opaque` rows (relation kind

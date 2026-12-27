@@ -20,9 +20,17 @@ export interface ModuleRefusal {
   readonly refusal: string;
 }
 
+/**
+ * The visible columns of the relation `name` of the virtual table's schema; `undefined` when
+ * replay does not know them.
+ */
+export type ColumnsOf = (name: string) => readonly string[] | "missing" | undefined;
+
 export interface ModuleContext {
   /** Whether a folded schema name is `main`, `temp` or attached. */
   readonly attached: (schema: string) => boolean;
+  /** Absent where there is no structure, as for a snapshot. */
+  readonly columnsOf?: ColumnsOf;
   /** The virtual table's name as written. */
   readonly name: string;
   /** The folded schema of the virtual table. */
@@ -31,8 +39,15 @@ export interface ModuleContext {
 
 /** A module whose arguments the dialect reads into a definition of its own shape. */
 export interface KnownModule<Definition> {
-  /** `table` is the virtual table's name. */
-  readonly columns: (definition: Definition, table: string) => readonly ModuleColumn[];
+  /**
+   * `table` is the virtual table's name. `undefined` when the columns follow from a relation that
+   * `columnsOf` does not tell.
+   */
+  readonly columns: (
+    definition: Definition,
+    table: string,
+    columnsOf?: ColumnsOf,
+  ) => readonly ModuleColumn[] | undefined;
   readonly read: (
     args: readonly ModuleArgument[],
     context: ModuleContext,
@@ -93,6 +108,12 @@ export const writtenName = (name: string): string =>
     Effect.runSync(Effect.result(grammar.lexical.names.nameIdentifier.encode(name))),
     () => name,
   );
+
+export const literal = (value: string) => `'${value.replaceAll("'", "''")}'`;
+
+/** A column name as both SQLite and the FTS modules read it. */
+export const columnName = (name: string) =>
+  /^[A-Za-z0-9_\u0080-￿]+$/.test(name) ? writtenName(name) : `"${name.replaceAll('"', '""')}"`;
 
 /** SQL text as the tokens of arguments; none for text that is not one. */
 export const argumentsOf = (texts: readonly string[]): readonly ModuleArgument[] =>

@@ -126,15 +126,29 @@ a parse error at its position.
 
 `CREATE VIRTUAL TABLE` (FTS5, R-Tree or any other module) declares a virtual table.
 
-- For `fts5`, `rtree`, `rtree_i32`, `geopoly`, `dbstat`, `fts5vocab`, `fts4aux` and `fts3tokenize`, the
-  arguments are checked with SQLite's messages, and columns are known: an undeclared column is
-  refused, `*` and `INSERT` without a column list leave hidden columns out, and the editor lists the
-  visible ones. Written SQL uses a canonical spelling of the arguments, without what SQLite ignores.
+- For the modules below, the arguments are checked with SQLite's messages, and columns are known:
+  an undeclared column is refused, `*` and `INSERT` without a column list leave hidden columns out,
+  and the editor lists the visible ones. Written SQL uses a canonical spelling of the arguments,
+  without what SQLite ignores.
+
+  | Module               | Columns (hidden in brackets)                                                                              |
+  | -------------------- | --------------------------------------------------------------------------------------------------------- |
+  | `fts5`               | the declared ones, [`<table>`], [`rank`]                                                                  |
+  | `fts3`, `fts4`       | the declared ones (`content` without any), [`<table>`], [`docid`], [`__langid` or the `languageid=` name] |
+  | `fts5vocab`          | those of its type (`row`, `col`, `instance`)                                                              |
+  | `fts4aux`            | `term`, `col`, `documents`, `occurrences`, [`languageid`]                                                 |
+  | `fts3tokenize`       | `input`, `token`, `start`, `end`, `position`                                                              |
+  | `rtree`, `rtree_i32` | `id`, the coordinates, the auxiliary ones                                                                 |
+  | `geopoly`            | `_shape`, the auxiliary ones                                                                              |
+  | `dbstat`             | its ten statistics, [`schema`], [`aggregate`]                                                             |
+
 - FTS5 column names, options and built-in tokenizers (`unicode61`, `ascii`, `porter`, `trigram`)
   are read, and the hidden `<table>` and `rank` columns are known. The content of an external
   `content=` source is not checked.
-- For FTS3, FTS4 and other modules, the arguments are kept as written and the columns are not
-  known yet: any column name is accepted.
+- FTS3 and FTS4 ignore column types. An `fts4` table with `content=` and no column takes the columns
+  of that source, which must exist. The content is not checked otherwise.
+- For other modules, the arguments are kept as written and the columns are not known: any column
+  name is accepted.
 - No check assumes what a read returns or a write accepts.
 - `dbstat`, `fts5vocab`, `fts4aux` and `fts3tokenize` are read-only: `INSERT`, `UPDATE` and
   `DELETE` are refused. The FTS table that `fts5vocab` or `fts4aux` names is not checked.
@@ -159,7 +173,10 @@ default in node:sqlite on Node 24, absent on Node 22):
 Known limits:
 
 - `CREATE INDEX` on a shadow table, which SQLite accepts, is not supported yet.
-- FTS5 tokenizers that your application registers are refused ("no such tokenizer").
+- FTS3, FTS4 and FTS5 tokenizers that your application registers are refused ("unknown tokenizer",
+  "no such tokenizer").
+- The columns of an `fts4` table stay unknown when they come from a source whose columns are not
+  known, or from a view of an attached database.
 - A line break or comment inside one FTS5 argument (between a name and `UNINDEXED` or `=`), which
   SQLite refuses, is accepted.
 - A table constraint in the arguments of `geopoly`, which SQLite accepts, is not supported yet.

@@ -185,6 +185,16 @@ const accepted: readonly (readonly [string, string?])[] = [
   ["fts3tokenize(porter)", "fts3tokenize('porter')"],
   ["fts3tokenize(unicode61, remove_diacritics=1, 'tokenchars=-')"],
   ["fts3tokenize(simple, a, b)"],
+  ["fts3", "fts3(content)"],
+  ["fts3(tokenize porter)", "fts3(tokenize=porter)"],
+  ["fts3(title TEXT, body)", "fts3(title VARCHAR(10), body DECIMAL(5, 2))"],
+  ["fts3(a, content=x, b c)"],
+  ["fts4", "fts4(content)"],
+  ["fts4(\"My Col\" text, [b], 'c', a$, @d, e.f)"],
+  ["fts4(a, languageid=lid)"],
+  ["fts4(content=p)"],
+  ["fts4(content=f)", "fts4(content='F')"],
+  ["fts4(content=p, languageid=A)"],
 ];
 
 const temporary = [
@@ -251,6 +261,45 @@ const refused = [
   "fts3tokenize(Porter)",
   "fts3tokenize('no pe')",
   "fts3tokenize(unicode61, foo)",
+  "fts3tokenize(simple, a, 'é')",
+  "fts3(a, A)",
+  "fts3(t)",
+  "fts3(docid)",
+  "fts3(tokenize=nope)",
+  "fts3(tokenize nope)",
+  "fts3(tokenize=Porter)",
+  "fts3(tokenize=)",
+  "fts3(tokenize=unicode61 remove_diacritics=2)",
+  "fts3(tokenize=simple a 'é')",
+  "fts3(notindexed=a, notindexed=a)",
+  "fts4(a, __langid)",
+  "fts4(a, bogus=1)",
+  "fts4(a, BOGUS = 1)",
+  "fts4(a, content =x)",
+  "fts4(a, tokenizer=porter)",
+  "fts4(a, tokenize=nope)",
+  "fts4(a, tokenize=porter, tokenize=porter)",
+  "fts4(a, tokenize=unicode61 'foo')",
+  "fts4(a, matchinfo=fts5)",
+  "fts4(a, matchinfo= fts3)",
+  "fts4(a, order=up)",
+  "fts4(a, order=)",
+  "fts4(a, compress=zip)",
+  "fts4(a, uncompress=unzip)",
+  "fts4(a, prefix=x)",
+  "fts4(a, prefix='2,')",
+  "fts4(a, prefix= 2)",
+  "fts4(a, notindexed=zz)",
+  "fts4(a, notindexed=docid)",
+  "fts4(content=p, notindexed=zz)",
+  "fts4(a, languageid=A)",
+  "fts4(a, languageid=docid)",
+  "fts4(content='')",
+  "fts4(content=Nope)",
+  "fts4(content=T)",
+  "fts4(content=nope, prefix=x)",
+  "fts4(a, notindexed=zz, prefix=x)",
+  "fts4(a, notindexed=zz, compress=z)",
 ];
 
 test("the arguments that a known module refuses are refused with its message", () => {
@@ -529,4 +578,113 @@ test("the hidden columns of an FTS5 table resolve, and follow a rename", () => {
   const renamed = `${table}ALTER TABLE t RENAME TO u; SELECT t FROM u;`;
   assert.ok(nativeMessage(renamed));
   assert.equal(refusal(renamed)!.code, "UndeclaredColumn");
+});
+
+// FTS3 and FTS4 options.
+
+/** Argument lists, each with other spellings of the same definition. */
+const fts4Accepted: readonly (readonly string[])[] = [
+  ["a", "[a]", "a TEXT,", "a VARCHAR(10)"],
+  [
+    "a, tokenize=porter",
+    "a, TOKENIZE porter",
+    "a, tokenize 'porter' ignored",
+    "a, tokenize.porter",
+  ],
+  ["a", "a, tokenize=simple", "a, tokenize simple ignored"],
+  ["a, tokenize=simple x '-'", "a, tokenize=simple x '-' y"],
+  ['a, tokenize=unicode61 "tokenchars=."', "a, tokenize unicode61 'tokenchars=.'"],
+  ["a, prefix='2,3'", "a, PREFIX='0,2,3'", "a, prefix=9, prefix='2;3,3'"],
+  ["a, prefix='3,2'"],
+  ["a", "a, prefix=", "a, prefix=0", "a, prefix=10000001"],
+  ["a, content=p", "a, CONTENT='P'", "a, content=nope, content=[p]"],
+  ["a, content=''", 'a, content=""', "a, content="],
+  ["a, content=p", "a, content=p, compress=zip"],
+  ["a, compress=zip, uncompress=unzip", "a, uncompress=UNZIP, compress='ZIP'"],
+  ["a, compress=, uncompress="],
+  ["a, languageid=lid", "a, languageid=other, languageid='lid'"],
+  ["a, matchinfo=fts3", "a, MATCHINFO='FTS3'"],
+  ["a, b, notindexed=a", "a, b, notindexed='A', notindexed=a"],
+  ["a, b, notindexed=b, notindexed=a", "a, b, notindexed=a, notindexed=b"],
+  ["a", "a, order=asc", "a, order=ASC"],
+  ["a, order=desc", "a, ORDER='DeSc'"],
+];
+
+/** The index that SQLite builds for some text, or its refusal of the insert. */
+const nativeIndex = (sql: string) => {
+  const database = new DatabaseSync(":memory:");
+  try {
+    database.exec(sql);
+    try {
+      database.exec(
+        "INSERT INTO t (a) VALUES ('alpha beta-gamma Running x.y'), ('zeta alphabet');",
+      );
+    } catch (error) {
+      return (error as Error).message;
+    }
+    return database.prepare("SELECT level, idx, hex(root) FROM t_segdir ORDER BY 1, 2").all();
+  } finally {
+    database.close();
+  }
+};
+
+test("equivalent spellings of FTS4 arguments give the same definition and the same table", () => {
+  const source = "CREATE TABLE p (a); ";
+  for (const [module, ...variants] of fts4Accepted) {
+    const sql = `${source}CREATE VIRTUAL TABLE t USING fts4(${module});`;
+    const table = modelled(sql);
+    const columns = nativeColumns(sql);
+    const index = nativeIndex(sql);
+    assert.deepEqual(
+      table.columns!.map(({ hidden, name }) => [name, hidden === true]),
+      columns,
+      module,
+    );
+    for (const other of [
+      `${source}${written(sql)};`,
+      ...variants.map((item) => `${source}CREATE VIRTUAL TABLE t USING fts4(${item});`),
+    ]) {
+      assert.deepEqual(modelled(other).definition, table.definition, other);
+      assert.deepEqual(nativeColumns(other), columns, other);
+      assert.deepEqual(nativeShadows(other), nativeShadows(sql), other);
+      assert.deepEqual(listedShadows(other), nativeShadows(other), other);
+      assert.deepEqual(nativeIndex(other), index, other);
+    }
+  }
+});
+
+test("a column type of FTS3 and FTS4 is not part of the definition", () => {
+  for (const module of ["fts3", "fts4"]) {
+    const definition = (column: string) =>
+      modelled(`CREATE VIRTUAL TABLE t USING ${module}(${column});`).definition;
+    assert.deepEqual(definition("title TEXT"), definition("title VARCHAR(10)"));
+  }
+});
+
+test("external content without columns takes them from the source, when they are known", () => {
+  const columns = (sql: string) => modelled(sql).columns?.map((column) => column.name);
+  for (const source of [
+    "CREATE TABLE s (x, Y);",
+    "CREATE VIEW s AS SELECT 1 AS x, 2 AS Y;",
+    "CREATE TABLE base (x, Y); CREATE VIEW s AS SELECT * FROM base;",
+  ]) {
+    const sql = `${source} CREATE VIRTUAL TABLE t USING fts4(content=s);`;
+    assert.deepEqual(
+      columns(sql),
+      nativeColumns(sql).map(([name]) => name),
+      source,
+    );
+  }
+  const unknown =
+    "CREATE VIRTUAL TABLE u USING nomod; CREATE VIRTUAL TABLE t USING fts4(content=u);";
+  assert.equal(columns(unknown), undefined);
+  assert.equal(refusal(`${unknown} SELECT anything FROM t;`), undefined);
+  const renamed = `CREATE TABLE s (x); CREATE VIRTUAL TABLE u USING fts4(content=s);
+    ALTER TABLE u RENAME TO t;`;
+  assert.deepEqual(
+    columns(renamed),
+    nativeColumns(renamed).map(([name]) => name),
+  );
+  const temp = "CREATE TABLE s (x); CREATE VIRTUAL TABLE temp.t USING fts4(content=s);";
+  assert.equal(refusal(temp)!.message, `CREATE VIRTUAL TABLE temp.t: ${nativeMessage(temp)}`);
 });

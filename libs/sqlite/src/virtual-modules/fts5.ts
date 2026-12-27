@@ -5,12 +5,13 @@ import { foldIdentifier } from "../schema-identity.ts";
 import {
   argumentsOf,
   argumentText,
+  columnName,
   dequoted,
   isModuleRefusal,
+  literal,
   passed,
   refuse,
   untyped,
-  writtenName,
 } from "./shared.ts";
 import type { KnownModule, ModuleContext, ModuleRefusal } from "./shared.ts";
 
@@ -391,12 +392,6 @@ const read = (
   }
   return checked(state, table) ?? definitionOf(state);
 };
-
-const literal = (value: string) => `'${value.replaceAll("'", "''")}'`;
-
-/** A column name as both SQLite and FTS5 read it. */
-const columnName = (name: string) =>
-  bareword.exec(name)?.[0] === name ? writtenName(name) : `"${name.replaceAll('"', '""')}"`;
 
 const tokenizerText = (words: readonly string[]) =>
   words.map((item) => (bareword.exec(item)?.[0] === item ? item : literal(item))).join(" ");
