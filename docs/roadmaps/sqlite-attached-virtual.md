@@ -175,12 +175,12 @@ Status (2026-12-27): SQV-04 done.
 ### SQV-06 — Inspection, `adopt`, `extract`, `compact` with virtual tables; native comparison
 
 - [x] Inspection leaves out the shadow tables of known modules, from `pragma_table_list` (`type = 'shadow'`) and the dialect's shadow table list, and reads each `CREATE VIRTUAL TABLE` into the model (ADR 0077 Decision 11.2); an unknown module's shadow tables as SQV-01 found and Decision 8.3 states.
-      Status (2026-12-27): done, except `_stat` of an `fts3` table after `automerge`; [records](../../libs/sqlite-driver/DEVELOPMENT.md#virtual-tables).
+      Done, except `_stat` of an `fts3` table after `automerge`; [records](../../libs/sqlite-driver/DEVELOPMENT.md#virtual-tables).
 - [x] `adopt`, `extract` and `compact` with virtual tables: no row copy of shadow tables; ordinary FTS rows copied from the virtual table, external content restored with `'rebuild'`; `compact` refuses a contentless FTS table that holds rows (ADR 0077 Decision 11.2).
-      Status (2026-12-27): SQV-06 done; `compact` also writes back stored FTS settings; [records](../../libs/sqlite-driver/DEVELOPMENT.md#virtual-tables).
+      Done; `compact` also writes back stored FTS settings (same records).
 - [x] `CREATE VIRTUAL TABLE` runs in the migration transaction for each known module (Decision 11.3).
 - [x] Conformance fixtures with one virtual table per known module, external content, `temp`, rename and drop; `libs/sqlite-driver/tests/replay-native.test.ts` compares static replay with the inspected model on each (Decision 11.4).
-      Status (2026-12-27): done with hand-written scripts in `replay-native.test.ts`, since `generate` refuses virtual tables until SQV-07.
+      Done with hand-written scripts, since `generate` refuses virtual tables until SQV-07.
 
 **Acceptance:** a live database with FTS5, FTS4, R*Tree, geopoly and dbstat tables inspects, adopts, extracts and compacts with no drift reported; the native comparison passes on the new fixtures.
 **Depends on:** SQV-04
