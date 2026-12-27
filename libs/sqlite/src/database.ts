@@ -20,7 +20,6 @@ import {
   textSearchLabel,
   UnmatchedTransaction,
   validateDatabase,
-  virtualTableObjects,
 } from "@uncutsql/core";
 import type {
   Constraint,
@@ -51,6 +50,7 @@ import type {
 } from "./codecs/create-table-statement/create-table-statement-rule.ts";
 import type { CreateTrigger } from "./codecs/create-trigger/create-trigger-rule.ts";
 import type { CreateView } from "./codecs/create-view/create-view-rule.ts";
+import type { CreateVirtualTable } from "./codecs/create-virtual-table.ts";
 import type { DataStatement } from "./codecs/data-statements.ts";
 import type { Vacuum } from "./codecs/database-statements.ts";
 import type { Attach, Detach } from "./codecs/database-statements.ts";
@@ -94,6 +94,8 @@ import type { Statement } from "./schema-rule.ts";
 import { semanticValue, syntaxValue } from "./schema-value.ts";
 import { triggerDefinition, triggerModel, triggersFromDatabaseSchema } from "./triggers.ts";
 import { viewsFromDatabaseSchema } from "./views.ts";
+import { shippedModules } from "./virtual-modules.ts";
+import { virtualTableModel, virtualTablesFromDatabaseSchema } from "./virtual-tables.ts";
 
 /**
  * The fields of `sqliteModel` (ADR 0017 Decision 4). `tableOptions` maps each option word of
@@ -136,9 +138,10 @@ export type SqliteModelStatement<Option extends string = TableOption> = Statemen
   CreateTableStatement<TableDefinition, Expression, Option>
 >;
 
-/** The statements that `fromDatabaseSchema` returns: tables, indexes, views, then triggers. */
+/** What `fromDatabaseSchema` returns: tables, virtual tables, indexes, views, then triggers. */
 export type SqliteModelObject<Option extends string = TableOption> =
   | CreateTable<TableDefinition, Option>
+  | CreateVirtualTable
   | CreateIndex
   | CreateView
   | CreateTrigger;
@@ -243,7 +246,7 @@ const sameModel = <Model>(left: Model, right: Model) =>
 const written = (schema: string | undefined, name: string) =>
   schema === undefined ? name : `${schema}.${name}`;
 
-type RelationKind = "an index" | "a table" | "a view";
+type RelationKind = "a table" | "a view" | "a virtual table" | "an index";
 type ObjectKind = RelationKind | "a trigger";
 
 /** What each DROP statement removes, and the code for a name that denotes nothing. */
@@ -257,9 +260,10 @@ const drops = {
 /** The kinds each DROP looks a name up among: SQLite finds tables and views together. */
 const lookups: Readonly<Record<ObjectKind, readonly ObjectKind[]>> = {
   "an index": ["an index"],
-  "a table": ["a table", "a view"],
+  "a table": ["a table", "a view", "a virtual table"],
   "a trigger": ["a trigger"],
-  "a view": ["a table", "a view"],
+  "a view": ["a table", "a view", "a virtual table"],
+  "a virtual table": ["a virtual table"],
 };
 
 /** Replaces the entries of a map, keeping the map. */
@@ -344,15 +348,6 @@ interface TableEntry extends Entry<DatabaseTable, CreateTable> {
 const hasRowid = (statement: CreateTable): boolean =>
   !(statement.options as readonly string[] | undefined)?.includes("WITHOUT ROWID");
 
-/** The refusal of a model with virtual tables, also given by the lowering. */
-export const virtualTablesUnsupported = (items: readonly DatabaseVirtualTable[]): string =>
-  items
-    .map(
-      (item) =>
-        `Virtual table ${item.name} cannot be written: virtual tables are not supported in SQLite yet`,
-    )
-    .join("; ");
-
 /** The schemas that exist without ATTACH. */
 export const schemaNames: ReadonlySet<string> = new Set(["main", "temp"]);
 
@@ -423,8 +418,9 @@ const structureBuilder = (
 ) => {
   const tables = new Map<string, TableEntry>();
   const views = new Map<string, Entry<DatabaseView, CreateView>>();
+  const virtualTables = new Map<string, Entry<DatabaseVirtualTable, CreateVirtualTable>>();
   const triggers = new Map<string, Entry<DatabaseTrigger, CreateTrigger>>();
-  /** The tables, views and indexes by the name they take in their schema. */
+  /** The tables, virtual tables, views and indexes by the name they take in their schema. */
   const relationNames = new Map<string, RelationKind>();
   /** What DROP statements removed from `relationNames`, to resolve references at the end. */
   const dropped = new Map<string, RelationKind>();
@@ -443,9 +439,16 @@ const structureBuilder = (
   const isOpaque = (identity: string) => {
     const kind = relationNames.get(identity);
     return (
-      kind !== undefined && kind !== "an index" && !tables.has(identity) && !views.has(identity)
+      kind !== undefined &&
+      kind !== "an index" &&
+      !tables.has(identity) &&
+      !views.has(identity) &&
+      !virtualTables.has(identity)
     );
   };
+  /** The relations that a statement may name where an index cannot stand. */
+  const relationKeys = () =>
+    [...relationNames].filter(([, kind]) => kind !== "an index").map(([identity]) => identity);
   const opaqueKeys = () => [...relationNames.keys()].filter(isOpaque);
   /** Whether an attached file may have a relation of this folded name that replay cannot see. */
   const unseen = (schema: string, name: string) => {
@@ -698,6 +701,36 @@ const structureBuilder = (
     return applied(statement, id.schema, statement);
   };
 
+  const createVirtualTable = (
+    statement: CreateVirtualTable,
+    at: number,
+  ): readonly DiffDiagnostic[] => {
+    const model = virtualTableModel(statement);
+    const schema = model.identity.catalog!;
+    const { name } = model.identity;
+    const identity = key(schema, name);
+    const kind = relationNames.get(identity);
+    const own: FailedName = { kind: "relation", name, schema };
+    const target = written(statement.schema, statement.name);
+    if (statement.ifNotExists && kind !== undefined) {
+      const existing = virtualTables.get(identity)?.model;
+      return ifNotExisting(
+        existing !== undefined && sameModel(existing, model),
+        "CREATE VIRTUAL TABLE",
+        target,
+        kind,
+        own,
+        model.identity,
+      );
+    }
+    if (kind !== undefined) {
+      return refuse([own], [taken("CREATE VIRTUAL TABLE", target, kind, model.identity)]);
+    }
+    virtualTables.set(identity, { at, model, statement });
+    relationNames.set(identity, "a virtual table");
+    return [];
+  };
+
   /** Why CREATE INDEX cannot take the name of `index`, which `kind` may hold already. */
   const indexNameDiagnostics = (
     index: CreateIndex,
@@ -706,7 +739,7 @@ const structureBuilder = (
     table: DiffDiagnostic["table"],
   ): readonly DiffDiagnostic[] => {
     const diagnostics: DiffDiagnostic[] = [];
-    if (kind === "a view") {
+    if (kind === "a view" || kind === "a virtual table") {
       diagnostics.push(taken("CREATE INDEX", target, kind, table));
     } else if (kind !== undefined) {
       diagnostics.push({
@@ -740,6 +773,24 @@ const structureBuilder = (
     // An index is in the schema of its name, `main` or `temp` without one (ADR 0077 Decision 4.3).
     const reachable = ({ identity }: { readonly identity: TableIdentity }) =>
       schema !== undefined || !attached.has(identity.catalog!);
+    const [holder] = search(
+      relationKeys().filter((item) => schema !== undefined || !attached.has(parts(item)[0])),
+      tableName,
+      schema,
+    );
+    if (holder !== undefined && virtualTables.has(key(holder, tableName))) {
+      return refuse(
+        [own],
+        [
+          {
+            code: "IncompatibleChange",
+            message: `CREATE INDEX ${written(index.schema, index.name)}: virtual tables may not be indexed`,
+            side,
+            table: { catalog: holder, name: index.table },
+          },
+        ],
+      );
+    }
     const matches = named(tables.values()) as TableEntry[];
     let candidates = matches.filter((entry) => reachable(entry.model));
     const outside =
@@ -772,11 +823,7 @@ const structureBuilder = (
         ...(schema === undefined ? {} : { schema }),
       };
       const silent = isFailed(unresolved);
-      const found = search(
-        [...relationNames].filter(([, kind]) => kind !== "an index").map(([item]) => item),
-        tableName,
-        undefined,
-      );
+      const found = search(relationKeys(), tableName, undefined);
       const nowhere = schema === undefined && attached.size > 0 && !found.length;
       const reported = refuse(
         [own],
@@ -934,6 +981,24 @@ const structureBuilder = (
       if (outside) {
         return outside;
       }
+      const [owner] = search(
+        relationKeys(),
+        targetName,
+        targetSchema ?? (temporary ? undefined : holder),
+      );
+      if (owner !== undefined && virtualTables.has(key(owner, targetName))) {
+        return refuse(
+          [own],
+          [
+            {
+              code: "IncompatibleChange",
+              message: `CREATE TRIGGER ${written(trigger.schema, trigger.name)}: cannot create triggers on virtual tables`,
+              side,
+              table: { catalog: owner, name: trigger.target.name },
+            },
+          ],
+        );
+      }
       // A target without a schema is in the trigger's: only `temp` ones reach an attached one.
       const [first] = search(relationNames.keys(), targetName, targetSchema);
       const reachable = ({ identity }: { readonly identity: TableIdentity }) =>
@@ -987,12 +1052,7 @@ const structureBuilder = (
         };
         const silent = isFailed(unresolved);
         const noun = instead ? "view" : "table";
-        const nowhere =
-          scope === undefined &&
-          elsewhere(
-            [...relationNames].filter(([, kind]) => kind !== "an index").map(([item]) => item),
-            targetName,
-          );
+        const nowhere = scope === undefined && elsewhere(relationKeys(), targetName);
         const reported = refuse(
           [own],
           [
@@ -1080,6 +1140,7 @@ const structureBuilder = (
       opaqueIndexes.delete(identity);
       tables.delete(identity);
       views.delete(identity);
+      virtualTables.delete(identity);
       // SQLite drops the triggers on a table or view with it, `temp` triggers included.
       for (const [trigger, { model }] of triggers) {
         if (model.target.catalog === schema && model.target.name === name) {
@@ -1176,7 +1237,8 @@ const structureBuilder = (
     if (found !== undefined) {
       const identity = key(found, name);
       const actual = among.get(identity)!;
-      if (actual !== kind) {
+      // DROP TABLE drops a virtual table as it does a table.
+      if (actual !== kind && !(kind === "a table" && actual === "a virtual table")) {
         return wrong(actual, found);
       }
       remove(kind, identity);
@@ -1200,12 +1262,14 @@ const structureBuilder = (
 
   /**
    * The table that an ALTER TABLE names, or the diagnostics of a name that denotes none. A table
-   * whose columns are not known has no entry: it takes every change, with no diagnostic.
+   * whose columns are not known has no entry: it takes every change, with no diagnostic. A virtual
+   * table has none either, and is refused with `virtualRefusal` where one is given.
    */
   const altered = (
     statement: AlterTableStatement,
     verb: string,
     own: readonly FailedName[],
+    virtualRefusal?: (name: string) => string,
   ):
     | { readonly diagnostics: readonly DiffDiagnostic[] }
     | {
@@ -1236,11 +1300,7 @@ const structureBuilder = (
       return { diagnostics: silent ? [] : reported };
     };
     // SQLite looks the name up among tables and views.
-    const schemas = search(
-      [...relationNames].filter(([, kind]) => kind !== "an index").map(([identity]) => identity),
-      name,
-      schema,
-    );
+    const schemas = search(relationKeys(), name, schema);
     if (schemas.length > 1) {
       return fail("IncompatibleChange", "the name is in several schemas; qualify it");
     }
@@ -1249,6 +1309,12 @@ const structureBuilder = (
     if (found !== undefined) {
       const identity = key(found, name);
       const entry = tables.get(identity);
+      const virtual = virtualTables.get(identity);
+      if (virtual) {
+        return virtualRefusal
+          ? fail("IncompatibleChange", virtualRefusal(virtual.model.name), found)
+          : { entry: undefined, identity, schema: found };
+      }
       return entry || relationNames.get(identity) === "a table"
         ? { entry, identity, schema: found }
         : fail("WrongObjectKind", `${statement.name} is a view, not a table`, found);
@@ -1272,7 +1338,7 @@ const structureBuilder = (
   const addColumn = (statement: AlterTableAddColumn, at: number): readonly DiffDiagnostic[] => {
     const { column } = statement;
     const verb = `ALTER TABLE ${written(statement.schema, statement.name)} ADD COLUMN ${column.name}`;
-    const target = altered(statement, verb, []);
+    const target = altered(statement, verb, [], () => "virtual tables may not be altered");
     if ("diagnostics" in target) {
       return target.diagnostics;
     }
@@ -1327,9 +1393,7 @@ const structureBuilder = (
   const renamed = (identity: string, schema: string, to: string) => {
     const [, from] = parts(identity);
     const next = key(schema, foldIdentifier(to));
-    const relationsOf = [...relationNames]
-      .filter(([, kind]) => kind !== "an index")
-      .map(([item]) => item);
+    const relationsOf = relationKeys();
     // Unqualified names resolve in the holder's schema; those of `temp`, as SQLite searches.
     const rename = (holder: string | undefined): TableRename => ({
       from,
@@ -1381,10 +1445,34 @@ const structureBuilder = (
         return [item, { ...entry, model, statement }] as const;
       }),
     );
+    const nextVirtualTables = new Map(virtualTables);
+    const virtual = virtualTables.get(identity);
+    if (virtual) {
+      nextVirtualTables.delete(identity);
+      nextVirtualTables.set(next, {
+        ...virtual,
+        model: {
+          ...virtual.model,
+          identity: { catalog: schema, name: foldIdentifier(to) },
+          name: to,
+        },
+        statement: { ...virtual.statement, name: to },
+      });
+    }
     const names = new Map<string, RelationKind>(relationNames);
+    // A table whose columns are not known may have no kind yet.
+    const kind = names.get(identity) ?? "a table";
     names.delete(identity);
-    names.set(next, "a table");
-    return { names, next, tables: nextTables, triggers: nextTriggers, views: nextViews };
+    names.set(next, kind);
+    return {
+      kind,
+      names,
+      next,
+      tables: nextTables,
+      triggers: nextTriggers,
+      views: nextViews,
+      virtualTables: nextVirtualTables,
+    };
   };
 
   /**
@@ -1464,6 +1552,10 @@ const structureBuilder = (
     if (to.startsWith("sqlite_")) {
       return fail("IncompatibleChange", "SQLite reserves names that start with sqlite_");
     }
+    const module = virtualTables.get(identity)?.statement.module;
+    if (module !== undefined && !shippedModules.has(foldIdentifier(module))) {
+      return fail("IncompatibleChange", `no such module: ${module}`);
+    }
     const after = renamed(identity, schema, statement.newName);
     const found =
       broken(schema, relationNames, views, triggers) ??
@@ -1483,8 +1575,9 @@ const structureBuilder = (
       return silent ? [] : reported;
     }
     const indexes = opaqueIndexes.get(identity);
-    release(identity, "a table");
-    relationNames.set(after.next, "a table");
+    release(identity, after.kind);
+    relationNames.set(after.next, after.kind);
+    replace(virtualTables, after.virtualTables);
     replace(tables, after.tables);
     replace(views, after.views);
     replace(triggers, after.triggers);
@@ -1610,7 +1703,12 @@ const structureBuilder = (
 
   const dropColumn = (statement: AlterTableDropColumn): readonly DiffDiagnostic[] => {
     const verb = `ALTER TABLE ${written(statement.schema, statement.name)} DROP COLUMN ${statement.column}`;
-    const target = altered(statement, verb, []);
+    const target = altered(
+      statement,
+      verb,
+      [],
+      (name) => `cannot drop column from virtual table "${name}"`,
+    );
     if ("diagnostics" in target) {
       return target.diagnostics;
     }
@@ -1668,7 +1766,12 @@ const structureBuilder = (
 
   const alterConstraint = (statement: AlterConstraint): readonly DiffDiagnostic[] => {
     const verb = `ALTER TABLE ${written(statement.schema, statement.name)} ${constraintAction(statement)}`;
-    const target = altered(statement, verb, []);
+    const target = altered(
+      statement,
+      verb,
+      [],
+      (name) => `cannot edit constraints of virtual table "${name}"`,
+    );
     if ("diagnostics" in target) {
       return target.diagnostics;
     }
@@ -1703,7 +1806,12 @@ const structureBuilder = (
 
   const renameColumn = (statement: AlterTableRenameColumn): readonly DiffDiagnostic[] => {
     const verb = `ALTER TABLE ${written(statement.schema, statement.name)} RENAME COLUMN ${statement.column} TO ${statement.newColumn}`;
-    const target = altered(statement, verb, []);
+    const target = altered(
+      statement,
+      verb,
+      [],
+      (name) => `cannot rename columns of virtual table "${name}"`,
+    );
     if ("diagnostics" in target) {
       return target.diagnostics;
     }
@@ -1826,8 +1934,8 @@ const structureBuilder = (
           reference.kind === "index"
             ? ["an index"]
             : reference.kind === "table"
-              ? ["a table"]
-              : ["a table", "a view"];
+              ? ["a table", "a virtual table"]
+              : ["a table", "a view", "a virtual table"];
         const named = (entries: ReadonlyMap<string, RelationKind>) =>
           [...entries].filter(([identity]) => {
             const [schema, name] = parts(identity);
@@ -1969,7 +2077,7 @@ const structureBuilder = (
     hasIndex: (name, schema) => relationNames.get(key(schema, name)) === "an index",
     relation: (name, schema) => {
       const [found] = search(
-        [...tableEntries.keys(), ...viewEntries.keys(), ...opaqueKeys()],
+        [...tableEntries.keys(), ...viewEntries.keys(), ...virtualTables.keys(), ...opaqueKeys()],
         name,
         schema,
       );
@@ -1988,7 +2096,8 @@ const structureBuilder = (
       }
       const entry = tableEntries.get(identity);
       if (!entry) {
-        return { columns: undefined, kind: "opaque", schema: found };
+        const kind = virtualTables.has(identity) ? "virtual" : "opaque";
+        return { columns: undefined, kind, schema: found };
       }
       const { model, statement } = entry;
       return {
@@ -2150,7 +2259,7 @@ const structureBuilder = (
     for (const identity of [...relationNames.keys()].filter(own)) {
       release(identity);
     }
-    for (const entries of [tables, views, triggers, opaqueIndexes]) {
+    for (const entries of [tables, views, triggers, virtualTables, opaqueIndexes]) {
       for (const identity of [...entries.keys()].filter(own)) {
         entries.delete(identity);
       }
@@ -2341,15 +2450,16 @@ const structureBuilder = (
     const system = !name.startsWith("pragma_") && catalog.relation(name, schema);
     if (found !== undefined || system) {
       const holder = found ?? (system ? system.schema : undefined);
-      // REINDEX reads nothing of a table without an index.
+      // REINDEX reads nothing of a virtual table, or of a table without an index.
       const entry = holder === undefined ? undefined : tables.get(key(holder, name));
       const unindexed =
         verb === "REINDEX" &&
-        entry !== undefined &&
-        !entry.indexes.length &&
-        !entry.model.constraints.some(
-          (item) => item.kind === "PrimaryKey" || item.kind === "Unique",
-        );
+        ((holder !== undefined && virtualTables.has(key(holder, name))) ||
+          (entry !== undefined &&
+            !entry.indexes.length &&
+            !entry.model.constraints.some(
+              (item) => item.kind === "PrimaryKey" || item.kind === "Unique",
+            )));
       if (!unindexed) {
         touch(holder);
       }
@@ -2427,6 +2537,7 @@ const structureBuilder = (
         statement._tag === "CreateTableAs" ||
         statement._tag === "CreateIndex" ||
         statement._tag === "CreateView" ||
+        statement._tag === "CreateVirtualTable" ||
         statement._tag === "CreateTrigger") &&
       statement.schema !== undefined
     ) {
@@ -2467,20 +2578,7 @@ const structureBuilder = (
         return createTrigger(statement, at);
       }
       case "CreateVirtualTable": {
-        const catalog = statement.schema ?? "main";
-        return Effect.sync(() =>
-          refuse(
-            [{ kind: "relation", ...tableIdentity({ ...statement, temporary: false }) }],
-            [
-              {
-                code: NotModelledYet,
-                message: `CREATE VIRTUAL TABLE ${catalog}.${statement.name} USING ${statement.module}: virtual tables are not supported yet`,
-                side,
-                table: { catalog, name: statement.name },
-              },
-            ],
-          ),
-        );
+        return Effect.sync(() => createVirtualTable(statement, at));
       }
       case "DropIndex":
       case "DropTable":
@@ -2537,8 +2635,13 @@ const structureBuilder = (
     }
   };
 
-  const database = (): DatabaseSchema =>
-    triggers.size ? { ...relations(), triggers: triggerModels() } : relations();
+  const database = (): DatabaseSchema => ({
+    ...relations(),
+    ...(virtualTables.size
+      ? { virtualTables: Array.from(virtualTables.values(), (entry) => entry.model) }
+      : {}),
+    ...(triggers.size ? { triggers: triggerModels() } : {}),
+  });
 
   /** What the last data statement read and wrote; consumed by the next call. */
   const takeDataUse = (): DataStatementFacts | undefined => {
@@ -2565,6 +2668,7 @@ const structureBuilder = (
       tables: copied(tables),
       triggers: new Map(triggers),
       views: new Map(views),
+      virtualTables: new Map(virtualTables),
     };
     const attachments = new Map(
       Array.from(attached, ([schema, attachment]) => [
@@ -2583,6 +2687,7 @@ const structureBuilder = (
       replace(tables, copied(saved.tables));
       replace(triggers, saved.triggers);
       replace(views, saved.views);
+      replace(virtualTables, saved.virtualTables);
       failed.splice(0, failed.length, ...saved.failed);
       sequenced.clear();
       for (const schema of saved.sequenced) {
@@ -2627,7 +2732,8 @@ const structureBuilder = (
             .filter(([identity]) => own(identity))
             .map(([identity, kind]) => ({
               name: parts(identity)[1],
-              type: kind.slice(kind.indexOf(" ") + 1),
+              // `sqlite_schema` lists a virtual table as a table.
+              type: kind === "a virtual table" ? "table" : kind.slice(kind.indexOf(" ") + 1),
             })),
           ...[...triggers.keys()]
             .filter(own)
@@ -2951,6 +3057,7 @@ const toDatabaseSchemaOf = (
     );
     yield* viewsFromDatabaseSchema(database, codecs.createView);
     yield* triggersFromDatabaseSchema(database, codecs.createTrigger);
+    yield* virtualTablesFromDatabaseSchema(database, codecs.createVirtualTable);
     return database;
   });
 
@@ -3127,13 +3234,6 @@ const fromDatabaseSchemaOf = (
             )
             .join("; "),
         }),
-      );
-    }
-    // ADR 0077 Decision 6.1: virtual tables are refused by name until the dialect models them.
-    const virtualTables = virtualTableObjects(database);
-    if (virtualTables.length) {
-      return yield* Effect.fail(
-        new EncodeError({ message: virtualTablesUnsupported(virtualTables) }),
       );
     }
     // ADR 0061 Decision 2.1: event triggers are refused by name, never written without them.
@@ -3382,9 +3482,14 @@ const fromDatabaseSchemaOf = (
       );
     }
     const tables = yield* tablesFromDatabaseSchema(codecs, tableOptions, database);
+    const virtualTables = yield* virtualTablesFromDatabaseSchema(
+      database,
+      codecs.createVirtualTable,
+    );
     const indexes = yield* indexesFromDatabaseSchema(database, codecs.createIndex);
     return [
       ...tables,
+      ...virtualTables,
       ...indexes,
       ...(yield* viewsFromDatabaseSchema(database, codecs.createView)),
       ...(yield* triggersFromDatabaseSchema(database, codecs.createTrigger)),

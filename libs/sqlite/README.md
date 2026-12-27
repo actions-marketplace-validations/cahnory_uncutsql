@@ -28,12 +28,12 @@ their combined order). Every statement has one class, and the class sets its eff
 
 | Class                   | Statements                                                                                 | Effect on the schema                                                                                                                                                                   |
 | ----------------------- | ------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Structural              | `CREATE`, `ALTER TABLE`, `DROP`                                                            | Changes the schema, as described below                                                                                                                                                 |
+| Structural              | `CREATE` (`VIRTUAL TABLE` included), `ALTER TABLE`, `DROP`                                 | Changes the schema, as described below                                                                                                                                                 |
 | Data                    | `INSERT`, `REPLACE`, `UPDATE`, `DELETE`, queries                                           | None in a schema file; checked against the schema at that point. Migrations run them as data steps                                                                                     |
 | Session and transaction | `BEGIN`, `COMMIT`, `END`, `ROLLBACK`, `SAVEPOINT`, `RELEASE`, `PRAGMA`, `ATTACH`, `DETACH` | Savepoints and rollbacks restore the schema, not the attachments; `ATTACH` and `DETACH` are checked in replay, and attached content is opaque; a pragma has no effect, except as noted |
 | Operational             | `ANALYZE`, `REINDEX`, `VACUUM`, `EXPLAIN`                                                  | None; the names they use must exist. `VACUUM` cannot run in a migration transaction and is refused                                                                                     |
 | Opaque                  | `PRAGMA writable_schema`                                                                   | Refused: write the statements directly                                                                                                                                                 |
-| Not modelled yet        | `CREATE VIRTUAL TABLE`, `PRAGMA legacy_alter_table` on                                     | Refused: not supported yet                                                                                                                                                             |
+| Not modelled yet        | `PRAGMA legacy_alter_table` on                                                             | Refused: not supported yet                                                                                                                                                             |
 
 A refused statement fails at its file and statement number (the editor marks the statement). A statement the parser does not read yet is
 a parse error at its position.
@@ -122,6 +122,18 @@ a parse error at its position.
   - while a database is attached, a name without a schema that resolves nowhere is refused as not
     supported yet: qualify names of attached databases.
 
+#### Virtual tables
+
+`CREATE VIRTUAL TABLE` (FTS5, R-Tree or any other module) declares a virtual table. Its module
+arguments are kept as written and its columns are not known yet: any column name is accepted, and
+no check assumes what a read returns or a write accepts.
+
+- `DROP TABLE` drops it. `ALTER TABLE … RENAME TO` works for the modules SQLite ships.
+- Other `ALTER TABLE` forms, `CREATE INDEX` and `CREATE TRIGGER` on it are refused, as SQLite
+  refuses them.
+- `uncutsql generate` refuses a schema with a virtual table.
+- Shadow tables are not checked yet: a table that takes one of their names fails at run time.
+
 The table of a `CREATE INDEX`, the table or view of a `CREATE TRIGGER` and the target of a `DROP`
 or `ALTER TABLE` must be declared by an earlier statement; in a schema directory, which is read in sorted path
 order, that is the same file or an earlier one. A `DROP` of a missing object is an error unless it
@@ -162,10 +174,9 @@ schema it targets.
 **Not modelled yet.** `CREATE TABLE … AS SELECT` declares the table with the columns and declared
 types SQLite gives it; a column whose name or type only the engine can tell (a compound query whose
 queries differ in type, a `rowid`, a table-valued function) is refused as not supported yet, and
-writing the table with explicit columns avoids it. `CREATE
-VIRTUAL TABLE` (FTS5, R-Tree and other modules) is likewise parsed, formatted and listed in the
-editor outline, but refused as not supported yet. Turning `legacy_alter_table` on is refused the
-same way.
+writing the table with explicit columns avoids it. Turning `legacy_alter_table` on is refused the
+same way. [Virtual tables](#virtual-tables) are checked, but migrations are not generated for them
+yet.
 
 **Writing tips**
 

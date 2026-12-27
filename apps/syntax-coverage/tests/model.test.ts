@@ -54,7 +54,7 @@ const fixtures: Record<Catalog["dialect"], readonly Fixture[]> = {
     {
       code: "NotModelledYet",
       outcome: "not modelled yet",
-      probe: "CREATE VIRTUAL TABLE v USING fts5(a);",
+      probe: "PRAGMA legacy_alter_table = ON;",
     },
     { outcome: "not parsed", probe: "THIS IS NOT SQL;" },
     {

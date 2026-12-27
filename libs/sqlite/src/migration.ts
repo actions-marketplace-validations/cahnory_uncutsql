@@ -36,7 +36,12 @@ import {
   transformObjects,
   virtualTableObjects,
 } from "@uncutsql/core";
-import type { DatabaseMigration, DatabaseSchema, SchemaDiffError } from "@uncutsql/core";
+import type {
+  DatabaseMigration,
+  DatabaseSchema,
+  DatabaseVirtualTable,
+  SchemaDiffError,
+} from "@uncutsql/core";
 
 import { lacksRequiredDefault, literalDefault } from "./add-column.ts";
 import type { ColumnDefinition } from "./codecs/column-definition/column-definition-rule.ts";
@@ -45,7 +50,7 @@ import type { CreateTable } from "./codecs/create-table-statement/create-table-s
 import type { CreateTrigger } from "./codecs/create-trigger/create-trigger-rule.ts";
 import type { CreateView } from "./codecs/create-view/create-view-rule.ts";
 import type { TableOption } from "./codecs/table-options.ts";
-import { sqliteModel, virtualTablesUnsupported } from "./database.ts";
+import { sqliteModel } from "./database.ts";
 import type { SqliteModel, SqliteModelObject } from "./database.ts";
 import {
   expandTable,
@@ -436,6 +441,14 @@ const statementsOf = (statements: readonly SqliteModelObject<string>[]) => ({
   triggers: statements.filter((statement) => statement._tag === "CreateTrigger"),
   views: statements.filter((statement) => statement._tag === "CreateView"),
 });
+
+const virtualTablesUnsupported = (items: readonly DatabaseVirtualTable[]): string =>
+  items
+    .map(
+      (item) =>
+        `Virtual table ${item.name} cannot be written: virtual tables are not supported in SQLite yet`,
+    )
+    .join("; ");
 
 const lowerMigrationOf = (
   profile: SqliteLoweringProfile,

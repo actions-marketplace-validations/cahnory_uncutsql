@@ -158,7 +158,7 @@ Limits:
 - [x] CREATE TRIGGER with optional timing, UPDATE OF columns, FOR EACH ROW and WHEN. Use `createTrigger` for one declaration or `schema` for a file. Bodies support queries, INSERT from VALUES or a query, UPDATE assignments and DELETE with an optional WHERE. INSERT takes REPLACE and upsert clauses; as SQLite, it has no WITH before it, DEFAULT VALUES, RETURNING or schema. SQLite also accepts a table alias there, not read yet (its renames then fail). UPDATE FROM is outside the current body grammar. Renaming an upsert's target table rewrites its `excluded.<column>` to the new name, as SQLite 3.54.1 does.
 - [x] Contextual and single-quoted names for trigger UPDATE OF columns, INSERT targets and column lists, UPDATE targets and SET columns, and DELETE targets.
 - [x] CREATE VIEW, including TEMP, IF NOT EXISTS, schema qualification, optional column names and AS queries. Use `createView` for one declaration.
-- [x] CREATE VIRTUAL TABLE, parsed and formatted but [not modelled](#virtual-tables-adr-0053-decision-3).
+- [x] CREATE VIRTUAL TABLE, parsed, formatted and [replayed](#virtual-tables-adr-0077-decisions-6-and-8).
 - [ ] Remaining SQLite grammar edge cases beyond this explicit subset; this is
       not a claim of exhaustive CREATE TABLE compatibility.
 
@@ -174,23 +174,37 @@ and generated-column dependencies remain SQLite's responsibility.
 Statements that parse but that `toDatabaseSchema` refuses, by core code
 ([`@uncutsql/core`](../core/DEVELOPMENT.md#replay)):
 
-| Code                   | Statements                                                                                                                                                                                            |
-| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `NotModelledYet`       | `CREATE VIRTUAL TABLE`, `PRAGMA legacy_alter_table` turned on; `CREATE TABLE … AS` whose column name or type needs the engine (below); an unqualified name found nowhere while a database is attached |
-| `OpaqueStatement`      | `PRAGMA writable_schema`                                                                                                                                                                              |
-| `UnmatchedTransaction` | `COMMIT`, `END`, `ROLLBACK`, `RELEASE` and `ROLLBACK TO` without a match; `BEGIN` inside a transaction                                                                                                |
+| Code                   | Statements                                                                                                                                                                    |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `NotModelledYet`       | `PRAGMA legacy_alter_table` turned on; `CREATE TABLE … AS` whose column name or type needs the engine (below); an unqualified name found nowhere while a database is attached |
+| `OpaqueStatement`      | `PRAGMA writable_schema`                                                                                                                                                      |
+| `UnmatchedTransaction` | `COMMIT`, `END`, `ROLLBACK`, `RELEASE` and `ROLLBACK TO` without a match; `BEGIN` inside a transaction                                                                        |
 
-### Virtual tables (ADR 0053 Decision 3)
+### Virtual tables (ADR 0077 Decisions 6 and 8)
 
-- Replay refuses `CREATE VIRTUAL TABLE` with `NotModelledYet`: the name is not declared, so a later
-  `DROP TABLE` of it is undeclared. No data-flow step.
+- Replay keeps a virtual table as a relation kind of its own in `main`, `temp` and attached schemas.
+  Every module keeps its argument tokens and has unknown columns. Shadow tables and their reserved
+  names are not modelled yet.
+- `definition` is `{ arguments }`, the `ModuleToken`s. `USING m` and `USING m()` have no tokens:
+  they are the same value, written without parentheses (`virtual-tables.ts`).
+- `virtual-modules.ts` names the ten modules SQLite ships. Only they take `RENAME TO`, which
+  rewrites views, triggers and foreign-key parents as for a table.
+- `ALTER TABLE` otherwise, `CREATE INDEX` and `CREATE TRIGGER` are `IncompatibleChange` with
+  SQLite's messages. `ANALYZE` locks an attached schema, `REINDEX` does not (SQLite 3.54.1).
+- A name starting with `sqlite_` is refused by the codec check at the end of replay, as for a view.
+- Data flows: `CREATE`, `RENAME TO` and `DROP` are `TableCreated` (no columns), `TableRenamed` and
+  `TableDropped` steps. A read is `opaque` (a module may read any table); a write has `opaque` rows,
+  `Opaque` values and `mayAbort`.
+- `fromDatabaseSchema` writes virtual tables after tables, before indexes, views and triggers.
+  `lowerMigration` refuses a model that has one.
 - SQLite passes each module argument to the module as text, unread. `ModuleArgument` is its token
   sequence, the one place where the grammar keeps tokens. `spaced` records that whitespace or
   comments preceded a token, and prints as one space: modules read the difference (`rtree` accepts
   `+label` but not `+ label`).
 - `arguments` is absent without parentheses and `[]` for `()`. An empty argument (`(a,)`) is kept.
-- The language service declares the table name only, with no columns.
-- Tests: `tests/create-virtual-table.test.ts`.
+- The language service declares the table with a `subject` and no columns.
+- Tests: `tests/create-virtual-table.test.ts`, `tests/virtual-table-replay.test.ts`,
+  `tests/virtual-tables.test.ts`.
 
 ### Static replay (ADR 0036, S3-1)
 
@@ -926,6 +940,13 @@ transaction envelope and with `envelope: "none"` inside a caller transaction.
 Changes to the published entry points (`index.ts`, `tokens.ts`, `language-service.ts`) made
 while the grammar is assembled from factories
 ([ADR 0002](../../docs/adr/0002-multi-dialect-grammar-composition.md), Decision 11).
+
+### Virtual tables are modelled (SQV-03)
+
+- Replay applies `CREATE VIRTUAL TABLE` instead of refusing it with `NotModelledYet`.
+- `SqliteModelObject` includes `CreateVirtualTable`, which `fromDatabaseSchema` returns after
+  the tables. The data-resolution `Relation` union has a `virtual` kind.
+- The refusal "Virtual table … cannot be written" now comes from `lowerMigration` only.
 
 ### `CREATE VIRTUAL TABLE` parses (SQG-08)
 

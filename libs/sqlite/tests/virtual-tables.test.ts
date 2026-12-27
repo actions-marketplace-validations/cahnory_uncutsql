@@ -1,31 +1,64 @@
-// ADR 0077 Decision 6.1: SQLite refuses virtual tables by name until it models them.
+// ADR 0077 Decision 6: virtual tables of the model are written back, and generation refuses them.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { Effect, Result } from "effect";
 
-import type { DatabaseSchema } from "@uncutsql/core";
+import type { DatabaseSchema, DatabaseVirtualTable } from "@uncutsql/core";
 
-import { fromDatabaseSchema, lowerMigration } from "../src/index.ts";
+import { dialect, fromDatabaseSchema, lowerMigration, toDatabaseSchema } from "../src/index.ts";
 
-const model: DatabaseSchema = {
-  tables: [],
-  virtualTables: [
-    { definition: {}, identity: { catalog: "main", name: "docs" }, module: "fts5", name: "docs" },
-  ],
+const docs: DatabaseVirtualTable = {
+  definition: { arguments: [[{ text: "body" }]] },
+  identity: { catalog: "main", name: "docs" },
+  module: "fts5",
+  name: "docs",
 };
-const refusal =
-  "Virtual table docs cannot be written: virtual tables are not supported in SQLite yet";
+const model: DatabaseSchema = { tables: [], virtualTables: [docs] };
 
-test("fromDatabaseSchema and lowerMigration refuse virtual tables by name", () => {
+const failure = (effect: Effect.Effect<unknown, unknown>) => {
+  const result = Effect.runSync(Effect.result(effect));
+  assert.ok(Result.isFailure(result));
+  return (result.failure as Error).message;
+};
+
+test("lowerMigration refuses virtual tables by name", () => {
   for (const effect of [
-    fromDatabaseSchema(model),
     lowerMigration({ procedures: [] }, { tables: [] }, model),
     lowerMigration({ procedures: [] }, model, { tables: [] }),
     lowerMigration({ procedures: [] }, model, model),
   ]) {
-    const result = Effect.runSync(Effect.result<unknown, unknown, never>(effect));
-    assert.ok(Result.isFailure(result));
-    assert.equal((result.failure as Error).message, refusal);
+    assert.equal(
+      failure(effect),
+      "Virtual table docs cannot be written: virtual tables are not supported in SQLite yet",
+    );
+  }
+});
+
+test("fromDatabaseSchema writes virtual tables after tables, before indexes and views", () => {
+  const statements = Effect.runSync(
+    dialect.parse(
+      "CREATE VIEW v AS SELECT a FROM t; CREATE TABLE t (a); CREATE INDEX i ON t (a); CREATE VIRTUAL TABLE docs USING fts5(body);",
+    ),
+  );
+  const database = Effect.runSync(toDatabaseSchema(statements));
+  const written = Effect.runSync(fromDatabaseSchema(database));
+  assert.deepEqual(
+    written.map(({ _tag }) => _tag),
+    ["CreateTable", "CreateVirtualTable", "CreateIndex", "CreateView"],
+  );
+  assert.deepEqual(Effect.runSync(toDatabaseSchema(written)), database);
+});
+
+test("fromDatabaseSchema refuses a snapshot that SQL cannot say", () => {
+  for (const [change, message] of [
+    [{ definition: {} }, "Invalid SQLite virtual table docs in snapshot"],
+    [{ definition: { arguments: [[{ text: "a,b" }]] } }, "Invalid virtual table module arguments"],
+    [{ module: "FTS5" }, 'Invalid or conflicting SQLite virtual table identity ["main","docs"]'],
+  ] as const) {
+    const found = failure(
+      fromDatabaseSchema({ tables: [], virtualTables: [{ ...docs, ...change }] }),
+    );
+    assert.ok(found.includes(message.split(" identity")[0]!), found);
   }
 });

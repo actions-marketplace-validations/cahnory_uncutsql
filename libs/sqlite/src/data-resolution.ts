@@ -24,6 +24,8 @@ import { foldIdentifier } from "./schema-identity.ts";
 export type Relation =
   /** Its columns are not known: any column name resolves, `rowid` included. */
   | { readonly columns: undefined; readonly kind: "opaque"; readonly schema: string }
+  /** A virtual table of unknown columns, whose module may read any table (ADR 0077 Decision 8.2). */
+  | { readonly columns: undefined; readonly kind: "virtual"; readonly schema: string }
   | {
       readonly columns: readonly string[];
       readonly kind: "table";
@@ -366,7 +368,14 @@ const resolver = (
     schema: string | undefined,
     env: Environment,
     reads = true,
-  ): { readonly schema?: string; readonly source: Source; readonly view: boolean } | undefined => {
+  ):
+    | {
+        readonly schema?: string;
+        readonly source: Source;
+        readonly view: boolean;
+        readonly virtual: boolean;
+      }
+    | undefined => {
     const folded = foldIdentifier(name);
     const scope = schema === undefined ? env.home : foldIdentifier(schema);
     const requested = { name: folded, ...(scope === undefined ? {} : { schema: scope }) };
@@ -384,6 +393,7 @@ const resolver = (
     const own = found.schema === undefined ? {} : { schema: found.schema };
     if (reads) {
       readTable({ name: folded, ...own });
+      opaque ||= found.kind === "virtual";
     }
     return {
       ...own,
@@ -395,6 +405,7 @@ const resolver = (
         ...own,
       },
       view: found.kind === "view",
+      virtual: found.kind === "virtual",
     };
   };
 
@@ -810,6 +821,8 @@ const resolver = (
         resultColumns(value.returning, scopeOf([unqualified]), env);
       }
     };
+    // DELETE and UPDATE read the rows of the table, through its module.
+    opaque ||= value._tag !== "Insert" && resolved?.virtual === true;
     if (value._tag === "Delete") {
       readTable(identity);
       setWrite([], []);

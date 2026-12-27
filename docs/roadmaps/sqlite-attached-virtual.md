@@ -128,11 +128,11 @@ Status 2026-12-27: done; the `temp` view probe of `FROM schema.table` is refused
 ### SQV-03 — The virtual table object in replay; shadow names; unknown modules
 
 - [x] Core: `DatabaseSchema.virtualTables` with `identity`, `name`, `module`, `definition` and the derived `columns` (ADR 0077 Decision 6.1); canonical model order; `RelationNameCollision` across tables, views and virtual tables; `libs/core/DEVELOPMENT.md` documents it. Status (2026-12-27): done; `diffDatabases` compares virtual tables already, because drift checks of apply, adopt and generate go through it and would ignore a change silently.
-- [ ] SQLite replay: `CREATE VIRTUAL TABLE [IF NOT EXISTS] [schema.]name` in `main`, `temp` and attached schemas; `IgnoredIfNotExists` over a different object; `DROP TABLE`; `ALTER TABLE … RENAME TO` for the modules that support it; the refusals of `ADD`, `DROP` and `RENAME COLUMN`, `CREATE INDEX` and `CREATE TRIGGER` on a virtual table (Decision 6.4). The `NotModelledYet` of `CreateVirtualTable` goes.
-- [ ] The normal form of module arguments: token equality for unknown modules (Decision 6.2); `toDatabaseSchema` and `fromDatabaseSchema` round-trip `CREATE VIRTUAL TABLE` canonically.
+- [x] SQLite replay: `CREATE VIRTUAL TABLE [IF NOT EXISTS] [schema.]name` in `main`, `temp` and attached schemas; `IgnoredIfNotExists` over a different object; `DROP TABLE`; `ALTER TABLE … RENAME TO` for the modules that support it; the refusals of `ADD`, `DROP` and `RENAME COLUMN`, `CREATE INDEX` and `CREATE TRIGGER` on a virtual table (Decision 6.4). The `NotModelledYet` of `CreateVirtualTable` goes. Status (2026-12-27): done; shadow names are the next item.
+- [x] The normal form of module arguments: token equality for unknown modules (Decision 6.2); `toDatabaseSchema` and `fromDatabaseSchema` round-trip `CREATE VIRTUAL TABLE` canonically.
 - [ ] Shadow tables: the per-module table of Decision 6.3 as dialect data, the reserved names (`RelationNameCollision`), refused `DROP`, `ALTER` and writes, reads of their known columns; `CREATE INDEX` on a shadow table is `NotModelledYet`, a known limit (Decision 6.3).
-- [ ] Unknown modules: recorded as written; an opaque source with unknown columns and `opaque` reads, as table-valued functions (Decision 8.2); writes with `opaque` rows and `mayAbort: true`.
-- [ ] Language service: a virtual table's outline entry and, for later known modules, its columns in completion.
+- [x] Unknown modules: recorded as written; an opaque source with unknown columns and `opaque` reads, as table-valued functions (Decision 8.2); writes with `opaque` rows and `mayAbort: true`.
+- [x] Language service: a virtual table's outline entry and, for later known modules, its columns in completion. Status (2026-12-27): outline entry done; columns come with SQV-04.
 
 **Acceptance:** the coverage report shows the `CREATE VIRTUAL TABLE` statement forms and `CREATE VIRTUAL TABLE schema.table` modelled. Replay tests for each statement and refusal, `temp`, an attached schema, rename and drop with shadow names, an unknown module read and written.
 **Depends on:** SQV-01

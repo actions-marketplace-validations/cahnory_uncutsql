@@ -627,7 +627,8 @@ const walk = (source: string, parsed = parse(source), probe?: number) => {
     const namespace = statement.schema ?? (temporary ? "temp" : "main");
     const existing = tables.at(namespace, symbol.name);
     const table = tables.create(namespace, symbol.name, !temporary && isRenamable(namespace));
-    if (statement._tag !== "CreateTable" || failed.has(index)) {
+    const converted = statement._tag === "CreateTable" || statement._tag === "CreateVirtualTable";
+    if (!converted || failed.has(index)) {
       unconverted.add(index);
       if (existing === undefined) {
         unconvertedTables.add(table);

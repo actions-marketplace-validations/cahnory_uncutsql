@@ -272,7 +272,23 @@ const structureSteps = (statement: Statement, at: StatementStructure): readonly 
       ? at.table(found.schema, foldIdentifier(name))
       : undefined;
   };
+  const virtual = (name: string, schema: string | undefined): TableIdentity | undefined => {
+    const found = at.catalog.relation(
+      foldIdentifier(name),
+      schema === undefined ? undefined : foldIdentifier(schema),
+    );
+    return found?.kind === "virtual"
+      ? { catalog: found.schema, name: foldIdentifier(name) }
+      : undefined;
+  };
   switch (statement._tag) {
+    case "CreateVirtualTable": {
+      const { name, schema } = tableIdentity({ ...statement, temporary: false });
+      // IF NOT EXISTS over an existing relation has no effect, or is refused.
+      return virtual(name, schema)
+        ? []
+        : [{ _tag: "TableCreated", columns: [], table: { catalog: schema, name } }];
+    }
     case "CreateTable": {
       const { name, schema } = tableIdentity(statement);
       // IF NOT EXISTS over an existing table has no effect.
@@ -311,15 +327,18 @@ const structureSteps = (statement: Statement, at: StatementStructure): readonly 
         : [{ _tag: "Opaque", tables: "every table" }];
     }
     case "DropTable": {
-      const table = declared(statement.name, statement.schema);
-      return table ? [{ _tag: "TableDropped", table: table.model.identity }] : [];
+      const table =
+        declared(statement.name, statement.schema)?.model.identity ??
+        virtual(statement.name, statement.schema);
+      return table ? [{ _tag: "TableDropped", table }] : [];
     }
     case "AlterTableRename": {
-      const table = declared(statement.name, statement.schema);
-      if (!table) {
+      const from =
+        declared(statement.name, statement.schema)?.model.identity ??
+        virtual(statement.name, statement.schema);
+      if (!from) {
         return [];
       }
-      const from = table.model.identity;
       return [
         { _tag: "TableRenamed", from, to: { ...from, name: foldIdentifier(statement.newName) } },
       ];
@@ -1881,7 +1900,8 @@ const ordinaryFlow = (statement: DataStatement, at: StatementStructure): Flow =>
       ? { _tag: "Filtered", condition: { _tag: "OpaqueCondition", reads: every } }
       : filtered(where, reads, modeled);
   // Nothing tells which rows of a table with unknown columns a statement writes.
-  const hidden = target && at.catalog.relation(target.name, target.catalog)?.kind === "opaque";
+  const kind = target && at.catalog.relation(target.name, target.catalog)?.kind;
+  const hidden = kind === "opaque" || kind === "virtual";
   const shaped = (rows: DataFlow["rows"]): DataFlow["rows"] =>
     unresolved || hidden ? { ...rows, shape: { _tag: "Opaque" } } : rows;
   switch (statement._tag) {
@@ -2471,7 +2491,9 @@ const exists = (
       return [...at.triggers()].some(({ model }) => named(model));
     }
     default: {
-      return at.catalog.relation(name, schema)?.kind === kind;
+      const found = at.catalog.relation(name, schema)?.kind;
+      // A virtual table is a table: DROP TABLE drops it.
+      return found === kind || (kind === "table" && found === "virtual");
     }
   }
 };
@@ -2504,6 +2526,9 @@ const writes = (statement: Statement, at: StatementStructure): boolean => {
     }
     case "CreateView": {
       return !exists("view", tableIdentity(statement), at);
+    }
+    case "CreateVirtualTable": {
+      return !exists("table", tableIdentity({ ...statement, temporary: false }), at);
     }
     case "CreateTrigger": {
       return !exists("trigger", tableIdentity(statement), at);

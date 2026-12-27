@@ -146,10 +146,7 @@ test("maps every statement kind to a neutral kind without detail", () => {
     "CREATE VIEW v (c) AS SELECT a FROM t;",
   ].join("\n");
   const analysis = analyze(sql);
-  assert.deepEqual(
-    analysis.diagnostics.map((item) => item.message),
-    ["CREATE VIRTUAL TABLE main.s USING fts5: virtual tables are not supported yet"],
-  );
+  assert.deepEqual(analysis.diagnostics, []);
   assert.deepEqual(
     analysis.symbols.map((symbol) => [symbol.kind, symbol.name, symbol.detail]),
     [

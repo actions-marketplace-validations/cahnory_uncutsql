@@ -8,7 +8,7 @@ Each form of the SQLite grammar has example statements (probes) that the engine 
 
 Coverage: **100.0%**. Of 431 forms, 431 are covered, 0 partial and 0 missing; 855 of 855 probes parse.
 
-Modelled: **95.4%**. Of 855 probes, 815 are modelled, 6 refused by design, 27 not modelled yet, 7 blocked by setup and 0 defects; 0 do not parse.
+Modelled: **100.0%**. Of 855 probes, 849 are modelled, 6 refused by design, 0 not modelled yet, 0 blocked by setup and 0 defects; 0 do not parse.
 
 Rejection probes: the dialect refuses 85 of 85.
 
@@ -40,12 +40,12 @@ Model defects: none.
 | [Table options](#table-options) | 100.0% | 3 | 3 | 0 | 0 | 4 / 4 | 100.0% | 4 / 4 | 0 | 0 | 0 | 0 |
 | [ALTER TABLE](#alter-table) | 100.0% | 8 | 8 | 0 | 0 | 19 / 19 | 100.0% | 19 / 19 | 0 | 0 | 0 | 0 |
 | [Indexes, views and triggers](#indexes-views-and-triggers) | 100.0% | 32 | 32 | 0 | 0 | 57 / 57 | 100.0% | 57 / 57 | 1 | 0 | 0 | 0 |
-| [Virtual tables](#virtual-tables) | 100.0% | 20 | 20 | 0 | 0 | 34 / 34 | 0.0% | 0 / 34 | 0 | 27 | 7 | 0 |
+| [Virtual tables](#virtual-tables) | 100.0% | 20 | 20 | 0 | 0 | 34 / 34 | 100.0% | 34 / 34 | 0 | 0 | 0 | 0 |
 | [Transactions](#transactions) | 100.0% | 10 | 10 | 0 | 0 | 21 / 21 | 100.0% | 21 / 21 | 0 | 0 | 0 | 0 |
 | [Databases and maintenance](#databases-and-maintenance) | 100.0% | 12 | 12 | 0 | 0 | 24 / 24 | 100.0% | 24 / 24 | 0 | 0 | 0 | 0 |
 | [PRAGMA statement](#pragma-statement) | 100.0% | 7 | 7 | 0 | 0 | 15 / 15 | 100.0% | 15 / 15 | 0 | 0 | 0 | 0 |
 | [Pragmas](#pragmas) | 100.0% | 61 | 61 | 0 | 0 | 163 / 163 | 100.0% | 163 / 163 | 3 | 0 | 0 | 0 |
-| **All** | 100.0% | 431 | 431 | 0 | 0 | 855 / 855 | 95.4% | 821 / 855 | 6 | 27 | 7 | 0 |
+| **All** | 100.0% | 431 | 431 | 0 | 0 | 855 / 855 | 100.0% | 855 / 855 | 6 | 0 | 0 | 0 |
 
 ## Lexical structure
 
@@ -510,70 +510,26 @@ Model defects: none.
 
 | Form | Status | Parsed | Model | Modelled |
 | ---- | ------ | ------ | ----- | -------- |
-| [CREATE VIRTUAL TABLE … USING module(arguments)](https://sqlite.org/lang_createvtab.html) | covered | 1 / 1 | not modelled | 0 / 1 |
-| [CREATE VIRTUAL TABLE … USING module without arguments](https://sqlite.org/lang_createvtab.html) | covered | 1 / 1 | not modelled | 0 / 1 |
-| [CREATE VIRTUAL TABLE IF NOT EXISTS](https://sqlite.org/lang_createvtab.html) | covered | 1 / 1 | not modelled | 0 / 1 |
-| [CREATE VIRTUAL TABLE schema.table](https://sqlite.org/lang_createvtab.html) | covered | 2 / 2 | not modelled | 0 / 2 |
-| [Module argument: key = value](https://sqlite.org/lang_createvtab.html) | covered | 3 / 3 | not modelled | 0 / 3 |
-| [Module argument: double-quoted or string token sequence](https://sqlite.org/lang_createvtab.html) | covered | 3 / 3 | not modelled | 0 / 3 |
-| [Module argument: column with type and options](https://sqlite.org/lang_createvtab.html) | covered | 2 / 2 | not modelled | 0 / 2 |
-| [Module argument: nested parentheses](https://sqlite.org/lang_createvtab.html) | covered | 1 / 1 | not modelled | 0 / 1 |
-| [Module argument: prefix operator token (+aux)](https://sqlite.org/rtree.html#auxiliary_columns) | covered | 1 / 1 | not modelled | 0 / 1 |
-| [fts5](https://sqlite.org/fts5.html) | covered | 1 / 1 | not modelled | 0 / 1 |
-| [fts5vocab](https://sqlite.org/fts5.html#the_fts5vocab_virtual_table_module) | covered | 3 / 3 | not modelled | 0 / 3 |
-| [fts4](https://sqlite.org/fts3.html) | covered | 1 / 1 | not modelled | 0 / 1 |
-| [fts3](https://sqlite.org/fts3.html) | covered | 2 / 2 | not modelled | 0 / 2 |
-| [fts4aux](https://sqlite.org/fts3.html#fts4aux) | covered | 2 / 2 | not modelled | 0 / 2 |
-| [fts3tokenize](https://sqlite.org/fts3.html#querying_tokenizers) | covered | 2 / 2 | not modelled | 0 / 2 |
-| [rtree](https://sqlite.org/rtree.html) | covered | 2 / 2 | not modelled | 0 / 2 |
-| [rtree_i32](https://sqlite.org/rtree.html#integer_valued_r_trees) | covered | 1 / 1 | not modelled | 0 / 1 |
-| [geopoly](https://sqlite.org/geopoly.html) | covered | 2 / 2 | not modelled | 0 / 2 |
-| [dbstat](https://sqlite.org/dbstat.html) | covered | 1 / 1 | not modelled | 0 / 1 |
-| [Full-text MATCH on a table name](https://sqlite.org/fts5.html#full_text_query_syntax) | covered | 2 / 2 | not modelled | 0 / 2 |
-
-<details><summary>Probes not modelled yet</summary>
-
-- CREATE VIRTUAL TABLE … USING module(arguments): `CREATE VIRTUAL TABLE docs USING fts5(body);` — NotModelledYet: CREATE VIRTUAL TABLE main.docs USING fts5: virtual tables are not supported yet
-- CREATE VIRTUAL TABLE … USING module without arguments: `CREATE VIRTUAL TABLE stat USING dbstat;` — NotModelledYet: CREATE VIRTUAL TABLE main.stat USING dbstat: virtual tables are not supported yet
-- CREATE VIRTUAL TABLE IF NOT EXISTS: `CREATE VIRTUAL TABLE IF NOT EXISTS docs2 USING fts5(body);` — NotModelledYet: CREATE VIRTUAL TABLE main.docs2 USING fts5: virtual tables are not supported yet
-- CREATE VIRTUAL TABLE schema.table: `CREATE VIRTUAL TABLE main.docs3 USING fts5(body);` — NotModelledYet: CREATE VIRTUAL TABLE main.docs3 USING fts5: virtual tables are not supported yet
-- CREATE VIRTUAL TABLE schema.table: `CREATE VIRTUAL TABLE aux.docs4 USING fts5(body);` — NotModelledYet: CREATE VIRTUAL TABLE aux.docs4 USING fts5: virtual tables are not supported yet
-- Module argument: key = value: `CREATE VIRTUAL TABLE kv1 USING fts5(body, tokenize = 'porter ascii');` — NotModelledYet: CREATE VIRTUAL TABLE main.kv1 USING fts5: virtual tables are not supported yet
-- Module argument: key = value: `CREATE VIRTUAL TABLE kv2 USING fts5(body, prefix = 2, detail = none, columnsize = 0);` — NotModelledYet: CREATE VIRTUAL TABLE main.kv2 USING fts5: virtual tables are not supported yet
-- Module argument: key = value: `CREATE VIRTUAL TABLE kv3 USING fts4(body, tokenize=porter);` — NotModelledYet: CREATE VIRTUAL TABLE main.kv3 USING fts4: virtual tables are not supported yet
-- Module argument: double-quoted or string token sequence: `CREATE VIRTUAL TABLE ts1 USING fts5(body, tokenize = "unicode61 remove_diacritics 2");` — NotModelledYet: CREATE VIRTUAL TABLE main.ts1 USING fts5: virtual tables are not supported yet
-- Module argument: double-quoted or string token sequence: `CREATE VIRTUAL TABLE ts2 USING fts4(body, tokenize=unicode61 "tokenchars=.");` — NotModelledYet: CREATE VIRTUAL TABLE main.ts2 USING fts4: virtual tables are not supported yet
-- Module argument: double-quoted or string token sequence: `CREATE VIRTUAL TABLE ts3 USING fts5(body, content='');` — NotModelledYet: CREATE VIRTUAL TABLE main.ts3 USING fts5: virtual tables are not supported yet
-- Module argument: column with type and options: `CREATE VIRTUAL TABLE ca1 USING fts5(title, body UNINDEXED);` — NotModelledYet: CREATE VIRTUAL TABLE main.ca1 USING fts5: virtual tables are not supported yet
-- Module argument: column with type and options: `CREATE VIRTUAL TABLE ca2 USING fts4(title TEXT, body TEXT, notindexed=title);` — NotModelledYet: CREATE VIRTUAL TABLE main.ca2 USING fts4: virtual tables are not supported yet
-- Module argument: nested parentheses: `CREATE VIRTUAL TABLE np USING fts4(title VARCHAR(10), body DECIMAL(5, 2));` — NotModelledYet: CREATE VIRTUAL TABLE main.np USING fts4: virtual tables are not supported yet
-- Module argument: prefix operator token (+aux): `CREATE VIRTUAL TABLE rt_aux USING rtree(id, x0, x1, +label TEXT);` — NotModelledYet: CREATE VIRTUAL TABLE main.rt_aux USING rtree: virtual tables are not supported yet
-- fts5: `CREATE VIRTUAL TABLE f5 USING fts5(title, body);` — NotModelledYet: CREATE VIRTUAL TABLE main.f5 USING fts5: virtual tables are not supported yet
-- fts4: `CREATE VIRTUAL TABLE f4 USING fts4(title, body);` — NotModelledYet: CREATE VIRTUAL TABLE main.f4 USING fts4: virtual tables are not supported yet
-- fts3: `CREATE VIRTUAL TABLE f3 USING fts3(title, body);` — NotModelledYet: CREATE VIRTUAL TABLE main.f3 USING fts3: virtual tables are not supported yet
-- fts3: `CREATE VIRTUAL TABLE f3b USING fts3;` — NotModelledYet: CREATE VIRTUAL TABLE main.f3b USING fts3: virtual tables are not supported yet
-- fts3tokenize: `CREATE VIRTUAL TABLE tok USING fts3tokenize(simple);` — NotModelledYet: CREATE VIRTUAL TABLE main.tok USING fts3tokenize: virtual tables are not supported yet
-- fts3tokenize: `CREATE VIRTUAL TABLE tok2 USING fts3tokenize('porter');` — NotModelledYet: CREATE VIRTUAL TABLE main.tok2 USING fts3tokenize: virtual tables are not supported yet
-- rtree: `CREATE VIRTUAL TABLE rt1 USING rtree(id, minx, maxx);` — NotModelledYet: CREATE VIRTUAL TABLE main.rt1 USING rtree: virtual tables are not supported yet
-- rtree: `CREATE VIRTUAL TABLE rt2 USING rtree(id, minx, maxx, miny, maxy);` — NotModelledYet: CREATE VIRTUAL TABLE main.rt2 USING rtree: virtual tables are not supported yet
-- rtree_i32: `CREATE VIRTUAL TABLE rti USING rtree_i32(id, minx, maxx);` — NotModelledYet: CREATE VIRTUAL TABLE main.rti USING rtree_i32: virtual tables are not supported yet
-- geopoly: `CREATE VIRTUAL TABLE gp1 USING geopoly();` — NotModelledYet: CREATE VIRTUAL TABLE main.gp1 USING geopoly: virtual tables are not supported yet
-- geopoly: `CREATE VIRTUAL TABLE gp2 USING geopoly(label, kind);` — NotModelledYet: CREATE VIRTUAL TABLE main.gp2 USING geopoly: virtual tables are not supported yet
-- dbstat: `CREATE VIRTUAL TABLE stat2 USING dbstat(main);` — NotModelledYet: CREATE VIRTUAL TABLE main.stat2 USING dbstat: virtual tables are not supported yet
-
-</details>
-
-<details><summary>Probes blocked by setup</summary>
-
-- fts5vocab: `CREATE VIRTUAL TABLE f5v1 USING fts5vocab(f5, row);` — setup statement 1: CREATE VIRTUAL TABLE main.f5 USING fts5: virtual tables are not supported yet
-- fts5vocab: `CREATE VIRTUAL TABLE temp.f5v2 USING fts5vocab(main, f5, col);` — setup statement 1: CREATE VIRTUAL TABLE main.f5 USING fts5: virtual tables are not supported yet
-- fts5vocab: `CREATE VIRTUAL TABLE f5v3 USING fts5vocab('f5', 'instance');` — setup statement 1: CREATE VIRTUAL TABLE main.f5 USING fts5: virtual tables are not supported yet
-- fts4aux: `CREATE VIRTUAL TABLE f4a USING fts4aux(f4);` — setup statement 1: CREATE VIRTUAL TABLE main.f4 USING fts4: virtual tables are not supported yet
-- fts4aux: `CREATE VIRTUAL TABLE temp.f4b USING fts4aux(main, f4);` — setup statement 1: CREATE VIRTUAL TABLE main.f4 USING fts4: virtual tables are not supported yet
-- Full-text MATCH on a table name: `CREATE VIEW v AS SELECT title FROM f5 WHERE f5 MATCH 'word';` — setup statement 1: CREATE VIRTUAL TABLE main.f5 USING fts5: virtual tables are not supported yet
-- Full-text MATCH on a table name: `CREATE VIEW v AS SELECT title FROM f5('word');` — setup statement 1: CREATE VIRTUAL TABLE main.f5 USING fts5: virtual tables are not supported yet
-
-</details>
+| [CREATE VIRTUAL TABLE … USING module(arguments)](https://sqlite.org/lang_createvtab.html) | covered | 1 / 1 | modelled | 1 / 1 |
+| [CREATE VIRTUAL TABLE … USING module without arguments](https://sqlite.org/lang_createvtab.html) | covered | 1 / 1 | modelled | 1 / 1 |
+| [CREATE VIRTUAL TABLE IF NOT EXISTS](https://sqlite.org/lang_createvtab.html) | covered | 1 / 1 | modelled | 1 / 1 |
+| [CREATE VIRTUAL TABLE schema.table](https://sqlite.org/lang_createvtab.html) | covered | 2 / 2 | modelled | 2 / 2 |
+| [Module argument: key = value](https://sqlite.org/lang_createvtab.html) | covered | 3 / 3 | modelled | 3 / 3 |
+| [Module argument: double-quoted or string token sequence](https://sqlite.org/lang_createvtab.html) | covered | 3 / 3 | modelled | 3 / 3 |
+| [Module argument: column with type and options](https://sqlite.org/lang_createvtab.html) | covered | 2 / 2 | modelled | 2 / 2 |
+| [Module argument: nested parentheses](https://sqlite.org/lang_createvtab.html) | covered | 1 / 1 | modelled | 1 / 1 |
+| [Module argument: prefix operator token (+aux)](https://sqlite.org/rtree.html#auxiliary_columns) | covered | 1 / 1 | modelled | 1 / 1 |
+| [fts5](https://sqlite.org/fts5.html) | covered | 1 / 1 | modelled | 1 / 1 |
+| [fts5vocab](https://sqlite.org/fts5.html#the_fts5vocab_virtual_table_module) | covered | 3 / 3 | modelled | 3 / 3 |
+| [fts4](https://sqlite.org/fts3.html) | covered | 1 / 1 | modelled | 1 / 1 |
+| [fts3](https://sqlite.org/fts3.html) | covered | 2 / 2 | modelled | 2 / 2 |
+| [fts4aux](https://sqlite.org/fts3.html#fts4aux) | covered | 2 / 2 | modelled | 2 / 2 |
+| [fts3tokenize](https://sqlite.org/fts3.html#querying_tokenizers) | covered | 2 / 2 | modelled | 2 / 2 |
+| [rtree](https://sqlite.org/rtree.html) | covered | 2 / 2 | modelled | 2 / 2 |
+| [rtree_i32](https://sqlite.org/rtree.html#integer_valued_r_trees) | covered | 1 / 1 | modelled | 1 / 1 |
+| [geopoly](https://sqlite.org/geopoly.html) | covered | 2 / 2 | modelled | 2 / 2 |
+| [dbstat](https://sqlite.org/dbstat.html) | covered | 1 / 1 | modelled | 1 / 1 |
+| [Full-text MATCH on a table name](https://sqlite.org/fts5.html#full_text_query_syntax) | covered | 2 / 2 | modelled | 2 / 2 |
 
 ## Transactions
 
