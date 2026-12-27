@@ -97,6 +97,7 @@ native("SET LOCAL search_path ends with its migration", async (client, url) => {
       "SHOW search_path",
       "CREATE TABLE after_default (id integer)",
       "SET LOCAL search_path = app",
+      "SET LOCAL transaction_timeout = '5min'",
     ),
     source(2, "CREATE TABLE later (id integer)", "INSERT INTO later VALUES (2)"),
   ];

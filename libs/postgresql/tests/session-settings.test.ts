@@ -356,6 +356,30 @@ test("the default transaction modes follow SET, RESET, set_config and rollbacks"
   }
 });
 
+test("transaction_timeout is an ordinary setting, not a transaction mode", () => {
+  for (const setting of [
+    "SET LOCAL transaction_timeout = '5s'",
+    "SET transaction_timeout = 1",
+    "RESET transaction_timeout",
+    "SELECT set_config('transaction_timeout', '5s', true)",
+    "SELECT set_config('transaction_timeout', current_setting('a.b'), false)",
+  ]) {
+    assert.deepEqual(
+      diagnostics(`CREATE TABLE t (a int); ${setting}; CREATE TABLE u (a int)`),
+      [],
+      setting,
+    );
+    assert.deepEqual(diagnostics(`BEGIN; CREATE TABLE t (a int); ${setting}`), [], setting);
+    assert.deepEqual(diagnostics(`BEGIN; SAVEPOINT s; ${setting}`), [], setting);
+  }
+  assert.deepEqual(
+    diagnostics("SELECT set_config('transaction_read_only', current_setting('a.b'), true)").map(
+      ([code]) => code,
+    ),
+    ["OpaqueStatement"],
+  );
+});
+
 test("set_config of role and session_authorization switches the role", () => {
   const owners = (switching: string) => {
     const statements = parse(`CREATE ROLE r; ${switching}; CREATE TABLE t (a int)`);

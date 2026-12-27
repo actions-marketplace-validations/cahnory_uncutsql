@@ -150,7 +150,7 @@ Green nodes are done. The task that starts a milestone marks it in progress, and
 - [x] `set_config` with constant arguments as `SET [LOCAL]`; computed arguments refused by design (Decision 5.7). `setsSearchPath`'s `NotModelledYet` goes.
       PGS-03-4, PGS-03-6.
 
-**Status:** done 2026-12-24; see [Session settings in `libs/postgresql/DEVELOPMENT.md`](../../libs/postgresql/DEVELOPMENT.md#session-settings-adr-0075-decision-5-pgs-03). ADR 0075 Decision 5.4 amended for `transform_null_equals`.
+**Status:** done 2026-12-24; see [Session settings in `libs/postgresql/DEVELOPMENT.md`](../../libs/postgresql/DEVELOPMENT.md#session-settings-adr-0075-decision-5-pgs-03). ADR 0075 Decision 5.4 amended for `transform_null_equals`. PGS-03-11: `transaction_timeout` is an ordinary setting, not a transaction mode; only the three mode parameters of S11 are ([decision](../../libs/postgresql/DEVELOPMENT.md#session-settings-adr-0075-decision-5-pgs-03)).
 
 **Acceptance:** the coverage report shows `Session: SET, RESET, SHOW` covered and modelled. Native tests: name resolution after `SET search_path` and `SET LOCAL search_path` with a rollback; a foreign key not enforced under `session_replication_role = replica`; a table created after `SET default_tablespace`.
 **Depends on:** PGS-02

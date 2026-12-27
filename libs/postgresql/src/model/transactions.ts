@@ -9,6 +9,7 @@ import type { TransactionMode } from "../codecs/transaction.ts";
 import { statementLocation } from "../documents.ts";
 import { maintenanceOptionRefusal } from "./maintenance.ts";
 import { selectIntoTable } from "./query-result-types.ts";
+import { transactionModes } from "./role-settings.ts";
 import { isDiscardAll, settingEffects } from "./setting-changes.ts";
 import { parseBoolean } from "./setting-values.ts";
 
@@ -44,7 +45,8 @@ const modeOf = (name: string, value: string | undefined): TransactionMode => {
   return on ? "DEFERRABLE" : "NOT DEFERRABLE";
 };
 
-const parameters = ["isolation", "read_only", "deferrable"];
+/** The parameters after `transaction_`: `isolation`, `read_only` and `deferrable`. */
+const parameters = [...transactionModes].map((name) => name.slice("transaction_".length));
 
 /**
  * The modes that the setting changes of `statement` give the parameters of `prefix`:
@@ -65,7 +67,8 @@ const changedModes = (
       return defaults ? parameters.map((suffix) => modeOf(prefix + suffix, undefined)) : [];
     }
     // A value that is not known is refused.
-    return name.startsWith(prefix) && value !== null ? [modeOf(name, value)] : [];
+    const mode = name.startsWith(prefix) && name.slice(prefix.length);
+    return mode && parameters.includes(mode) && value !== null ? [modeOf(name, value)] : [];
   });
 };
 

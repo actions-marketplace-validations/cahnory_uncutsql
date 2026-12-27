@@ -21,13 +21,15 @@ export const hiddenContexts: ReadonlyMap<string, string> = new Map([
   ["ssl_renegotiation_limit", "user"],
 ]);
 
-/** The `GUC_NO_RESET` settings. */
-export const notResettable: ReadonlySet<string> = new Set([
-  "seed",
+/** The settings that give a transaction mode; `transaction_timeout` is an ordinary setting. */
+export const transactionModes: ReadonlySet<string> = new Set([
   "transaction_deferrable",
   "transaction_isolation",
   "transaction_read_only",
 ]);
+
+/** The `GUC_NO_RESET` settings. */
+export const notResettable: ReadonlySet<string> = new Set(["seed", ...transactionModes]);
 
 /** Why a setting of a context cannot be stored; the other contexts (`user`, `superuser`) can. */
 export const contextRefusals: ReadonlyMap<string, string> = new Map([

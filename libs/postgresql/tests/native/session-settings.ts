@@ -917,6 +917,11 @@ INSERT INTO p VALUES (1); INSERT INTO c VALUES (1);`;
         ["BEGIN READ ONLY", "SELECT 1", "SET transaction_read_only = off"],
         ["BEGIN", "SELECT set_config('transaction_isolation', 'serializable', true)"],
         ["BEGIN", "SAVEPOINT s", "SET LOCAL transaction_deferrable = on"],
+        ["BEGIN", "SELECT 1", "SET LOCAL transaction_timeout = '5min'", create],
+        ["BEGIN", "SAVEPOINT s", "SET transaction_timeout = '5min'", "ROLLBACK"],
+        ["BEGIN", "SAVEPOINT s", "RESET transaction_timeout", "ROLLBACK"],
+        ["BEGIN", "SELECT 1", "SELECT set_config('transaction_timeout', '5min', true)", create],
+        ["BEGIN", "SAVEPOINT s", "SELECT set_config('transaction_timeout', '5min', true)", create],
       ]) {
         let message: string | undefined;
         for (const sql of script) {

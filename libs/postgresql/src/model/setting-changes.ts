@@ -17,7 +17,7 @@ import type {
 } from "../codecs/session-setting.ts";
 import { isExplained } from "../documents.ts";
 import { copiedStatement } from "./copy.ts";
-import { parameterName } from "./role-settings.ts";
+import { parameterName, transactionModes } from "./role-settings.ts";
 import {
   catalogSettings,
   parseBoolean,
@@ -57,7 +57,7 @@ const mustBeKnown = (name: string): boolean =>
   catalogSettings.has(name) ||
   name === "role" ||
   name === "session_authorization" ||
-  name.startsWith("transaction_");
+  transactionModes.has(name);
 
 const roleSwitch = (
   name: "role" | "session_authorization",

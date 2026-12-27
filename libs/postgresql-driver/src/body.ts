@@ -32,7 +32,7 @@ const roleSwitch = (form: string) =>
 /** Why no `SET`, `SET LOCAL` or `RESET` of the parameter `name` may run, or `undefined`. */
 const parameterRefusal = (name: string): string | undefined => {
   const lower = name.toLowerCase();
-  if (lower.startsWith("transaction_") || lower.startsWith("default_transaction_")) {
+  if (/^(?:default_)?transaction_(?:isolation|read_only|deferrable)$/.test(lower)) {
     return driverTransaction;
   }
   return lower === "client_encoding"
