@@ -160,13 +160,13 @@ Status 2026-12-27: done, with the milestone review's replay corrections (SQV-02-
 
 - [x] Reads: visible columns for `SELECT *`, hidden columns and `rowid` when named, with the domains of ADR 0077 Decision 7.1 (Decision 9.1). An unstored column of a contentless table reads `NULL` for `fts5` and is refused for `fts4` (`IncompatibleChange`, Decision 9.1).
 - [x] Full-text queries: `table MATCH`, `column MATCH`, the call form `FROM table('query')`, `rank MATCH`, the auxiliary functions and their first argument; rows `filtered` by an `OpaqueCondition`; the refusal of `MATCH` on another relation (Decision 7.3).
-      Status (2026-12-27): reads and full-text queries done (SQV-05-1); run-time refusals are not raised in view and trigger bodies that `DROP COLUMN`/`RENAME COLUMN` resolve (SQV-05-4); [records](../../libs/sqlite/DEVELOPMENT.md#data-flow-lowering-adr-0048).
+      Reads and full-text queries done (SQV-05-1); run-time refusals not raised in view and trigger bodies that `DROP COLUMN`/`RENAME COLUMN` resolve (SQV-05-4); [records](../../libs/sqlite/DEVELOPMENT.md#data-flow-lowering-adr-0048).
 - [x] Writes: `insert`, `update`, `delete` flows; FTS commands through the `<table>` column as flows with no row; the R*Tree pair rule (`mayAbort: true`) (Decision 9.2).
 - [x] No silent coercion: writes into R*Tree columns get the fit question or guard unless their values provably fit an integer `id` and 32-bit coordinates (Decision 9.3); differential tests against node:sqlite show the converted values replay guards against.
 - [x] External content as Decision 7.2 states: the source checked at reads and writes, and the dependency recorded for SQV-07.
-      Status (2026-12-27): done with the `fts5vocab`/`fts4aux` check (SQV-05-2); [records](../../libs/sqlite/DEVELOPMENT.md#virtual-tables-adr-0077-decisions-6-to-8).
+      Done with the `fts5vocab`/`fts4aux` check (SQV-05-2); [records](../../libs/sqlite/DEVELOPMENT.md#virtual-tables-adr-0077-decisions-6-to-8).
 - [x] Cost preview items for FTS writes where ADR 0049 Decision 7 has a matching item (Decision 9.4).
-      Status (2026-12-27): SQV-05 done; no Decision 7 item states FTS index maintenance, and R*Tree writes that may convert are refused (SQLite writes no guard); [records](../../libs/sqlite/DEVELOPMENT.md#data-flow-lowering-adr-0048).
+      No Decision 7 item states FTS index maintenance; R*Tree writes that may convert are refused (SQLite writes no guard).
 
 **Acceptance:** the coverage report shows `Full-text MATCH on a table name`, `fts5vocab` and `fts4aux` modelled, and `Virtual tables` at 100% modelled. Data-flow tests cover an FTS5 read with `MATCH` and `rank`, an FTS5 command insert, an R*Tree write that needs a guard, and a write to an unknown module.
 **Depends on:** SQV-02, SQV-04
