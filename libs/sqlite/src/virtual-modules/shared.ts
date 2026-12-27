@@ -54,7 +54,7 @@ export interface KnownModule<Definition> {
   ) => Definition | ModuleRefusal;
   readonly readOnly: boolean;
   /** Whether a read of the table may read any other table. */
-  readonly readsAnyTable: boolean;
+  readonly readsAnyTable: (definition: Definition) => boolean;
   readonly rowid: boolean;
   /** The canonical arguments, which `read` gives the same definition for. */
   readonly write: (definition: Definition) => readonly ModuleArgument[];

@@ -367,15 +367,16 @@ test("a read sees the visible columns with `*`, and a hidden one or rowid by nam
   assert.equal(refusal(`${rtree}UPDATE t SET nope = 1;`)!.code, "UndeclaredColumn");
 });
 
-test("the rows of a known module stay opaque", () => {
+test("a read of a known module has ordinary rows, a write opaque ones", () => {
   const sql = `CREATE VIRTUAL TABLE t USING rtree(id, x, y); CREATE TABLE p (a);
     SELECT * FROM t; INSERT INTO p SELECT x FROM t; DELETE FROM t WHERE x = 1;`;
   const flows = Effect.runSync(
     sqliteModel().toDataFlow(Effect.runSync(dialect.parse(sql))),
   ) as readonly Extract<StatementFlow, { _tag: "DataFlow" }>[];
-  for (const flow of flows.slice(-3)) {
-    assert.equal(flow.rows.shape._tag, "Opaque");
-  }
+  assert.deepEqual(
+    flows.slice(-3).map((flow) => flow.rows.shape._tag),
+    ["Total", "Total", "Opaque"],
+  );
 });
 
 test("the outline and completion list the visible columns of a known module", () => {

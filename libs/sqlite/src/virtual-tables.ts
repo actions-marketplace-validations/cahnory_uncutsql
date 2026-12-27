@@ -11,6 +11,7 @@ import type { CreateVirtualTable, ModuleArgument } from "./codecs/create-virtual
 import { foldIdentifier, tableIdentity } from "./schema-identity.ts";
 import { semanticValue } from "./schema-value.ts";
 import { knownModule } from "./virtual-modules.ts";
+import type { Fts5Definition } from "./virtual-modules/fts5.ts";
 import { isModuleRefusal } from "./virtual-modules/shared.ts";
 import type {
   ColumnsOf,
@@ -84,6 +85,53 @@ export const virtualTableModel = (
     identity: { catalog: schema, name },
     module,
     name: statement.name,
+  };
+};
+
+/** A column of a virtual table with the type its module reports, empty for none. */
+export interface VirtualColumn {
+  readonly hidden: boolean;
+  readonly key: string;
+  readonly name: string;
+  readonly type: string;
+}
+
+/** What reads of a virtual table follow from its definition (ADR 0077 Decisions 7.1 and 9.1). */
+export interface VirtualReads {
+  readonly columns: readonly VirtualColumn[] | undefined;
+  /** `content=''`. */
+  readonly contentless: boolean;
+  readonly readsAnyTable: boolean;
+  readonly rowid: boolean;
+  /** The folded columns that a contentless `fts5` table does not store, so read `NULL`. */
+  readonly unstored: readonly string[];
+}
+
+export const virtualReads = (model: DatabaseVirtualTable): VirtualReads => {
+  const known = knownModule(model.module);
+  const definition = model.definition as unknown as Fts5Definition;
+  const types = new Map(
+    known
+      ?.columns(definition, model.name)
+      ?.map(({ name, type }) => [foldIdentifier(name), type] as const),
+  );
+  const contentless = known !== undefined && definition.content === "";
+  return {
+    columns: model.columns?.map(({ hidden, key, name }) => ({
+      hidden: hidden === true,
+      key,
+      name,
+      type: types.get(key) ?? "",
+    })),
+    contentless,
+    readsAnyTable: known ? known.readsAnyTable(definition) : true,
+    rowid: known?.rowid ?? false,
+    unstored:
+      contentless && model.module === "fts5"
+        ? definition.columns
+            .filter((column) => !(column.unindexed && definition.contentlessUnindexed))
+            .map((column) => foldIdentifier(column.name))
+        : [],
   };
 };
 

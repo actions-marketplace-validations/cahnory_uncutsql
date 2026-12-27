@@ -46,7 +46,7 @@ export const dbstat: KnownModule<DbstatDefinition> = {
     };
   },
   readOnly: true,
-  readsAnyTable: true,
+  readsAnyTable: () => true,
   rowid: true,
   write: ({ arguments: rest, schema }) => [
     // The extra arguments keep their position only after a schema.

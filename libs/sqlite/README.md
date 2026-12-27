@@ -149,7 +149,16 @@ a parse error at its position.
   of that source, which must exist. The content is not checked otherwise.
 - For other modules, the arguments are kept as written and the columns are not known: any column
   name is accepted.
-- No check assumes what a read returns or a write accepts.
+- Reads: an R*Tree `id` is an integer and its coordinates 32-bit floats or integers; FTS and
+  auxiliary columns hold any value. No check assumes what a write accepts.
+- Full-text queries are read as SQLite runs them: `MATCH` on a table or column, `rank MATCH`,
+  `table = …` (`fts5`), the call form `FROM f(…)` (at most one argument per hidden column) and
+  `bm25`, `highlight`, `snippet`, `matchinfo`, `offsets` and `optimize`. `MATCH` or one of these
+  functions on anything else is refused with SQLite's message, wherever replay knows every
+  source; SQLite itself fails only once a row is evaluated.
+- In a contentless `fts5` table, a column that is not stored reads `NULL`. A contentless `fts4`
+  table is only read through `MATCH`, without its declared columns, `snippet` or `offsets`
+  (`SQL logic error`).
 - `dbstat`, `fts5vocab`, `fts4aux` and `fts3tokenize` are read-only: `INSERT`, `UPDATE` and
   `DELETE` are refused. The FTS table that `fts5vocab` or `fts4aux` names is not checked.
 

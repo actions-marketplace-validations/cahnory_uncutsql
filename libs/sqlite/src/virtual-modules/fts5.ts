@@ -427,7 +427,7 @@ export const fts5: KnownModule<Fts5Definition> = {
   read,
   readOnly: false,
   // External content is read from another table.
-  readsAnyTable: true,
+  readsAnyTable: ({ content }) => Boolean(content),
   rowid: true,
   write,
 };

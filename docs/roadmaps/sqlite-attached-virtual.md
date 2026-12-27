@@ -55,17 +55,17 @@ Accepted with ADR 0077 at SQV-01:
 
 ## Milestones
 
-| ID     | Owner            | Depends on     | Deliverable                                                                      | Relative effort | Status     |
-| ------ | ---------------- | -------------- | -------------------------------------------------------------------------------- | --------------- | ---------- |
-| SQV-01 | Docs             | —              | ADR 0077 accepted, open questions answered, native checks, speed budget          | Low             | ✅ Done    |
-| SQV-02 | SQLite / harness | SQV-01         | Attached schemas in replay; one-document setups; driver message                  | Medium–high     | ✅ Done    |
-| SQV-03 | Core / SQLite    | SQV-01         | The virtual table object in replay; shadow names; unknown modules                | Medium          | ✅ Done    |
-| SQV-04 | SQLite           | SQV-03         | Known modules: arguments, columns, hidden columns, refusals                      | Medium–high     | ✅ Done    |
-| SQV-05 | SQLite           | SQV-02, SQV-04 | Queries and data flows over virtual tables: `MATCH`, hidden columns, writes, fit | Medium–high     | ⏳ Pending |
-| SQV-06 | Driver           | SQV-04         | Inspection, `adopt`, `extract`, `compact` with virtual tables; native comparison | Medium          | ⏳ Pending |
-| SQV-07 | Core / SQLite    | SQV-05, SQV-06 | `diff` and `generate` of virtual tables                                          | High            | ⏳ Pending |
-| SQV-08 | Codegen          | SQV-05         | Semantic relations and generators for virtual tables                             | Medium          | ⏳ Pending |
-| SQV-09 | Harness / all    | SQV-02..08     | Rejection probes, 100%, D1 and libSQL, documentation, release                    | Medium          | ⏳ Pending |
+| ID     | Owner            | Depends on     | Deliverable                                                                      | Relative effort | Status         |
+| ------ | ---------------- | -------------- | -------------------------------------------------------------------------------- | --------------- | -------------- |
+| SQV-01 | Docs             | —              | ADR 0077 accepted, open questions answered, native checks, speed budget          | Low             | ✅ Done        |
+| SQV-02 | SQLite / harness | SQV-01         | Attached schemas in replay; one-document setups; driver message                  | Medium–high     | ✅ Done        |
+| SQV-03 | Core / SQLite    | SQV-01         | The virtual table object in replay; shadow names; unknown modules                | Medium          | ✅ Done        |
+| SQV-04 | SQLite           | SQV-03         | Known modules: arguments, columns, hidden columns, refusals                      | Medium–high     | ✅ Done        |
+| SQV-05 | SQLite           | SQV-02, SQV-04 | Queries and data flows over virtual tables: `MATCH`, hidden columns, writes, fit | Medium–high     | 🚧 In progress |
+| SQV-06 | Driver           | SQV-04         | Inspection, `adopt`, `extract`, `compact` with virtual tables; native comparison | Medium          | ⏳ Pending     |
+| SQV-07 | Core / SQLite    | SQV-05, SQV-06 | `diff` and `generate` of virtual tables                                          | High            | ⏳ Pending     |
+| SQV-08 | Codegen          | SQV-05         | Semantic relations and generators for virtual tables                             | Medium          | ⏳ Pending     |
+| SQV-09 | Harness / all    | SQV-02..08     | Rejection probes, 100%, D1 and libSQL, documentation, release                    | Medium          | ⏳ Pending     |
 
 ```mermaid
 flowchart TD
@@ -80,7 +80,7 @@ flowchart TD
     classDef done fill:#d3f9d8,stroke:#2b8a3e,color:#1b4332
     classDef active fill:#fff3bf,stroke:#e67700,color:#5c3c00
     class V1,V2,V3,V4 done
-    class V7 active
+    class V5,V7 active
 ```
 
 Green nodes are done, yellow nodes are in progress. The task that starts a milestone marks it in progress, and the task that ticks its last checklist item marks it done.
@@ -158,8 +158,9 @@ Status (2026-12-27): SQV-04 done.
 
 ### SQV-05 — Queries and data flows over virtual tables: `MATCH`, hidden columns, writes, fit
 
-- [ ] Reads: visible columns for `SELECT *`, hidden columns and `rowid` when named, with the domains of ADR 0077 Decision 7.1 (Decision 9.1). An unstored column of a contentless table reads `NULL` for `fts5` and is refused for `fts4` (`IncompatibleChange`, Decision 9.1).
-- [ ] Full-text queries: `table MATCH`, `column MATCH`, the call form `FROM table('query')`, `rank MATCH`, the auxiliary functions and their first argument; rows `filtered` by an `OpaqueCondition`; the refusal of `MATCH` on another relation (Decision 7.3).
+- [x] Reads: visible columns for `SELECT *`, hidden columns and `rowid` when named, with the domains of ADR 0077 Decision 7.1 (Decision 9.1). An unstored column of a contentless table reads `NULL` for `fts5` and is refused for `fts4` (`IncompatibleChange`, Decision 9.1).
+- [x] Full-text queries: `table MATCH`, `column MATCH`, the call form `FROM table('query')`, `rank MATCH`, the auxiliary functions and their first argument; rows `filtered` by an `OpaqueCondition`; the refusal of `MATCH` on another relation (Decision 7.3).
+      Status (2026-12-27): reads and full-text queries done (SQV-05-1); [records](../../libs/sqlite/DEVELOPMENT.md#data-flow-lowering-adr-0048).
 - [ ] Writes: `insert`, `update`, `delete` flows; FTS commands through the `<table>` column as flows with no row; the R*Tree pair rule (`mayAbort: true`) (Decision 9.2).
 - [ ] No silent coercion: writes into R*Tree columns get the fit question or guard unless their values provably fit an integer `id` and 32-bit coordinates (Decision 9.3); differential tests against node:sqlite show the converted values replay guards against.
 - [ ] External content as Decision 7.2 states: the source checked at reads and writes, and the dependency recorded for SQV-07.

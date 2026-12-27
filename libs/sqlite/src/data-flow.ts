@@ -87,6 +87,13 @@ export interface DeclaredTable {
   /** Without the indexes. */
   readonly model: DatabaseTable;
   readonly statement: CreateTable;
+  /** For what reads of a virtual table see (ADR 0077 Decision 9.1). */
+  readonly virtual?: {
+    /** The values of the columns that hold fewer than their type says. */
+    readonly domains: ReadonlyMap<string, readonly SemanticValueDomain[]>;
+    /** The columns that a contentless table does not store, which read `NULL`. */
+    readonly unstored: ReadonlySet<string>;
+  };
 }
 
 /** The replay's structure before a statement applies. Names are folded. */
@@ -103,6 +110,8 @@ export interface StatementStructure {
     readonly model: DatabaseTrigger;
     readonly statement: CreateTrigger;
   }>;
+  /** The table that reads of a virtual table see; `undefined` for an opaque one. */
+  readonly virtual: (schema: string, name: string) => DeclaredTable | undefined;
 }
 
 interface Location {
@@ -435,6 +444,19 @@ const singleTable = (from: FromClause | undefined): NamedSource | undefined => {
     : source;
 };
 
+/** Whether a relation is a virtual table whose reads are those of a table. */
+const readsVirtual = (relation: ReturnType<Catalog["relation"]>) =>
+  relation?.kind === "virtual" && !relation.readsAnyTable && relation.columns !== undefined;
+
+/** The arguments of the call form `t(…)` of the only source of a FROM clause, over a virtual table. */
+const callArguments = (from: FromClause | undefined): readonly Expression[] => {
+  if (from === undefined || "_tag" in from || from.length !== 1) {
+    return [];
+  }
+  const [source] = from;
+  return source && !("_tag" in source) ? (source.arguments ?? []) : [];
+};
+
 /** The named relations of a FROM clause; `joined` and `derived` describe its other forms. */
 const fromSources = (from: FromClause | undefined, catalog: Catalog) => {
   const sources: TableIdentity[] = [];
@@ -454,8 +476,9 @@ const fromSources = (from: FromClause | undefined, catalog: Catalog) => {
       name,
       item.table.schema === undefined ? undefined : foldIdentifier(item.table.schema),
     );
-    // A view, a table-valued function or a common table expression has rows of its own.
-    derived ||= item.arguments !== undefined || found?.kind !== "table";
+    // A view, a table-valued function or a common table expression has rows of its own. A known
+    // virtual table is a table, its call form included.
+    derived ||= !(found?.kind === "table" && item.arguments === undefined) && !readsVirtual(found);
     if (found) {
       sources.push({ catalog: found.schema ?? "main", name });
     }
@@ -540,16 +563,14 @@ const bind = (value: Expression, scope: readonly ScopedTable[]) => {
 const boundColumn = (value: Expression, scope: readonly ScopedTable[]) => {
   const found = bind(value, scope);
   const side = found && sideOf(found.scoped.table, found.name);
-  return side === undefined
-    ? undefined
-    : {
-        side,
-        value: {
-          _tag: "Column",
-          column: found!.name,
-          table: found!.scoped.table.model.identity,
-        } satisfies ValueExpression,
-      };
+  if (side === undefined) {
+    return undefined;
+  }
+  const { name, scoped } = found!;
+  const read: ValueExpression = scoped.table.virtual?.unstored.has(name)
+    ? { _tag: "Null" }
+    : { _tag: "Column", column: name, table: scoped.table.model.identity };
+  return { name, scoped, side, value: read };
 };
 
 const sameType = (source: Side, target: Side) => {
@@ -1004,9 +1025,11 @@ const loweredValue = (
       if (!column) {
         return undefined;
       }
-      const { scoped } = bind(value, scope)!;
-      const possible = resolvedColumns(scoped.table).find(
-        ({ identity }) => identity.key === column.value.column,
+      if (column.value._tag === "Null") {
+        return { classes: [], textual: true, value: column.value };
+      }
+      const possible = resolvedColumns(column.scoped.table).find(
+        ({ identity }) => identity.key === column.name,
       )?.type.possibleValues;
       const classes =
         possible?.status === "known"
@@ -1200,19 +1223,24 @@ const flowDomains = (
   at: StatementStructure,
 ): NonNullable<DataFlow["domains"]> => ({
   reads: read.flatMap((ref) => {
-    const table = at.table(ref.table.catalog!, ref.table.name);
+    const schema = ref.table.catalog!;
+    const table = at.table(schema, ref.table.name) ?? at.virtual(schema, ref.table.name);
     const found =
       table && resolvedColumns(table).find(({ identity }) => identity.key === ref.column);
     if (!found) {
       return [];
     }
     const { readNullable, type } = found;
+    const unstored = table!.virtual?.unstored.has(ref.column);
     return [
       {
         column: ref,
         holds: {
           null: readNullable.status === "known" && !readNullable.value ? "never" : "maybe",
-          values: type.possibleValues.status === "known" ? type.possibleValues.value : "anything",
+          values: unstored
+            ? []
+            : (table!.virtual?.domains.get(ref.column) ??
+              (type.possibleValues.status === "known" ? type.possibleValues.value : "anything")),
         } as const,
       },
     ];
@@ -1281,7 +1309,7 @@ const fromTable = (
     return undefined;
   }
   const [source] = from;
-  if (!source || "_tag" in source || source.arguments !== undefined) {
+  if (!source || "_tag" in source) {
     return undefined;
   }
   const name = foldIdentifier(source.table.name);
@@ -1290,9 +1318,11 @@ const fromTable = (
     source.table.schema === undefined ? undefined : foldIdentifier(source.table.schema),
   );
   const table =
-    found?.kind === "table" && found.schema !== undefined
-      ? at.table(found.schema, name)
-      : undefined;
+    found?.kind === "virtual"
+      ? at.virtual(found.schema, name)
+      : found?.kind === "table" && found.schema !== undefined && source.arguments === undefined
+        ? at.table(found.schema, name)
+        : undefined;
   return table && { alias: source.alias && foldIdentifier(source.alias), table };
 };
 
@@ -1429,12 +1459,22 @@ const queryRows = (
     query.limit !== undefined ||
     query.modifier === "DISTINCT" ||
     aggregated(query.columns);
+  // Arguments of the call form equal hidden columns, or are a full-text query.
+  const called = derived ? [] : callArguments(query.from);
   return {
     shape: unknown
       ? { _tag: "Opaque" }
       : joined
         ? { _tag: "MayMultiply" }
-        : filtered(query.where, reads, lowered && fromTable(query.from, lowered)),
+        : called.length
+          ? {
+              _tag: "Filtered",
+              condition: {
+                _tag: "OpaqueCondition",
+                reads: columnRefs([...called.flatMap(reads), ...reads(query.where)]),
+              },
+            }
+          : filtered(query.where, reads, lowered && fromTable(query.from, lowered)),
     sources: tables(derived ? readTables : sources),
   };
 };
@@ -1451,6 +1491,7 @@ const trackedExpressions = (statement: DataStatement): readonly unknown[] => {
         ? core.rows.flat()
         : [
             core.where,
+            ...callArguments(core.from),
             ...core.columns.map((item) =>
               item._tag === "ExpressionColumn" ? item.expression : undefined,
             ),
@@ -1904,14 +1945,9 @@ const ordinaryFlow = (statement: DataStatement, at: StatementStructure): Flow =>
       ? { _tag: "Filtered", condition: { _tag: "OpaqueCondition", reads: every } }
       : filtered(where, reads, modeled);
   const kindOf = ({ catalog, name }: TableIdentity) => at.catalog.relation(name, catalog)?.kind;
-  // Nothing tells which rows of a table with unknown columns a statement writes, nor which rows a
-  // virtual table gives.
+  // Nothing tells which rows of a table with unknown columns a statement writes.
   const kind = target && kindOf(target);
-  const hidden =
-    kind === "opaque" ||
-    kind === "virtual" ||
-    kind === "shadow" ||
-    access.readTables.some((table) => kindOf(table) === "virtual");
+  const hidden = kind === "opaque" || kind === "virtual" || kind === "shadow";
   const shaped = (rows: DataFlow["rows"]): DataFlow["rows"] =>
     unresolved || hidden ? { ...rows, shape: { _tag: "Opaque" } } : rows;
   switch (statement._tag) {

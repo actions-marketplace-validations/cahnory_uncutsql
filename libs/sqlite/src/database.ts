@@ -32,6 +32,7 @@ import type {
   DataStatementUse,
   DiffDiagnostic,
   SchemaValue,
+  SemanticValueDomain,
   StatementFlow,
   TableIdentity,
 } from "@uncutsql/core";
@@ -105,6 +106,7 @@ import {
 import { isModuleRefusal } from "./virtual-modules/shared.ts";
 import {
   renamedVirtualTable,
+  virtualReads,
   virtualTableModel,
   virtualTablesFromDatabaseSchema,
 } from "./virtual-tables.ts";
@@ -224,6 +226,59 @@ const tableModel = (
         .filter(([option]) => (table.options as readonly string[] | undefined)?.includes(option))
         .map(([, key]) => [key, true]),
     ),
+  };
+};
+
+const int32: SemanticValueDomain = {
+  kind: "integer",
+  maximum: "2147483647",
+  minimum: "-2147483648",
+};
+const float32: SemanticValueDomain = { kind: "real", precision: { digits: 24, radix: 2 } };
+
+/**
+ * The table that reads of a known module's table see (ADR 0077 Decisions 7.1 and 9.1): its visible
+ * columns with their types, and no key but the `id` of an R*Tree. `undefined` for an opaque read.
+ */
+const readableTable = (
+  virtual: DatabaseVirtualTable,
+  tableOptions: OptionKeys,
+): DeclaredTable | undefined => {
+  const { columns, readsAnyTable, unstored } = virtualReads(virtual);
+  if (readsAnyTable || columns === undefined) {
+    return undefined;
+  }
+  const tree = virtual.module === "rtree" || virtual.module === "rtree_i32";
+  const visible = columns.filter((column) => !column.hidden);
+  const statement: CreateTable = {
+    _tag: "CreateTable",
+    columns: visible.map(({ name, type }, index) => ({
+      constraints: tree && index === 0 ? [{ _tag: "PrimaryKey" }] : [],
+      name,
+      typeName: tree && index === 0 ? "INTEGER" : type || undefined,
+    })),
+    ifNotExists: false,
+    name: virtual.name,
+    schema: virtual.identity.catalog!,
+    tableConstraints: [],
+    temporary: false,
+  };
+  // Auxiliary columns, which follow the coordinates, have no type.
+  const coordinate = virtual.module === "rtree_i32" ? int32 : float32;
+  return {
+    indexes: [],
+    model: tableModel(statement, tableOptions),
+    statement,
+    virtual: {
+      domains: new Map(
+        tree
+          ? visible.flatMap(({ key, type }, index) =>
+              index && type ? [[key, [coordinate]] as const] : [],
+            )
+          : [],
+      ),
+      unstored: new Set(unstored),
+    },
   };
 };
 
@@ -670,6 +725,10 @@ const structureBuilder = (
   const typing = () => ({
     catalog,
     table: (schema: string, name: string) => tables.get(key(schema, name)),
+    virtual: (schema: string, name: string) => {
+      const model = virtualTables.get(key(schema, name))?.model;
+      return model && virtualReads(model).columns;
+    },
   });
 
   /** The table that CREATE TABLE … AS creates, or `undefined` when its columns are not known. */
@@ -2411,17 +2470,17 @@ const structureBuilder = (
         if (!virtual) {
           return { columns: undefined, kind: "opaque", schema: found };
         }
+        const reads = virtualReads(virtual);
         const keys = (hidden: boolean) =>
-          virtual.columns
-            ?.filter((column) => (column.hidden ?? false) === hidden)
-            .map((column) => column.key);
-        const module = knownModule(virtual.module);
+          reads.columns?.filter((column) => column.hidden === hidden).map((column) => column.key);
         return {
           columns: keys(false),
+          contentless: reads.contentless,
           hidden: keys(true) ?? [],
           kind: "virtual",
-          readsAnyTable: module?.readsAnyTable ?? true,
-          rowid: module?.rowid ?? false,
+          module: virtual.module,
+          readsAnyTable: reads.readsAnyTable,
+          rowid: reads.rowid,
           schema: found,
         };
       }
@@ -2998,6 +3057,11 @@ const structureBuilder = (
 
   const table = (schema: string, name: string) => tables.get(key(schema, name));
 
+  const virtual = (schema: string, name: string): DeclaredTable | undefined => {
+    const model = virtualTables.get(key(schema, name))?.model;
+    return model && readableTable(model, tableOptions);
+  };
+
   /** Saves the structure; the function returned restores it, any number of times. */
   const snapshot = (): (() => void) => {
     // `createIndex` and `remove` change a table's index list in place.
@@ -3105,6 +3169,7 @@ const structureBuilder = (
     triggers: () => triggers.values(),
     unlock,
     unresolved,
+    virtual,
   };
 };
 

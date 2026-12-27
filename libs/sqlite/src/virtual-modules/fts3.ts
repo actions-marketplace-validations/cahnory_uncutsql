@@ -314,7 +314,7 @@ const fullText = (four: boolean): KnownModule<Fts3Definition> => ({
   read: read(four),
   readOnly: false,
   // External content is read from another table.
-  readsAnyTable: true,
+  readsAnyTable: ({ content }) => Boolean(content),
   rowid: true,
   write,
 });

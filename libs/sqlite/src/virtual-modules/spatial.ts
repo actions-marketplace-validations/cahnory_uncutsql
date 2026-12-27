@@ -90,7 +90,7 @@ const rtreeModule = (coordinate: "INT" | "REAL"): KnownModule<RtreeDefinition> =
   ],
   read: readRtree,
   readOnly: false,
-  readsAnyTable: false,
+  readsAnyTable: () => false,
   rowid: true,
   write: ({ auxiliary, columns }) =>
     argumentsOf([...columns.map(writtenName), ...auxiliary.map((name) => `+${writtenName(name)}`)]),
@@ -187,7 +187,7 @@ export const geopoly: KnownModule<GeopolyDefinition> = {
   ],
   read: readGeopoly,
   readOnly: false,
-  readsAnyTable: false,
+  readsAnyTable: () => false,
   rowid: true,
   write: ({ columns }) =>
     argumentsOf(

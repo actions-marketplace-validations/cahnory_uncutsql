@@ -74,7 +74,7 @@ export const fts5vocab: KnownModule<VocabularyDefinition> = {
     }
     return { ...found.target, type: type as VocabularyDefinition["type"] };
   },
-  readsAnyTable: true,
+  readsAnyTable: () => false,
   write: ({ type, ...target }) => argumentsOf([...writtenTarget(target), writtenName(type)]),
 };
 
@@ -86,7 +86,7 @@ export const fts4aux: KnownModule<NamedTable> = {
   ],
   read: (args, context) =>
     named(args, 1, context)?.target ?? refuse("invalid arguments to fts4aux constructor"),
-  readsAnyTable: true,
+  readsAnyTable: () => false,
   write: (target) => argumentsOf(writtenTarget(target)),
 };
 
@@ -109,7 +109,7 @@ export const fts3tokenize: KnownModule<TokenizeDefinition> = {
       ? { arguments: rest, tokenizer }
       : refuse(`vtable constructor failed: ${name}`);
   },
-  readsAnyTable: false,
+  readsAnyTable: () => false,
   write: ({ arguments: rest, tokenizer }) =>
     tokenizer === "simple" && !rest.length
       ? []

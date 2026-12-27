@@ -202,8 +202,8 @@ Statements that parse but that `toDatabaseSchema` refuses, by core code
   match by prefix, without case; only spaces separate words. Canonical form: columns, then full
   option names in one order, without defaults (`detail=full`, `columnsize=1`, `content_rowid=rowid`,
   `tokenize=unicode61` …); tokenizer names are lower case and `porter unicode61` is `porter`. The
-  order of `prefix` lengths is kept, as it is that of the indexes. `readsAnyTable` stays true for
-  external content until SQV-05.
+  order of `prefix` lengths is kept, as it is that of the indexes. `readsAnyTable` is true for
+  external content (`content=` a source).
 - D1 and libSQL read the 3.54.1 option list; libSQL 3.45.1 refuses `locale` and
   `contentless_unindexed`.
 - Differences from SQLite: `ModuleToken` keeps a line break or comment as one space, so FTS5
@@ -242,9 +242,8 @@ Statements that parse but that `toDatabaseSchema` refuses, by core code
   SQLite's messages. `ANALYZE` locks an attached schema, `REINDEX` does not (SQLite 3.54.1).
 - A name starting with `sqlite_` is refused by the codec check at the end of replay, as for a view.
 - Data flows: `CREATE`, `RENAME TO` and `DROP` are `TableCreated` (no columns), `TableRenamed` and
-  `TableDropped` steps. A read has `Opaque` rows. It reads every table when the module may read any
-  (`readsAnyTable`, unknown columns included), and otherwise the columns it names. A write has
-  `Opaque` rows and values and `mayAbort`.
+  `TableDropped` steps. Reads are described under [Data flow lowering](#data-flow-lowering-adr-0048).
+  A write has `Opaque` rows and values and `mayAbort`.
 - `fromDatabaseSchema` writes virtual tables after tables, before indexes, views and triggers.
   `lowerMigration` refuses a model that has one.
 - SQLite passes each module argument to the module as text, unread. `ModuleArgument` is its token
@@ -254,9 +253,10 @@ Statements that parse but that `toDatabaseSchema` refuses, by core code
 - `arguments` is absent without parentheses and `[]` for `()`. An empty argument (`(a,)`) is kept.
 - The language service declares the table with a `subject`, and the visible columns of a known
   module at the span of the table's name, without `nameKey` (not renamable).
-- `CREATE TABLE … AS` over a virtual table is still refused.
+- `CREATE TABLE … AS` over a known module's table declares the types SQLite does (`virtualReads`; a
+  hidden column without a type is `NUM`); over an unknown module it is refused.
 - Tests: `tests/create-virtual-table.test.ts`, `tests/virtual-table-replay.test.ts`,
-  `tests/virtual-tables.test.ts`.
+  `tests/virtual-tables.test.ts`, `tests/virtual-table-reads.test.ts`.
 
 ### Static replay (ADR 0036, S3-1)
 
@@ -1466,6 +1466,21 @@ structure before it (`src/data-flow.ts`). `sqliteModel` provides it, so libSQL a
   defaults and generated values are `Opaque`.
 - Generated columns are marked with the table's columns their expression reads (`generatedReads`,
   `src/phases.ts`, which also orders added columns).
+- Reads of virtual tables (ADR 0077 Decisions 7 and 9.1): a known module's table lowers as a table
+  with its visible columns (`readableTable` in `database.ts`: no key but the R\*Tree `id`, 32-bit
+  `domains` for coordinates, unstored contentless `fts5` columns as `Null`). `dbstat`, external
+  content and unknown modules read every table. A call form with arguments is `Filtered` by an
+  `OpaqueCondition`.
+- Full-text rules (`data-resolution.ts`): each source column has a mark that follows it through
+  subqueries, views, `WITH` and compound queries. `MATCH` and the auxiliary functions are refused
+  only on a marked-as-other column, or on another expression when every source is known. R\*Tree
+  columns are never refused (the application's geometry functions). Messages are node:sqlite
+  3.54.1's. A contentless `fts4` source needs a `MATCH` on it among the `AND` terms of `WHERE` or
+  `ON`.
+- Accepted although SQLite refuses it: `MATCH` under `OR`, `NOT` or in a result column, `NOT
+  MATCH`, a second `MATCH` on `fts3`/`fts4`, and `MATCH` through a subquery SQLite does not flatten
+  (`LIMIT`, `DISTINCT`). Refused although SQLite accepts it: `MATCH` through a view or subquery
+  over a contentless `fts4` table whose own body has no `MATCH`.
 - Data statements: a written column is `Opaque` over the reads of its value, except as under
   [values](#values-and-domains); an insert's omitted columns hold their default. Rows are `Filtered` by a `WHERE`, `MayMultiply` with
   joins, and `Opaque` for conflict clauses, aggregates, grouping, `LIMIT`, compounds, derived
