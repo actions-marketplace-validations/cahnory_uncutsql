@@ -98,7 +98,7 @@ Green nodes are done, yellow nodes are in progress. The task that starts a miles
 - [x] Record `pnpm bench:dialects` for SQLite and set the speed budget in `libs/sqlite/DEVELOPMENT.md` ("Parser speed budget"), as the SQLite grammar roadmap did (synthetic `parse`, `languageService.analyze` and `toDatabaseSchema` medians, sum of the fixtures' `parse` medians; both commits measured in one session at SQV-09, at most 25% higher).
 - [x] Record the `pnpm coverage:syntax` run time (three runs) in `apps/syntax-coverage/DEVELOPMENT.md`.
 
-Status 2026-12-27: done. ADR 0077 is accepted. Planner decisions A (contentless FTS, Decisions 10.3 and 11.2), B (`DETACH` after a read or write, Decision 4.5) and C (`CREATE INDEX` on a shadow table, Decisions 6.3 and 13.2) are recorded in [ADR 0077](../adr/0077-sqlite-attached-and-virtual-tables.md#decisions-recorded-at-sqv-01). Reads of contentless FTS4 tables were corrected in Decision 9.1 (refused, not `NULL`).
+Status 2026-12-27: done; planner decisions A to C are in [ADR 0077](../adr/0077-sqlite-attached-and-virtual-tables.md#decisions-recorded-at-sqv-01). Contentless FTS4 reads are refused, not `NULL` (Decision 9.1).
 
 **Acceptance:** ADR 0077 is Accepted, cites existing paths, records the native checks and the decisions on its questions; the baseline and budgets are recorded.
 **Depends on:** —
