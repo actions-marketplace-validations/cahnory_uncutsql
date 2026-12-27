@@ -163,7 +163,8 @@ Status (2026-12-27): SQV-04 done.
       Status (2026-12-27): reads and full-text queries done (SQV-05-1); [records](../../libs/sqlite/DEVELOPMENT.md#data-flow-lowering-adr-0048).
 - [ ] Writes: `insert`, `update`, `delete` flows; FTS commands through the `<table>` column as flows with no row; the R*Tree pair rule (`mayAbort: true`) (Decision 9.2).
 - [ ] No silent coercion: writes into R*Tree columns get the fit question or guard unless their values provably fit an integer `id` and 32-bit coordinates (Decision 9.3); differential tests against node:sqlite show the converted values replay guards against.
-- [ ] External content as Decision 7.2 states: the source checked at reads and writes, and the dependency recorded for SQV-07.
+- [x] External content as Decision 7.2 states: the source checked at reads and writes, and the dependency recorded for SQV-07.
+      Status (2026-12-27): done with the `fts5vocab`/`fts4aux` check (SQV-05-2); [records](../../libs/sqlite/DEVELOPMENT.md#virtual-tables-adr-0077-decisions-6-to-8).
 - [ ] Cost preview items for FTS writes where ADR 0049 Decision 7 has a matching item (Decision 9.4).
 
 **Acceptance:** the coverage report shows `Full-text MATCH on a table name`, `fts5vocab` and `fts4aux` modelled, and `Virtual tables` at 100% modelled. Data-flow tests cover an FTS5 read with `MATCH` and `rank`, an FTS5 command insert, an R*Tree write that needs a guard, and a write to an unknown module.

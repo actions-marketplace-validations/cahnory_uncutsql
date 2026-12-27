@@ -19,6 +19,7 @@ import type {
   WithClause,
 } from "./codecs/query/types.ts";
 import { foldIdentifier } from "./schema-identity.ts";
+import type { ExternalContent, VocabularySource } from "./virtual-tables.ts";
 
 /** A table, view or system relation, as a statement reads it. Names are folded. */
 export type Relation =
@@ -32,6 +33,8 @@ export type Relation =
       readonly columns: readonly string[] | undefined;
       /** `content=''`. */
       readonly contentless: boolean;
+      /** The external content, which each read and write of the table reads. */
+      readonly external?: ExternalContent;
       /** The columns that only their name reaches. */
       readonly hidden: readonly string[];
       readonly kind: "virtual";
@@ -40,6 +43,8 @@ export type Relation =
       readonly readsAnyTable: boolean;
       readonly rowid: boolean;
       readonly schema: string;
+      /** The FTS table that each read looks up. */
+      readonly searched?: VocabularySource;
     }
   /** A shadow table: known columns, rows that its module writes (ADR 0077 Decision 6.3). */
   | {
@@ -307,6 +312,8 @@ const resolver = (
   watch?: WatchedColumn,
 ) => {
   const bound = new Set<unknown>();
+  /** A view or trigger body is not run: what its virtual tables name is not looked up. */
+  let inBody = false;
   /** The ORDER BY references that `observe` does not judge from the sources. */
   const ordering = new Set<unknown>();
   let problem: string | undefined;
@@ -527,8 +534,13 @@ const resolver = (
     const own = found.schema === undefined ? {} : { schema: found.schema };
     if (reads) {
       readTable({ name: folded, ...own });
-      // A shadow table's content follows from what its module reads.
-      opaque ||= (found.kind === "virtual" && found.readsAnyTable) || found.kind === "shadow";
+      opaque ||= readsUnknown(found);
+    }
+    if (found.kind === "virtual" && !inBody) {
+      moduleReads(found, env, new Set([`${found.schema}.${folded}`]));
+      if (reads) {
+        searchedTable(found, env);
+      }
     }
     return {
       ...own,
@@ -543,8 +555,102 @@ const resolver = (
         ...own,
       },
       view: found.kind === "view",
-      virtual: found.kind === "virtual" && found.readsAnyTable,
+      virtual: found.kind === "virtual" && readsUnknown(found),
     };
+  };
+
+  /**
+   * Whether a read of the relation may read tables that replay cannot tell. A shadow table's
+   * content follows from what its module reads.
+   */
+  const readsUnknown = (found: Relation) =>
+    found.kind === "shadow" || (found.kind === "virtual" && found.readsAnyTable && !found.external);
+
+  /**
+   * Each read and write of an FTS table with external content reads the source, which must have
+   * the columns it names (ADR 0077 Decision 7.2). `visited` holds the tables that led here.
+   */
+  const moduleReads = (
+    { external, module, schema }: Extract<Relation, { readonly kind: "virtual" }>,
+    env: Environment,
+    visited: ReadonlySet<string>,
+  ) => {
+    if (!external) {
+      return;
+    }
+    const { columns, rowid, source: name } = external;
+    const requested = { name, schema };
+    relations.push(requested);
+    // FTS3 and FTS4 have one message for what they cannot read.
+    const message = (reason: string) =>
+      `${env.verb}: ${module === "fts5" ? reason : "SQL logic error"}`;
+    const found = catalog.relation(name, schema);
+    if (found === undefined) {
+      fail({
+        code: "UndeclaredTable",
+        message: message(`no such table: ${schema}.${name}`),
+        relation: requested,
+      });
+      return;
+    }
+    readTable(requested);
+    opaque ||= readsUnknown(found);
+    if (found.kind === "virtual" && found.external) {
+      if (visited.has(`${schema}.${name}`)) {
+        fail({
+          code: "IncompatibleChange",
+          message: message("recursively defined fts5 content table"),
+        });
+        return;
+      }
+      moduleReads(found, env, new Set([...visited, `${schema}.${name}`]));
+    }
+    const source: Source = {
+      columns: found.kind === "view" ? view(found.view, found.schema, env) : found.columns,
+      ...(found.kind === "virtual" ? { hidden: found.hidden } : {}),
+      rowid: found.kind !== "view" && found.kind !== "opaque" && found.rowid,
+      table: requested,
+    };
+    const needed = [rowid, ...columns];
+    const missing = needed.find((column) => !has(source, column));
+    if (missing !== undefined) {
+      fail({
+        code: "UndeclaredColumn",
+        column: missing,
+        message: message(`no such column: T.${missing}`),
+        owner: requested,
+      });
+      return;
+    }
+    for (const column of needed) {
+      readColumn(source, column, env);
+    }
+  };
+
+  /** `fts5vocab` and `fts4aux` look their FTS table up at each read (ADR 0077 Decision 7.2). */
+  const searchedTable = (
+    found: Extract<Relation, { readonly kind: "virtual" }>,
+    env: Environment,
+  ) => {
+    if (!found.searched) {
+      return;
+    }
+    const { modules, schema = found.schema, table } = found.searched;
+    const requested = { name: table, schema };
+    relations.push(requested);
+    const target = catalog.relation(table, schema);
+    // The unknown part of an attached schema may have the table.
+    if (
+      target?.kind === "opaque" ||
+      (target?.kind === "virtual" && modules.includes(target.module))
+    ) {
+      return;
+    }
+    fail({
+      code: "UndeclaredTable",
+      message: `${env.verb}: ${found.module === "fts5vocab" ? `no such fts5 table: ${schema}.${table}` : "SQL logic error"}`,
+      ...(target === undefined ? { relation: requested } : {}),
+    });
   };
 
   const virtualSource = (
@@ -1233,6 +1339,7 @@ const resolver = (
    * lists or its UPDATE assigns; it resolves those of a conflict target.
    */
   const body = (value: SchemaBody) => {
+    inBody = true;
     const { schema } = value;
     if ("view" in value) {
       const { view: statement } = value;

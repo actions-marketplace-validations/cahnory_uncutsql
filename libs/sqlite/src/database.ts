@@ -105,10 +105,12 @@ import {
 } from "./virtual-modules.ts";
 import { isModuleRefusal } from "./virtual-modules/shared.ts";
 import {
+  externalContent,
   renamedVirtualTable,
   virtualReads,
   virtualTableModel,
   virtualTablesFromDatabaseSchema,
+  vocabularySource,
 } from "./virtual-tables.ts";
 
 /**
@@ -1480,6 +1482,40 @@ const structureBuilder = (
     return preferred === undefined ? found : [preferred];
   };
 
+  /**
+   * The FTS table that reads the relation as external content, or `column` of it. SQLite lets the
+   * source be dropped, renamed or changed and breaks the table, so replay refuses it by design
+   * (ADR 0077 Decision 7.2). A source in the unknown part of an attached schema is never refused.
+   */
+  const contentReader = (schema: string, name: string, column?: string) => {
+    if (isOpaque(key(schema, name))) {
+      return undefined;
+    }
+    // The tables that go with a virtual table are sources too, and readers among them go along.
+    const virtual = virtualTables.get(key(schema, name))?.model;
+    const names = [
+      name,
+      ...(virtual
+        ? [
+            ...createdShadowTables(virtual).map((item) => item.name),
+            ...alsoDropped({ catalog: schema, name }).map((item) => item.name),
+          ]
+        : []),
+    ];
+    return Array.from(virtualTables.values(), (entry) => entry.model).find((model) => {
+      const content = externalContent(model);
+      return (
+        content !== undefined &&
+        model.identity.catalog === schema &&
+        !names.includes(model.identity.name) &&
+        names.includes(content.source) &&
+        (column === undefined || content.rowid === column || content.columns.includes(column))
+      );
+    });
+  };
+  const readsAsContent = (reader: DatabaseVirtualTable, what = "it") =>
+    `virtual table ${reader.name} reads ${what} as external content`;
+
   const drop = (statement: DropStatement): readonly DiffDiagnostic[] => {
     const { code, kind, verb } = drops[statement._tag];
     const name = foldIdentifier(statement.name);
@@ -1563,6 +1599,11 @@ const structureBuilder = (
       // DROP TABLE drops a virtual table as it does a table.
       if (actual !== kind && !(kind === "a table" && actual === "a virtual table")) {
         return wrong(actual, found);
+      }
+      const reader =
+        kind === "a table" || kind === "a view" ? contentReader(found, name) : undefined;
+      if (reader) {
+        return fail("DependentObject", readsAsContent(reader), found);
       }
       if (actual === "a virtual table") {
         const owner = { catalog: found, name };
@@ -1913,6 +1954,10 @@ const structureBuilder = (
     ) {
       return fail("RelationNameCollision", "SQL logic error");
     }
+    const reader = contentReader(schema, foldIdentifier(statement.name));
+    if (reader) {
+      return fail("DependentObject", readsAsContent(reader));
+    }
     const after = renamed(identity, schema, statement.newName);
     const found =
       broken(schema, withShadows(relationNames), views, triggers) ??
@@ -2094,6 +2139,10 @@ const structureBuilder = (
     if (refusal) {
       return fail(refusal.code, refusal.reason);
     }
+    const reader = contentReader(schema, name, column);
+    if (reader) {
+      return fail("DependentObject", readsAsContent(reader, "this column"));
+    }
     const next = withoutColumn(
       entry.statement,
       entry.statement.columns.findIndex((item) => foldIdentifier(item.name) === column),
@@ -2199,6 +2248,10 @@ const structureBuilder = (
         "IncompatibleChange",
         "SQLite also reads the bare keyword as this column, which static replay cannot follow",
       );
+    }
+    const reader = to === from ? undefined : contentReader(schema, name, from);
+    if (reader) {
+      return fail("DependentObject", readsAsContent(reader, "this column"));
     }
     const rename: ColumnRename = { from, table: name, to: statement.newColumn };
     const bound = new Set<unknown>();
@@ -2473,10 +2526,14 @@ const structureBuilder = (
         const reads = virtualReads(virtual);
         const keys = (hidden: boolean) =>
           reads.columns?.filter((column) => column.hidden === hidden).map((column) => column.key);
+        const external = externalContent(virtual);
+        const searched = vocabularySource(virtual);
         return {
           columns: keys(false),
           contentless: reads.contentless,
+          ...(external ? { external } : {}),
           hidden: keys(true) ?? [],
+          ...(searched ? { searched } : {}),
           kind: "virtual",
           module: virtual.module,
           readsAnyTable: reads.readsAnyTable,

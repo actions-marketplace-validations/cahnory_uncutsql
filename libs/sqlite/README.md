@@ -143,10 +143,17 @@ a parse error at its position.
   | `dbstat`             | its ten statistics, [`schema`], [`aggregate`]                                                             |
 
 - FTS5 column names, options and built-in tokenizers (`unicode61`, `ascii`, `porter`, `trigram`)
-  are read, and the hidden `<table>` and `rank` columns are known. The content of an external
-  `content=` source is not checked.
+  are read, and the hidden `<table>` and `rank` columns are known.
 - FTS3 and FTS4 ignore column types. An `fts4` table with `content=` and no column takes the columns
-  of that source, which must exist. The content is not checked otherwise.
+  of that source, which must exist at creation.
+- External content (`content=`, `content_rowid=`): every read and write of the FTS table needs the
+  source (a table, view or virtual table of the same schema) with the table's columns and the rowid
+  column (`rowid` by default; the `languageid=` column too). While the FTS table exists, you cannot
+  drop or rename the source, nor drop or rename one of these columns (table rebuilds included):
+  SQLite would accept it and break the table. Drop the FTS table first, change the source, then
+  create the FTS table again and run `INSERT INTO <table>(<table>) VALUES ('rebuild')`. SQLite also
+  accepts some statements over a missing source, such as an FTS5 `INSERT` or `MATCH`: they are
+  refused.
 - For other modules, the arguments are kept as written and the columns are not known: any column
   name is accepted.
 - Reads: an R*Tree `id` is an integer and its coordinates 32-bit floats or integers; FTS and
@@ -160,7 +167,8 @@ a parse error at its position.
   table is only read through `MATCH`, without its declared columns, `snippet` or `offsets`
   (`SQL logic error`).
 - `dbstat`, `fts5vocab`, `fts4aux` and `fts3tokenize` are read-only: `INSERT`, `UPDATE` and
-  `DELETE` are refused. The FTS table that `fts5vocab` or `fts4aux` names is not checked.
+  `DELETE` are refused. The FTS table that `fts5vocab` or `fts4aux` names must exist when the table
+  is read, not when it is created.
 
 - `DROP TABLE` drops it. `ALTER TABLE … RENAME TO` works for the modules SQLite ships.
 - Other `ALTER TABLE` forms, `CREATE INDEX` and `CREATE TRIGGER` on it are refused, as SQLite

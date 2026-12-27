@@ -11,7 +11,9 @@ import type { CreateVirtualTable, ModuleArgument } from "./codecs/create-virtual
 import { foldIdentifier, tableIdentity } from "./schema-identity.ts";
 import { semanticValue } from "./schema-value.ts";
 import { knownModule } from "./virtual-modules.ts";
+import type { Fts3Definition } from "./virtual-modules/fts3.ts";
 import type { Fts5Definition } from "./virtual-modules/fts5.ts";
+import type { VocabularyDefinition } from "./virtual-modules/full-text-tools.ts";
 import { isModuleRefusal } from "./virtual-modules/shared.ts";
 import type {
   ColumnsOf,
@@ -133,6 +135,63 @@ export const virtualReads = (model: DatabaseVirtualTable): VirtualReads => {
             .map((column) => foldIdentifier(column.name))
         : [],
   };
+};
+
+/** The external content that an FTS table names (ADR 0077 Decision 7.2). Names are folded. */
+export interface ExternalContent {
+  /** The columns that the source must have, the rowid one aside. */
+  readonly columns: readonly string[];
+  readonly rowid: string;
+  /** A relation of the FTS table's schema. */
+  readonly source: string;
+}
+
+export const externalContent = (model: DatabaseVirtualTable): ExternalContent | undefined => {
+  const { module } = model;
+  if (module !== "fts3" && module !== "fts4" && module !== "fts5") {
+    return undefined;
+  }
+  const { columns, content, contentRowid, languageid } = model.definition as unknown as Partial<
+    Fts5Definition & Fts3Definition
+  >;
+  // An empty `content` is a contentless table.
+  if (!content) {
+    return undefined;
+  }
+  const names =
+    module === "fts5"
+      ? (columns as Fts5Definition["columns"]).map((column) => column.name)
+      : [
+          ...(model.columns?.filter((column) => !column.hidden).map((column) => column.name) ?? []),
+          ...(languageid === undefined ? [] : [languageid]),
+        ];
+  return {
+    columns: names.map(foldIdentifier),
+    rowid: contentRowid ?? "rowid",
+    source: foldIdentifier(content),
+  };
+};
+
+/** The FTS table that `fts5vocab` or `fts4aux` names, which SQLite looks up at each read. */
+export interface VocabularySource {
+  /** The modules that the table may be of. */
+  readonly modules: readonly string[];
+  /** Absent for the schema of the virtual table that names it. */
+  readonly schema?: string;
+  readonly table: string;
+}
+
+export const vocabularySource = ({
+  definition,
+  module,
+}: DatabaseVirtualTable): VocabularySource | undefined => {
+  const modules =
+    module === "fts5vocab" ? ["fts5"] : module === "fts4aux" ? ["fts3", "fts4"] : undefined;
+  if (!modules) {
+    return undefined;
+  }
+  const { schema, table } = definition as unknown as VocabularyDefinition;
+  return { modules, ...(schema === undefined ? {} : { schema }), table };
 };
 
 /** The arguments that `fromDatabaseSchema` writes; `undefined` when the definition has none. */

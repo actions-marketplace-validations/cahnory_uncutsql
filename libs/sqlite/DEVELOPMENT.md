@@ -232,6 +232,15 @@ Statements that parse but that `toDatabaseSchema` refuses, by core code
   finds, whatever the schema of the new object. Protection is per schema.
 - A read of a shadow table has its columns, is `opaque` and has `Opaque` rows (relation kind
   `shadow`).
+- References in arguments (Decision 7.2), `tests/virtual-table-references.test.ts` (node:sqlite
+  3.54.1). `externalContent` (`virtual-tables.ts`) gives the source, its columns and rowid column;
+  `generate` is to order and recreate by it. `vocabularySource` gives the table of `fts5vocab` and
+  `fts4aux`. `data-resolution.ts` checks both for data statements only, never for view or trigger
+  bodies, which SQLite does not run on creation or `ALTER`. A source may be a table, view or virtual
+  table; messages are SQLite's (`fts3`/`fts4`: `SQL logic error`). The source's columns are reads.
+  `database.ts` refuses `DROP`, `RENAME TO`, `DROP COLUMN` and `RENAME COLUMN` of what an FTS table
+  names (`contentReader`). Not checked: a write that a trigger makes to an FTS table whose source is
+  missing.
 - SQLite 3.54.1 keeps protecting a user's table with a reserved name after `DROP TABLE` of the
   virtual table until the schema is read again; replay does not follow this.
 - `definition` is what a known module read, and otherwise `{ arguments }`, the `ModuleToken`s. `USING m` and `USING m()` have no tokens:
@@ -1468,9 +1477,9 @@ structure before it (`src/data-flow.ts`). `sqliteModel` provides it, so libSQL a
   `src/phases.ts`, which also orders added columns).
 - Reads of virtual tables (ADR 0077 Decisions 7 and 9.1): a known module's table lowers as a table
   with its visible columns (`readableTable` in `database.ts`: no key but the R\*Tree `id`, 32-bit
-  `domains` for coordinates, unstored contentless `fts5` columns as `Null`). `dbstat`, external
-  content and unknown modules read every table. A call form with arguments is `Filtered` by an
-  `OpaqueCondition`.
+  `domains` for coordinates, unstored contentless `fts5` columns as `Null`). `dbstat` and unknown
+  modules read every table; an external-content table reads itself and its source, with `Opaque`
+  rows in a query. A call form with arguments is `Filtered` by an `OpaqueCondition`.
 - Full-text rules (`data-resolution.ts`): each source column has a mark that follows it through
   subqueries, views, `WITH` and compound queries. `MATCH` and the auxiliary functions are refused
   only on a marked-as-other column, or on another expression when every source is known. R\*Tree
