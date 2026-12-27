@@ -338,8 +338,7 @@ Limits:
   migration's `SET LOCAL`.
 - In `adopt` and `compact`, which replay migrations in one transaction, `SET CONSTRAINTS` lasts
   into the following migrations.
-- The clustering index of a table is not read back: a schema file that declares it (`CLUSTER ON`)
-  fails verification.
+- The clustering index of a table is not read back, so a change made by hand is not reported as drift.
 
 ## Extract an existing database
 

@@ -110,18 +110,18 @@ test("every maintenance step runs after COMMIT and replays", { skip: server.skip
           "ANALYZE",
           "CLUSTER public.p USING p_a",
           "CLUSTER public.m USING m_a",
+          "CLUSTER public.t USING t_a",
           "CLUSTER",
           "REINDEX TABLE public.p",
           "REINDEX SCHEMA public",
         ],
       ),
     ];
-    // A table's clustering index is not read back: the table is dropped before the verification.
-    const all = [...sources, migration(3, ["DROP TABLE public.p"])];
-    assert.deepEqual((await apply(target, all)).appliedIds, [1, 2, 3]);
+    assert.deepEqual((await apply(target, sources)).appliedIds, [1, 2]);
     assert.deepEqual(await progressRows(client), []);
-    assert.deepEqual(await clusteredIndexes(client), ["m_a"]);
-    await replaysAs(client, all);
+    assert.deepEqual(await clusteredIndexes(client), ["m_a", "p1_a_idx", "p2_a_idx", "t_a"]);
+    await replaysAs(client, sources);
+    assert.deepEqual((await apply(target, sources)).appliedIds, []);
   }),
 );
 

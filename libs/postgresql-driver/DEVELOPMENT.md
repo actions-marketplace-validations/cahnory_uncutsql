@@ -1183,7 +1183,9 @@ replayed; every refused form of Decision 13.2), `tests/allowlist-forms.native.te
 share are in `tests/migrations.ts`.
 
 Known limit: replay records a table's clustering index (`CLUSTER … USING`, `CLUSTER ON`) and
-`inspect` does not read it, so verification fails when the schema files declare it.
+`inspect` does not read it, so `canonicalizeDesired` removes `postgresql:clusterOn` from the tables
+of the desired model (not from materialized views) before the comparison; limit: a change made by
+hand is not reported as drift.
 
 Each statement after `COMMIT` is parsed the same way and classified by `stepOutcome` (`src/step.ts`,
 ADR 0075 planner decision Y1), under the same reserved names (`__uncutsql_progress` included). The

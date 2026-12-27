@@ -154,6 +154,21 @@ native("adopting at the last migration verifies the desired model", async () => 
   });
 });
 
+native("adopting at the last migration accepts a declared CLUSTER ON", async () => {
+  const clustered = `${withEmail}
+  ALTER TABLE public.accounts CLUSTER ON accounts_email_idx;`;
+  const { migrations, models } = generate(accounts, withEmail, clustered);
+  const plainClustered = `${plainSecond}
+  ALTER TABLE accounts CLUSTER ON accounts_email_idx;`;
+  await withPlainDatabase(plainClustered, async (client, url) => {
+    await Effect.runPromise(adopt(url, migrations, models[2]!));
+    assert.deepEqual(
+      (await historyRows(client)).map((row) => row["id"]),
+      [1, 2, 3],
+    );
+  });
+});
+
 native("a root baseline is adopted from its own ID", async () => {
   const { migrations } = generate(withEmail);
   const baseline: MigrationSource = {

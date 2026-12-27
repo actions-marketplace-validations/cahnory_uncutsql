@@ -1955,8 +1955,9 @@ are current limits.
   `extract` lists
   the storage parameters, replica identity and clustering it finds as unsupported and
   writes their object without them; it does not see a table's access method. `drift` and `apply` do
-  not see a change of these or of the access method. So `apply` cannot verify a migration that sets
-  one of these properties or that leaves a table the driver refuses. `DETACH PARTITION … CONCURRENTLY` and `FINALIZE` are refused by the
+  not see a change of these or of the access method. So `apply` does not compare one of these
+  properties with the database after a migration sets it, and it cannot verify a migration that
+  leaves a table the driver refuses. `DETACH PARTITION … CONCURRENTLY` and `FINALIZE` are refused by the
   script check before anything runs, and `CREATE INDEX CONCURRENTLY` stays a step after `COMMIT`.
 
 ### Enum migrations

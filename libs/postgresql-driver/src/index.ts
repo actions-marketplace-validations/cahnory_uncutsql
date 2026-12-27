@@ -82,6 +82,7 @@ import {
   leftoverRelations,
   leftoversOf,
   resumption,
+  withoutOption,
 } from "./progress.ts";
 import type { DetachState, ObjectName, ProgressState, StepTarget } from "./progress.ts";
 import { checkPrefix, redacted, replay, replayScripts, withReplayDatabase } from "./replay.ts";
@@ -209,9 +210,21 @@ const differenceLines = (actual: CatalogFingerprint, expected: CatalogFingerprin
   return lines.map((line) => `\n  ${line}`).join("");
 };
 
-/** The canonical form of the model that apply and adopt verify against. */
+/**
+ * The canonical form of the model that apply and adopt verify against. A table's `CLUSTER ON` is
+ * dropped: replay records it, but inspection does not read a table's clustering index, so it would
+ * always differ. A materialized view keeps its option, which inspection reads.
+ */
 const canonicalizeDesired = (desired: DatabaseSchema) =>
   canonicalDatabaseSchema(desired).pipe(
+    Effect.map((canonical) => ({
+      ...canonical,
+      tables: canonical.tables.map((table) => {
+        const kept = withoutOption(table, "postgresql:clusterOn");
+        // A canonical table always has its options, empty or not, as inspection gives them.
+        return { ...kept, options: kept.options ?? {} };
+      }),
+    })),
     Effect.mapError(
       (error) => new PostgresExecutionError({ message: `Invalid desired model: ${error.message}` }),
     ),

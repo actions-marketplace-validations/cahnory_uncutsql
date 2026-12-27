@@ -325,7 +325,7 @@ const includes = (names: readonly ObjectName[], name: string, schema: string): b
   names.some((item) => same(item, { name, schema }));
 
 /** `item` without the option `key`; emptied options are removed, as inspection does. */
-const withoutOption = <T extends DatabaseIndex | DatabaseTable | DatabaseView>(
+export const withoutOption = <T extends DatabaseIndex | DatabaseTable | DatabaseView>(
   item: T,
   key: string,
 ): T => {

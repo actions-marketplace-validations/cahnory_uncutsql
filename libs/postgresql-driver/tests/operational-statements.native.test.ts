@@ -231,8 +231,16 @@ native("NOTIFY reaches a listener only when its migration commits", async (clien
   assert.deepEqual(await drain(), ["control"]);
 });
 
+/** The clustering index of each table or materialized view, by name. */
+const clusteredIndexes = (client: pg.Client) =>
+  rows(
+    client,
+    `SELECT c.relname::text AS name FROM pg_index x JOIN pg_class c ON c.oid = x.indexrelid
+    WHERE x.indisclustered ORDER BY 1`,
+  );
+
 native("apply runs ANALYZE, CLUSTER and REINDEX", async (client, url) => {
-  await applied(url, [
+  const sources = [
     source(
       1,
       "CREATE TABLE public.account (id integer)",
@@ -241,12 +249,27 @@ native("apply runs ANALYZE, CLUSTER and REINDEX", async (client, url) => {
       "ANALYZE public.account",
       "CLUSTER public.account USING account_id",
       "REINDEX TABLE public.account",
-      // Inspection does not read a table's clustering index (README), so the migration drops it.
-      "ALTER TABLE public.account SET WITHOUT CLUSTER",
     ),
-  ]);
+  ];
+  await applied(url, sources);
   // `CLUSTER` rewrote the table in the order of the index.
   assert.deepEqual(await rows(client, "SELECT id FROM public.account"), [{ id: 1 }, { id: 2 }]);
+  assert.deepEqual(await clusteredIndexes(client), [{ name: "account_id" }]);
+  await replaysAs(client, url, sources);
+});
+
+native("a table's CLUSTER ON applies and verifies", async (client, url) => {
+  const sources = [
+    source(
+      1,
+      "CREATE TABLE public.account (id integer)",
+      "CREATE INDEX account_id ON public.account (id)",
+    ),
+    source(2, "ALTER TABLE public.account CLUSTER ON account_id"),
+  ];
+  await applied(url, sources);
+  assert.deepEqual(await clusteredIndexes(client), [{ name: "account_id" }]);
+  await replaysAs(client, url, sources);
 });
 
 const subscription =
