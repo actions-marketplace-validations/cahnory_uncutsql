@@ -61,8 +61,13 @@ it in place.
 - Migrations must come from `uncutsql generate` or `uncutsql finalize`: the driver runs the
   statements between the script's single `BEGIN` and `COMMIT`, and refuses those it does not
   expect, such as a `ROLLBACK` of the whole transaction, a `PRAGMA` other than the
-  foreign-key ones, or a statement on the `__uncutsql_migrations` table. Savepoints
+  foreign-key ones (and the two reads below), or a statement on the `__uncutsql_migrations` table. Savepoints
   (`SAVEPOINT`, `RELEASE`, `ROLLBACK TO`) are allowed inside the body.
+- Virtual tables of SQLite's modules (FTS3, FTS4, FTS5, R*Tree, Geopoly, `dbstat` and the others)
+  are applied, adopted and extracted; their shadow tables are left out. An index on a shadow table
+  is reported as not supported yet. A migration that runs `automerge` on an FTS3 table is refused.
+  `PRAGMA page_size` and `PRAGMA data_version` without a value are accepted, because the modules
+  read them.
 - Attached databases are checked but not run. `uncutsql check`, `generate` and `verify` accept a
   migration with `ATTACH` or `DETACH`; the commands that run it on SQLite (`apply`, `up`, `down`,
   `adopt`, `compact`) refuse it before any of its statements runs, with the statement's number:

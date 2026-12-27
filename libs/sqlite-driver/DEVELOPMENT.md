@@ -25,7 +25,32 @@ are never skipped.
 
 `tests/replay-native.test.ts` compares static replay of generated files (`Dialect.parse` and
 `toDatabaseSchema`) with the model the driver reads back after replaying them in memory
-(`adopt`), by `diffStructures` ([ADR 0036](../../docs/adr/0036-script-semantics.md)).
+(`adopt`), by `diffStructures` ([ADR 0036](../../docs/adr/0036-script-semantics.md)). Virtual table
+scripts are written by hand there, since `generate` does not write virtual tables yet.
+
+## Virtual tables
+
+[ADR 0077 Decision 11](../../docs/adr/0077-sqlite-attached-and-virtual-tables.md#decision-11--driver).
+
+**Inspection** (`listObjects` in `src/index.ts`, so every profile has it): a table is left out when
+`pragma_table_list` calls it `shadow` and `createdShadowTables` of `@uncutsql/sqlite` names it for a
+virtual table of the same schema. The virtual tables are first read with the other tables, without
+any `shadow` one. Ordinary tables are read before virtual tables (in creation order), so that a user
+table holding a reserved name the module does not create stays accepted; views, indexes and triggers
+follow. An index on a shadow table is read and fails with replay's `NotModelledYet`.
+
+Known limit: `_stat` of an `fts3` table exists only after an `automerge` command, which
+`createdShadowTables` does not list, so it is inspected as a user table and the migration that runs
+the command fails verification. `fts4` is not affected.
+
+**Apply**: the modules run their own statements under the authorizer. On SQLite 3.54.1, creating,
+writing, searching, renaming and dropping a table of each of the ten modules needs two pragmas
+beyond the script's own, allowed as reads without a value inside the body:
+
+| Pragma         | Read by                                         |
+| -------------- | ----------------------------------------------- |
+| `page_size`    | `fts3`, `fts4`, `rtree`, `rtree_i32`, `geopoly` |
+| `data_version` | `fts5`, `fts5vocab`                             |
 
 ## Profile seam
 

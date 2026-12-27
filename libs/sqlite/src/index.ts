@@ -269,6 +269,8 @@ export type {
 } from "./database.ts";
 export type { SqliteProfileGrammar } from "./profile-codecs.ts";
 
+export { createdShadowTables } from "./virtual-modules.ts";
+export type { ShadowTable } from "./virtual-modules.ts";
 export { dialect } from "./dialect.ts";
 export { sqliteStatementEditor } from "./edit-statements.ts";
 export type { EditableGrammar } from "./edit-statements.ts";

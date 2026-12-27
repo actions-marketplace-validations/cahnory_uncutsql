@@ -43,6 +43,9 @@ const checkRunnable = (sql: string): Effect.Effect<void, SqliteExecutionError> =
   return Effect.void;
 };
 
+/** The pragmas that SQLite's virtual table modules read while they run a statement. */
+const modulePragmas: ReadonlySet<string | undefined> = new Set(["data_version", "page_size"]);
+
 /** Execute the body of one transaction script inside a driver-owned transaction. */
 export const executeScriptBody = (
   database: DatabaseSync,
@@ -87,7 +90,9 @@ export const executeScriptBody = (
         // `ADD COLUMN` on a STRICT table makes SQLite check the rows with `quick_check`.
         if (
           phase === "body" &&
-          (name === "foreign_key_check" || (name === "quick_check" && altersTable))
+          (name === "foreign_key_check" ||
+            (name === "quick_check" && altersTable) ||
+            (second === null && modulePragmas.has(name)))
         ) {
           return constants.SQLITE_OK;
         }

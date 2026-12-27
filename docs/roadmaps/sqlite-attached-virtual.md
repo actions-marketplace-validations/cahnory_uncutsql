@@ -55,17 +55,17 @@ Accepted with ADR 0077 at SQV-01:
 
 ## Milestones
 
-| ID     | Owner            | Depends on     | Deliverable                                                                      | Relative effort | Status     |
-| ------ | ---------------- | -------------- | -------------------------------------------------------------------------------- | --------------- | ---------- |
-| SQV-01 | Docs             | —              | ADR 0077 accepted, open questions answered, native checks, speed budget          | Low             | ✅ Done    |
-| SQV-02 | SQLite / harness | SQV-01         | Attached schemas in replay; one-document setups; driver message                  | Medium–high     | ✅ Done    |
-| SQV-03 | Core / SQLite    | SQV-01         | The virtual table object in replay; shadow names; unknown modules                | Medium          | ✅ Done    |
-| SQV-04 | SQLite           | SQV-03         | Known modules: arguments, columns, hidden columns, refusals                      | Medium–high     | ✅ Done    |
-| SQV-05 | SQLite           | SQV-02, SQV-04 | Queries and data flows over virtual tables: `MATCH`, hidden columns, writes, fit | Medium–high     | ✅ Done    |
-| SQV-06 | Driver           | SQV-04         | Inspection, `adopt`, `extract`, `compact` with virtual tables; native comparison | Medium          | ⏳ Pending |
-| SQV-07 | Core / SQLite    | SQV-05, SQV-06 | `diff` and `generate` of virtual tables                                          | High            | ⏳ Pending |
-| SQV-08 | Codegen          | SQV-05         | Semantic relations and generators for virtual tables                             | Medium          | ⏳ Pending |
-| SQV-09 | Harness / all    | SQV-02..08     | Rejection probes, 100%, D1 and libSQL, documentation, release                    | Medium          | ⏳ Pending |
+| ID     | Owner            | Depends on     | Deliverable                                                                      | Relative effort | Status         |
+| ------ | ---------------- | -------------- | -------------------------------------------------------------------------------- | --------------- | -------------- |
+| SQV-01 | Docs             | —              | ADR 0077 accepted, open questions answered, native checks, speed budget          | Low             | ✅ Done        |
+| SQV-02 | SQLite / harness | SQV-01         | Attached schemas in replay; one-document setups; driver message                  | Medium–high     | ✅ Done        |
+| SQV-03 | Core / SQLite    | SQV-01         | The virtual table object in replay; shadow names; unknown modules                | Medium          | ✅ Done        |
+| SQV-04 | SQLite           | SQV-03         | Known modules: arguments, columns, hidden columns, refusals                      | Medium–high     | ✅ Done        |
+| SQV-05 | SQLite           | SQV-02, SQV-04 | Queries and data flows over virtual tables: `MATCH`, hidden columns, writes, fit | Medium–high     | ✅ Done        |
+| SQV-06 | Driver           | SQV-04         | Inspection, `adopt`, `extract`, `compact` with virtual tables; native comparison | Medium          | 🚧 In progress |
+| SQV-07 | Core / SQLite    | SQV-05, SQV-06 | `diff` and `generate` of virtual tables                                          | High            | ⏳ Pending     |
+| SQV-08 | Codegen          | SQV-05         | Semantic relations and generators for virtual tables                             | Medium          | ⏳ Pending     |
+| SQV-09 | Harness / all    | SQV-02..08     | Rejection probes, 100%, D1 and libSQL, documentation, release                    | Medium          | ⏳ Pending     |
 
 ```mermaid
 flowchart TD
@@ -80,7 +80,7 @@ flowchart TD
     classDef done fill:#d3f9d8,stroke:#2b8a3e,color:#1b4332
     classDef active fill:#fff3bf,stroke:#e67700,color:#5c3c00
     class V1,V2,V3,V4,V5 done
-    class V7 active
+    class V6,V7 active
 ```
 
 Green nodes are done, yellow nodes are in progress. The task that starts a milestone marks it in progress, and the task that ticks its last checklist item marks it done.
@@ -174,10 +174,12 @@ Status (2026-12-27): SQV-04 done.
 
 ### SQV-06 — Inspection, `adopt`, `extract`, `compact` with virtual tables; native comparison
 
-- [ ] Inspection leaves out the shadow tables of known modules, from `pragma_table_list` (`type = 'shadow'`) and the dialect's shadow table list, and reads each `CREATE VIRTUAL TABLE` into the model (ADR 0077 Decision 11.2); an unknown module's shadow tables as SQV-01 found and Decision 8.3 states.
+- [x] Inspection leaves out the shadow tables of known modules, from `pragma_table_list` (`type = 'shadow'`) and the dialect's shadow table list, and reads each `CREATE VIRTUAL TABLE` into the model (ADR 0077 Decision 11.2); an unknown module's shadow tables as SQV-01 found and Decision 8.3 states.
+      Status (2026-12-27): done, except `_stat` of an `fts3` table after `automerge`; [records](../../libs/sqlite-driver/DEVELOPMENT.md#virtual-tables).
 - [ ] `adopt`, `extract` and `compact` with virtual tables: no row copy of shadow tables; ordinary FTS rows copied from the virtual table, external content restored with `'rebuild'`; `compact` refuses a contentless FTS table that holds rows (ADR 0077 Decision 11.2).
-- [ ] `CREATE VIRTUAL TABLE` runs in the migration transaction for each known module (Decision 11.3).
-- [ ] Conformance fixtures with one virtual table per known module, external content, `temp`, rename and drop; `libs/sqlite-driver/tests/replay-native.test.ts` compares static replay with the inspected model on each (Decision 11.4).
+- [x] `CREATE VIRTUAL TABLE` runs in the migration transaction for each known module (Decision 11.3).
+- [x] Conformance fixtures with one virtual table per known module, external content, `temp`, rename and drop; `libs/sqlite-driver/tests/replay-native.test.ts` compares static replay with the inspected model on each (Decision 11.4).
+      Status (2026-12-27): done with hand-written scripts in `replay-native.test.ts`, since `generate` refuses virtual tables until SQV-07.
 
 **Acceptance:** a live database with FTS5, FTS4, R*Tree, geopoly and dbstat tables inspects, adopts, extracts and compacts with no drift reported; the native comparison passes on the new fixtures.
 **Depends on:** SQV-04
