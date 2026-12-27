@@ -55,17 +55,17 @@ Accepted with ADR 0077 at SQV-01:
 
 ## Milestones
 
-| ID     | Owner            | Depends on     | Deliverable                                                                      | Relative effort | Status     |
-| ------ | ---------------- | -------------- | -------------------------------------------------------------------------------- | --------------- | ---------- |
-| SQV-01 | Docs             | —              | ADR 0077 accepted, open questions answered, native checks, speed budget          | Low             | ✅ Done    |
-| SQV-02 | SQLite / harness | SQV-01         | Attached schemas in replay; one-document setups; driver message                  | Medium–high     | ✅ Done    |
-| SQV-03 | Core / SQLite    | SQV-01         | The virtual table object in replay; shadow names; unknown modules                | Medium          | ✅ Done    |
-| SQV-04 | SQLite           | SQV-03         | Known modules: arguments, columns, hidden columns, refusals                      | Medium–high     | ✅ Done    |
-| SQV-05 | SQLite           | SQV-02, SQV-04 | Queries and data flows over virtual tables: `MATCH`, hidden columns, writes, fit | Medium–high     | ✅ Done    |
-| SQV-06 | Driver           | SQV-04         | Inspection, `adopt`, `extract`, `compact` with virtual tables; native comparison | Medium          | ✅ Done    |
-| SQV-07 | Core / SQLite    | SQV-05, SQV-06 | `diff` and `generate` of virtual tables                                          | High            | ⏳ Pending |
-| SQV-08 | Codegen          | SQV-05         | Semantic relations and generators for virtual tables                             | Medium          | ⏳ Pending |
-| SQV-09 | Harness / all    | SQV-02..08     | Rejection probes, 100%, D1 and libSQL, documentation, release                    | Medium          | ⏳ Pending |
+| ID     | Owner            | Depends on     | Deliverable                                                                      | Relative effort | Status         |
+| ------ | ---------------- | -------------- | -------------------------------------------------------------------------------- | --------------- | -------------- |
+| SQV-01 | Docs             | —              | ADR 0077 accepted, open questions answered, native checks, speed budget          | Low             | ✅ Done        |
+| SQV-02 | SQLite / harness | SQV-01         | Attached schemas in replay; one-document setups; driver message                  | Medium–high     | ✅ Done        |
+| SQV-03 | Core / SQLite    | SQV-01         | The virtual table object in replay; shadow names; unknown modules                | Medium          | ✅ Done        |
+| SQV-04 | SQLite           | SQV-03         | Known modules: arguments, columns, hidden columns, refusals                      | Medium–high     | ✅ Done        |
+| SQV-05 | SQLite           | SQV-02, SQV-04 | Queries and data flows over virtual tables: `MATCH`, hidden columns, writes, fit | Medium–high     | ✅ Done        |
+| SQV-06 | Driver           | SQV-04         | Inspection, `adopt`, `extract`, `compact` with virtual tables; native comparison | Medium          | ✅ Done        |
+| SQV-07 | Core / SQLite    | SQV-05, SQV-06 | `diff` and `generate` of virtual tables                                          | High            | 🔄 In progress |
+| SQV-08 | Codegen          | SQV-05         | Semantic relations and generators for virtual tables                             | Medium          | ⏳ Pending     |
+| SQV-09 | Harness / all    | SQV-02..08     | Rejection probes, 100%, D1 and libSQL, documentation, release                    | Medium          | ⏳ Pending     |
 
 ```mermaid
 flowchart TD
@@ -187,6 +187,8 @@ Status 2026-12-27: done, with the milestone review's replay corrections (SQV-02-
 **Design:** ADR 0077 Decision 11; ADR 0036 (S3-5 native comparison).
 
 ### SQV-07 — `diff` and `generate` of virtual tables
+
+Status (2026-12-27): in progress; planner decisions A to G are in [ADR 0077, Decisions recorded at SQV-07](../adr/0077-sqlite-attached-and-virtual-tables.md#decisions-recorded-at-sqv-07). Implementation not started.
 
 - [x] `diff` compares virtual tables by identity, `module` and `definition` (ADR 0077 Decision 10.1).
 - [ ] `generate` writes an added virtual table after the relations its arguments name, and a removed one with the data question of a dropped table (`TableDataLoss`) (Decision 10.2).
