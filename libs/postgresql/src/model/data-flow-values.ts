@@ -33,6 +33,8 @@ import { visibleOperators } from "./operators.ts";
 import { mapChildren } from "./query-nodes.ts";
 import { emptyScope, fromLevel, lookupColumn, originsOf } from "./scopes.ts";
 import type { Entry, Scope } from "./scopes.ts";
+import { dependsOnSettings } from "./value-settings.ts";
+import type { ValueSettings } from "./value-settings.ts";
 
 export const dataTypeOf = (type: unknown): DataType | undefined =>
   Result.getOrUndefined(toDataType(type as Parameters<typeof toDataType>[0]));
@@ -355,6 +357,8 @@ export interface ValueContext {
   readonly schema: DatabaseSchema;
   /** The table whose row the expression reads. */
   readonly scoped?: ScopedTable | undefined;
+  /** The settings that differ from their start value; absent when none does. */
+  readonly settings?: ValueSettings | undefined;
 }
 
 interface Typed {
@@ -576,7 +580,7 @@ const functionValue = (
   // What PostgreSQL's signatures add to core's function table (ADR 0048 Decision 7): neither
   // conversion can fail.
   const signature = (value: ValueExpression, from: DataType, to: DataType) =>
-    converted(value, from, to, "implicit", context.schema, false);
+    converted(value, from, to, "implicit", context.schema, false, context.settings);
   // `upper` and `lower` can lengthen a value, so their argument keeps no length bound.
   const lengthens = found.core === "lower" || found.core === "upper";
   const result = call(
@@ -613,7 +617,18 @@ const castValue = (
       ? { type: textType, value: stated(inner, textType, context.schema) }
       : lowered(inner, context);
   if (found?.value) {
-    return { type, value: converted(found.value, found.type, type, "explicit", context.schema) };
+    return {
+      type,
+      value: converted(
+        found.value,
+        found.type,
+        type,
+        "explicit",
+        context.schema,
+        undefined,
+        context.settings,
+      ),
+    };
   }
   // An operand that is not modeled has no known type: the cast may raise or alter any value.
   const domain = typeDomain(type, context.schema);
@@ -658,7 +673,15 @@ const typedLiteralValue = (
   return (
     found && {
       type,
-      value: converted(found, textType, type, "explicit", context.schema),
+      value: converted(
+        found,
+        textType,
+        type,
+        "explicit",
+        context.schema,
+        undefined,
+        context.settings,
+      ),
     }
   );
 };
@@ -671,7 +694,10 @@ export const valueReads = (value: ValueExpression): readonly ColumnRef[] => [
   ...taggedNodes(value, "Opaque").flatMap((node) => node["reads"] as readonly ColumnRef[]),
 ];
 
-/** A `Convert` with PostgreSQL's failure behavior and the target's domain. */
+/**
+ * A `Convert` with PostgreSQL's failure behavior and the target's domain. One whose value follows
+ * a setting that differs from its start value has no domain and may fail or alter any value.
+ */
 export const converted = (
   value: ValueExpression,
   from: DataType,
@@ -679,6 +705,7 @@ export const converted = (
   kind: "explicit" | "implicit",
   schema: DatabaseSchema,
   mayError = !lossless(from, to),
+  settings?: ValueSettings,
 ): ValueExpression => {
   // A declared cast runs its own function, or its own conversion: opaque over its input, from which
   // no fit is proven (ADR 0073 Decision 5.3).
@@ -688,14 +715,22 @@ export const converted = (
       reads: valueReads(value),
     };
   }
-  const domain = typeDomain(to, schema);
+  const varies =
+    settings !== undefined &&
+    dependsOnSettings(
+      throughDomains(from, schema.domains),
+      throughDomains(to, schema.domains),
+      value._tag === "Literal" && typeof value.value === "string" ? value.value : undefined,
+      settings,
+    );
+  const domain = varies ? undefined : typeDomain(to, schema);
   return {
     _tag: "Convert",
     ...(domain ? { domain } : {}),
-    failure: silentlyAlters(from, to, kind) ? "garbage" : "error",
+    failure: varies || silentlyAlters(from, to, kind) ? "garbage" : "error",
     from: dataTypeLabel(from),
     kind,
-    mayError,
+    mayError: varies || mayError,
     to: dataTypeLabel(to),
     value,
   };
@@ -901,7 +936,15 @@ export const assignedValue = (
     return found.value;
   }
   return assignable(found.type, target, context.schema.casts)
-    ? converted(found.value, found.type, target, "implicit", context.schema)
+    ? converted(
+        found.value,
+        found.type,
+        target,
+        "implicit",
+        context.schema,
+        undefined,
+        context.settings,
+      )
     : undefined;
 };
 

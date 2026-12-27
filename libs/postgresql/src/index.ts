@@ -111,6 +111,12 @@ export { fromDatabaseSchema, toDatabaseSchema } from "./database.ts";
 export { builtinRoles } from "./model/builtin-catalog.ts";
 export type { ReplayOptions } from "./database.ts";
 export { dialect } from "./dialect.ts";
+export { makeObjectName } from "./migration/names.ts";
+export { maintenanceReach } from "./model/index-maintenance.ts";
+export type { MaintenanceReach } from "./model/index-maintenance.ts";
+export { settingEffects } from "./model/setting-changes.ts";
+export type { RoleSwitch, SettingChange, SettingEffects } from "./model/setting-changes.ts";
+export type { SettingRefusal } from "./model/setting-values.ts";
 export { restoreDefinitions, schemaParts } from "./extract.ts";
 export type {
   CollationProperties,
@@ -296,6 +302,65 @@ export type { RefreshMaterializedView } from "./codecs/refresh-materialized-view
 export type {
   Begin,
   Commit,
+  CommitPrepared,
+  CommitStatement,
+  PrepareTransaction,
+  Release,
+  Rollback,
+  RollbackPrepared,
+  RollbackStatement,
+  Savepoint,
+  SetConstraints,
+  SetSessionCharacteristics,
+  SetTransaction,
+  SetTransactionStatement,
+  TransactionMode,
+} from "./codecs/transaction.ts";
+export type {
+  CopyColumns,
+  CopyEndpoint,
+  CopyFrom,
+  CopyOptions,
+  CopyStatement,
+  CopyTo,
+} from "./codecs/copy.ts";
+export type {
+  CloseAllCursors,
+  CloseCursor,
+  CloseStatement,
+  DeclareCursor,
+  Fetch,
+  FetchDirection,
+} from "./codecs/cursor.ts";
+export type {
+  Analyze,
+  AnalyzeOptions,
+  Checkpoint,
+  Cluster,
+  Reindex,
+  ReindexKind,
+  Vacuum,
+  VacuumOptions,
+  VacuumTable,
+} from "./codecs/maintenance.ts";
+export type {
+  Discard,
+  DiscardTarget,
+  Listen,
+  Load,
+  Notify,
+  Unlisten,
+} from "./codecs/session-commands.ts";
+export type {
+  Deallocate,
+  DeallocateAll,
+  DeallocateStatement,
+  Execute,
+  PreparedCall,
+} from "./codecs/prepared.ts";
+export type { Call, Do } from "./codecs/routine-calls.ts";
+export type { Explain, ExplainableStatement, ExplainOptions } from "./codecs/explain.ts";
+export type {
   Insert,
   LockTable,
   Preparable,
@@ -413,14 +478,24 @@ export type { CreateForeignTable, DropForeignTable } from "./codecs/create-forei
 export type { AlterLargeObject } from "./codecs/large-object.ts";
 export type { DropOwned, ReassignOwned } from "./codecs/owned.ts";
 export type {
+  ResetAllSettings,
   ResetRole,
   ResetRoleStatement,
   ResetSessionAuthorization,
+  ResetSetting,
+  ResetSettingStatement,
   RoleSwitchScope,
   SetRole,
   SetRoleStatement,
   SetSessionAuthorization,
-} from "./codecs/session-role.ts";
+  SetSetting,
+  SetSettingStatement,
+  SettingValue,
+  ShowAllSettings,
+  ShowSetting,
+  ShowSettingStatement,
+  TimeZoneInterval,
+} from "./codecs/session-setting.ts";
 export type {
   AllColumnPrivileges,
   ClusterPrivilegeTarget,
@@ -538,7 +613,6 @@ export type {
   AlterRuleRename,
   CreateRule,
   DropRule,
-  Notify,
   RuleAction,
   RuleEvent,
 } from "./codecs/rule.ts";

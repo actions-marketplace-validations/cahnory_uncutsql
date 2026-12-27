@@ -840,9 +840,10 @@ export const relationSections: Section[] = [
       },
       {
         form: "CREATE TABLE … AS EXECUTE",
+        oneDocument: true,
         probes: ["CREATE TABLE rel_t AS EXECUTE rel_q", "CREATE TABLE rel_t AS EXECUTE rel_qp (1)"],
         reference: doc("createtableas"),
-        setup: "PREPARE rel_q AS SELECT 1 AS a; PREPARE rel_qp (integer) AS SELECT $1 AS a",
+        setup: "PREPARE rel_q AS SELECT 1 AS a; PREPARE rel_qp (integer) AS SELECT $1 AS a;",
       },
       {
         form: "CREATE TABLE … ( column_name [, ...] ) AS",

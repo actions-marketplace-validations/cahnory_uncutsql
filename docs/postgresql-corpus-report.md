@@ -9,8 +9,8 @@ A schema is accepted unchanged when its whole document parses and models. The ex
 | Kind    | Schemas | Accepted unchanged | Share | Extract round-trips | Extract omissions |
 | ------- | ------- | ------------------ | ----- | ------------------- | ----------------- |
 | ddl     | 10      | 5                  | 50.0% | 6                   | 3                 |
-| pg_dump | 5       | 0                  | 0.0%  | 0                   | 3                 |
-| overall | 15      | 5                  | 33.3% | 6                   | 6                 |
+| pg_dump | 5       | 2                  | 40.0% | 0                   | 3                 |
+| overall | 15      | 7                  | 46.7% | 6                   | 6                 |
 
 ## Blocking forms: DDL
 
@@ -18,13 +18,14 @@ Ranked by schemas blocked, then occurrences, then name. Environment forms are li
 
 | Rank | Form                              | Schemas | Occurrences |
 | ---- | --------------------------------- | ------- | ----------- |
-| 1    | `DO`                              | 4       | 115         |
+| 1    | `model: OpaqueStatement`          | 4       | 115         |
 | 2    | `model: UndeclaredType`           | 2       | 17          |
-| 3    | `model: UndeclaredOperatorClass`  | 1       | 14          |
-| 4    | `model: UndeclaredIndex`          | 1       | 2           |
-| 5    | `model: NameTooLong`              | 1       | 1           |
-| 6    | `model: UnboundSequenceReference` | 1       | 1           |
-| 7    | `model: UndeclaredTable`          | 1       | 1           |
+| 3    | `model: StatementAfterCommit`     | 1       | 36          |
+| 4    | `model: UndeclaredOperatorClass`  | 1       | 14          |
+| 5    | `model: UndeclaredIndex`          | 1       | 2           |
+| 6    | `model: NameTooLong`              | 1       | 1           |
+| 7    | `model: UnboundSequenceReference` | 1       | 1           |
+| 8    | `model: UndeclaredTable`          | 1       | 1           |
 
 ## Blocking forms: pg_dump
 
@@ -32,12 +33,10 @@ Ranked by schemas blocked, then occurrences, then name. Environment forms are li
 
 | Rank | Form                              | Schemas | Occurrences |
 | ---- | --------------------------------- | ------- | ----------- |
-| 1    | `model: NotModelledYet`           | 5       | 5           |
-| 2    | `model: UndeclaredRole`           | 2       | 143         |
-| 3    | `model: UndeclaredType`           | 2       | 20          |
-| 4    | `model: AlterTableTargetNotTable` | 1       | 21          |
-| 5    | `model: AmbiguousFunctionCall`    | 1       | 5           |
-| 6    | `model: SetReturningFunctionCall` | 1       | 4           |
+| 1    | `model: UndeclaredRole`           | 2       | 143         |
+| 2    | `model: UndeclaredType`           | 2       | 20          |
+| 3    | `model: AlterTableTargetNotTable` | 1       | 21          |
+| 4    | `model: SetReturningFunctionCall` | 1       | 4           |
 
 ## Blocking forms: Overall
 
@@ -45,18 +44,17 @@ Ranked by schemas blocked, then occurrences, then name. Environment forms are li
 
 | Rank | Form                              | Schemas | Occurrences |
 | ---- | --------------------------------- | ------- | ----------- |
-| 1    | `model: NotModelledYet`           | 5       | 5           |
-| 2    | `DO`                              | 4       | 115         |
-| 3    | `model: UndeclaredType`           | 4       | 37          |
-| 4    | `model: UndeclaredRole`           | 2       | 143         |
+| 1    | `model: OpaqueStatement`          | 4       | 115         |
+| 2    | `model: UndeclaredType`           | 4       | 37          |
+| 3    | `model: UndeclaredRole`           | 2       | 143         |
+| 4    | `model: StatementAfterCommit`     | 1       | 36          |
 | 5    | `model: AlterTableTargetNotTable` | 1       | 21          |
 | 6    | `model: UndeclaredOperatorClass`  | 1       | 14          |
-| 7    | `model: AmbiguousFunctionCall`    | 1       | 5           |
-| 8    | `model: SetReturningFunctionCall` | 1       | 4           |
-| 9    | `model: UndeclaredIndex`          | 1       | 2           |
-| 10   | `model: NameTooLong`              | 1       | 1           |
-| 11   | `model: UnboundSequenceReference` | 1       | 1           |
-| 12   | `model: UndeclaredTable`          | 1       | 1           |
+| 7    | `model: SetReturningFunctionCall` | 1       | 4           |
+| 8    | `model: UndeclaredIndex`          | 1       | 2           |
+| 9    | `model: NameTooLong`              | 1       | 1           |
+| 10   | `model: UnboundSequenceReference` | 1       | 1           |
+| 11   | `model: UndeclaredTable`          | 1       | 1           |
 
 ## Environment forms
 
@@ -64,25 +62,24 @@ Session and ownership forms (`SET`, `set_config`, `OWNER TO`, `GRANT`, `REVOKE`,
 
 | Rank | Form                | Schemas | Occurrences |
 | ---- | ------------------- | ------- | ----------- |
-| 1    | `SET`               | 5       | 57          |
-| 2    | `psql meta-command` | 1       | 2           |
+| 1    | `psql meta-command` | 1       | 2           |
 
 ## Schemas
 
 | Id                  | Kind    | Origin      | License      | PostgreSQL  | Statements | Rejected | Accepted | Native                                                                                             | Extract                                                       |
 | ------------------- | ------- | ----------- | ------------ | ----------- | ---------- | -------- | -------- | -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
 | atuin-server        | ddl     | application | MIT          | 14          | 35         | 0        | yes      | valid on 18.7                                                                                      | round-trips on 18.7                                           |
-| danbooru            | pg_dump | rails       | BSD-2-Clause | unspecified | 844        | 12       | no       | valid on 18.7                                                                                      | omissions on 18.7: 36 unsupported, 363 dependent              |
-| dittofeed           | ddl     | drizzle     | MIT          | 15          | 193        | 80       | no       | valid on 18.7                                                                                      | round-trips on 18.7                                           |
-| feedbin             | pg_dump | rails       | MIT          | unspecified | 345        | 11       | no       | valid on 18.7                                                                                      | omissions on 18.7: 1 unsupported                              |
-| graphile-starter    | pg_dump | other       | MIT          | 13.4        | 289        | 11       | no       | valid on 18.7                                                                                      | omissions on 18.7: 15 unsupported, 23 unmanaged, 30 dependent |
-| harbor              | ddl     | application | Apache-2.0   | 15          | 420        | 28       | no       | invalid on 18.7: harbor/0030_2.0.0_schema.up.sql:22:1: relation "schema_migrations" does not exist | not checked                                                   |
+| danbooru            | pg_dump | rails       | BSD-2-Clause | unspecified | 844        | 0        | yes      | valid on 18.7                                                                                      | omissions on 18.7: 36 unsupported, 363 dependent              |
+| dittofeed           | ddl     | drizzle     | MIT          | 15          | 193        | 0        | no       | valid on 18.7                                                                                      | round-trips on 18.7                                           |
+| feedbin             | pg_dump | rails       | MIT          | unspecified | 345        | 0        | yes      | valid on 18.7                                                                                      | omissions on 18.7: 1 unsupported                              |
+| graphile-starter    | pg_dump | other       | MIT          | 13.4        | 289        | 0        | no       | valid on 18.7                                                                                      | omissions on 18.7: 15 unsupported, 23 unmanaged, 30 dependent |
+| harbor              | ddl     | application | Apache-2.0   | 15          | 420        | 0        | no       | invalid on 18.7: harbor/0030_2.0.0_schema.up.sql:22:1: relation "schema_migrations" does not exist | not checked                                                   |
 | hatchet             | ddl     | application | MIT          | 15          | 637        | 0        | no       | valid on 18.7                                                                                      | omissions on 18.7: 181 unsupported, 5 dependent               |
 | hoppscotch          | ddl     | prisma      | MIT          | 15          | 125        | 0        | yes      | valid on 18.7                                                                                      | round-trips on 18.7                                           |
-| nextjs-saas-starter | ddl     | drizzle     | MIT          | 16          | 11         | 6        | no       | valid on 18.7                                                                                      | round-trips on 18.7                                           |
-| pagila              | pg_dump | other       | PostgreSQL   | 12.11       | 388        | 11       | no       | unverified on 18.7: extension "vector" not available on the server                                 | not checked                                                   |
-| supabase-postgres   | pg_dump | other       | PostgreSQL   | 17.12       | 80         | 14       | no       | unverified on 18.7: extension "supabase_vault" not available on the server                         | not checked                                                   |
+| nextjs-saas-starter | ddl     | drizzle     | MIT          | 16          | 11         | 0        | no       | valid on 18.7                                                                                      | round-trips on 18.7                                           |
+| pagila              | pg_dump | other       | PostgreSQL   | 12.11       | 388        | 0        | no       | unverified on 18.7: extension "vector" not available on the server                                 | not checked                                                   |
+| supabase-postgres   | pg_dump | other       | PostgreSQL   | 17.12       | 80         | 2        | no       | unverified on 18.7: extension "supabase_vault" not available on the server                         | not checked                                                   |
 | temporal            | ddl     | application | MIT          | 12          | 43         | 0        | yes      | valid on 18.7                                                                                      | round-trips on 18.7                                           |
-| temporal-visibility | ddl     | application | MIT          | 12          | 79         | 1        | no       | valid on 18.7                                                                                      | omissions on 18.7: 1 unsupported, 76 dependent                |
+| temporal-visibility | ddl     | application | MIT          | 12          | 79         | 0        | no       | valid on 18.7                                                                                      | omissions on 18.7: 1 unsupported, 76 dependent                |
 | umami               | ddl     | prisma      | MIT          | 15          | 216        | 0        | yes      | valid on 18.7                                                                                      | omissions on 18.7: 5 unsupported                              |
 | vercel-ai-chatbot   | ddl     | drizzle     | Apache-2.0   | unspecified | 7          | 0        | yes      | valid on 18.7                                                                                      | round-trips on 18.7                                           |

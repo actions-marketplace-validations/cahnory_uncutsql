@@ -12,9 +12,11 @@ import { taggedNodes } from "@uncutsql/core/utils";
 
 import type { AlterTable, AlterTableStatementAction } from "../codecs/alter-table.ts";
 import type { Statement } from "../codecs/schema.ts";
+import type { TableLockMode } from "../codecs/session-data.ts";
 import { binaryCoercible } from "../migration/casts.ts";
 import { derivedIndexName, namedConstraints } from "../migration/names.ts";
 import { indexTablespaceOf, movedIndexes } from "./alter-index.ts";
+import { indexEntryIdentity } from "./alter-index.ts";
 import { applicationOrder, reachedTables } from "./alter-order.ts";
 import { typeContains } from "./alter-types.ts";
 import {
@@ -27,13 +29,16 @@ import { foreignKeyReferences } from "./constraints.ts";
 import { constant } from "./data-flow-values.ts";
 import type { DataType } from "./data-type.ts";
 import { domainChecks, notNullOf } from "./domains.ts";
+import { isForeignTable } from "./foreign-tables.ts";
 import { callableFunctions } from "./functions.ts";
 import { defaultNamespace, relationIdentity } from "./identity.ts";
+import { clustered, reindexed } from "./index-maintenance.ts";
+import { treeDescendantKeys } from "./inheritance.ts";
 import { isPartitioned } from "./partitioning.ts";
 import { partitionKeys, partitionLinkOf } from "./partitions.ts";
 import { parametersLockExclusively } from "./storage-parameters.ts";
 import { accessMethodOf, movedByAll, tablespaceOf, unloggedOption } from "./table-options.ts";
-import { temporaryOf } from "./temporary-tables.ts";
+import { temporaryOf, temporarySchema } from "./temporary-tables.ts";
 import type { Temporaries } from "./temporary-tables.ts";
 import type { TypeStructure } from "./type-changes.ts";
 import { isMaterialized } from "./views.ts";
@@ -64,8 +69,24 @@ const locks = (wanted: readonly (readonly [TableIdentity, LockMode])[]): readonl
   }));
 };
 
-export const tableLock = (table: TableIdentity): readonly CostItem[] =>
+const tableLock = (table: TableIdentity): readonly CostItem[] =>
   locks([[table, "ACCESS EXCLUSIVE"]]);
+
+/**
+ * The locks of `LOCK` on the relations it reaches: a mode weaker than `SHARE` lets writes through,
+ * and a temporary table has no other session to block.
+ */
+export const lockCosts = (
+  tables: readonly TableIdentity[],
+  mode: TableLockMode,
+): readonly CostItem[] =>
+  Object.hasOwn(strength, mode)
+    ? locks(
+        tables
+          .filter((table) => table.schema !== temporarySchema)
+          .map((table) => [table, mode as LockMode]),
+      )
+    : [];
 
 /**
  * The lock of `REFRESH MATERIALIZED VIEW`: `EXCLUSIVE` with `CONCURRENTLY`, which lets reads
@@ -645,6 +666,68 @@ export const structureCosts = (
           )
         : false;
       return () => (pending ? domainScans(structure, key, "check") : []);
+    }
+    // `VACUUM FULL` rewrites each table with storage it reaches, under ACCESS EXCLUSIVE: its
+    // descendants and partitions unless `ONLY` (PostgreSQL 18). `PROCESS_MAIN false` still rewrites
+    // the TOAST table, so it costs the same. The other forms take weaker locks.
+    case "Vacuum": {
+      if (statement.options?.full !== true) {
+        return () => [];
+      }
+      const { relations, views } = structure;
+      const reached =
+        statement.tables === undefined
+          ? [...relations.keys(), ...views.keys()]
+          : statement.tables.flatMap(({ name, only, schema }) => {
+              if (temporaryOf(temporaries, schema, name)) {
+                return [];
+              }
+              const key = keyOf(schema, name);
+              return only ? [key] : [key, ...treeDescendantKeys(relations, key)];
+            });
+      const rewritten = reached.flatMap((key) => {
+        const table = relations.get(key);
+        if (table !== undefined) {
+          return isPartitioned(table) || isForeignTable(table) ? [] : [table.identity];
+        }
+        const view = views.get(key);
+        return view !== undefined && isMaterialized(view) ? [view.identity] : [];
+      });
+      return () =>
+        unionCosts(
+          rewritten.flatMap((table) => [...tableLock(table), { _tag: "Rewrite", table } as const]),
+        );
+    }
+    // `CLUSTER` rewrites each table it reaches under ACCESS EXCLUSIVE.
+    case "Cluster": {
+      const { schema, table } = statement;
+      const rewritten =
+        table !== undefined && temporaryOf(temporaries, schema, table)
+          ? []
+          : clustered(structure, statement).map((item) => item.table);
+      return () =>
+        unionCosts(
+          rewritten.flatMap((item) => [
+            ...tableLock(item),
+            { _tag: "Rewrite", table: item } as const,
+          ]),
+        );
+    }
+    // `REINDEX` without `CONCURRENTLY` takes SHARE on each table and ACCESS EXCLUSIVE on each
+    // index it builds (checked natively).
+    case "Reindex": {
+      const { concurrently, kind, name, schema } = statement;
+      const temporary =
+        (kind === "TABLE" || kind === "INDEX") && temporaryOf(temporaries, schema, name!);
+      const relations = concurrently || temporary ? [] : reindexed(structure, statement);
+      const items = relations.flatMap(({ indexes, table }): CostItem[] => [
+        ...locks([[table, "SHARE"]]),
+        ...indexes.flatMap((entry): CostItem[] => {
+          const index = indexEntryIdentity(structure, entry);
+          return [...tableLock(index), { _tag: "IndexBuild", index: index.name, table }];
+        }),
+      ]);
+      return () => unionCosts(items);
     }
     case "CreateTable": {
       const key = keyOf(statement.schema, statement.name);

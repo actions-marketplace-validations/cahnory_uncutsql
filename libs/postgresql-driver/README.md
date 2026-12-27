@@ -116,15 +116,14 @@ for a Unix socket, or libpq `options`. Error messages never show the password.
   database.
 - **One transaction per migration.** Data statements (`INSERT`, `UPDATE`, `DELETE`, `TRUNCATE`)
   run in it with the schema changes. If a statement fails, the error names the statement and
-  includes PostgreSQL's details, and that migration is rolled back. Concurrent index statements
-  after `COMMIT` are the exception (see below). Earlier migrations of the
-  same run stay applied.
+  includes PostgreSQL's details, and that migration is rolled back. The
+  [statements after `COMMIT`](#statements-after-commit) are the exception. Earlier migrations of
+  the same run stay applied.
 - **Functions and procedures.** Functions, procedures and window functions of managed schemas are
   migrated and checked for drift, with their options (`LEAKPROOF`, `SUPPORT`, every `SET`), the
   languages `internal` and `c`, `VARIADIC` arguments and `RETURN` or `BEGIN ATOMIC` bodies; a
   different owner is drift too. A live database with an aggregate, a function with `TRANSFORM` or
-  a function outside the supported subset is refused, and the error names it. `CALL`, `DO`,
-  `EXECUTE`, `PREPARE` and `DEALLOCATE` are not allowed in a migration.
+  a function outside the supported subset is refused, and the error names it.
 - **Roles.** A migration may create, alter, rename and drop roles (`ROLE`, `USER`, `GROUP`),
   grant and revoke membership, and comment or label a role. Roles belong to the server, not to the
   database: `inspect` does not read them. Comments and labels on large objects are not allowed.
@@ -145,9 +144,8 @@ for a Unix socket, or libpq `options`. Error messages never show the password.
   drift. The role that runs the migrations has no name in a comparison: the same files verify in
   every environment. So a role that your files name and that is in fact that role reads as the role
   that runs the migrations, and if you change which role runs them, the objects of the former one
-  read as owned by a named role. A migration may run `REASSIGN OWNED` and `DROP OWNED`. It refuses
-  before running anything, naming the statement, `SET ROLE`, `RESET ROLE`, `SET SESSION AUTHORIZATION` and
-  `RESET SESSION AUTHORIZATION`: a migration runs as one role.
+  read as owned by a named role. A migration may run `REASSIGN OWNED` and `DROP OWNED`, but not
+  switch roles (see [What a migration may run](#what-a-migration-may-run)).
 - **Privileges.** A migration may run `GRANT`, `REVOKE` and `ALTER DEFAULT PRIVILEGES`; large
   objects are refused by the dialect. Access lists of tables, columns, views, sequences, schemas, routines, types,
   languages, foreign data wrappers and servers are compared, so a `GRANT` or `REVOKE` run outside
@@ -165,18 +163,14 @@ for a Unix socket, or libpq `options`. Error messages never show the password.
   `CREATE EXTENSION` creates while default privileges are in effect get grants UncutSQL does not
   record: verification names them, and a `REVOKE` in the same migration settles it.
 - **Databases and tablespaces.** A migration may run `ALTER DATABASE` (except `SET TABLESPACE`)
-  and `ALTER TABLESPACE`, grant and revoke privileges on both, and comment or label them. It
-  refuses before running anything, naming the statement, `CREATE DATABASE`, `DROP DATABASE`,
-  `ALTER DATABASE … SET TABLESPACE`, `CREATE TABLESPACE` and `DROP TABLESPACE`, which PostgreSQL
-  does not run in a transaction block, and `ALTER SYSTEM`, which also changes the server for every
-  database.
+  and `ALTER TABLESPACE`, grant and revoke privileges on both, and comment or label them. It may
+  not create or drop them (see [What a migration may run](#what-a-migration-may-run)).
 - **Publications and subscriptions.** A migration may create, alter and drop publications. For
-  subscriptions it may create one with `connect = false` or `create_slot = false`, and run the
-  `ALTER SUBSCRIPTION` forms that PostgreSQL runs in a transaction block (`CONNECTION`, `ENABLE`,
-  `DISABLE`, `SET (…)`, `OWNER TO`, `RENAME TO`, `SKIP`, and publication lists with
-  `refresh = false`). It refuses before running anything, naming the statement, a `CREATE
-  SUBSCRIPTION` that creates a slot, `REFRESH PUBLICATION`, publication lists that refresh,
-  `SET (failover)`, `SET (two_phase = false)` and every `DROP SUBSCRIPTION`. Reading a subscription
+  subscriptions it may create one with `connect = false` or `create_slot = false`, run the
+  `ALTER SUBSCRIPTION` forms that leave the publisher alone (`CONNECTION`, `ENABLE`, `DISABLE`,
+  `SET (…)` except as below, `OWNER TO`, `RENAME TO`, `SKIP`, and publication lists with
+  `refresh = false`), and drop one that has no slot: run `ALTER SUBSCRIPTION s DISABLE` and
+  `ALTER SUBSCRIPTION s SET (slot_name = NONE)` first. Reading a subscription
   that your migrations create needs a superuser: the connection string is not readable otherwise.
   A role that is not a superuser can apply to a database whose subscriptions are all ignored.
 - **Aggregates, event triggers, rules and policies.** A migration may create, alter and drop them
@@ -196,9 +190,9 @@ for a Unix socket, or libpq `options`. Error messages never show the password.
   EXTENSION`) are read and checked for drift.
 - **Partitions.** Partitioned tables, their partitions and partitioned indexes are migrated and
   checked for drift, with the keys, foreign keys and row triggers that partitions get from their
-  parent. A migration with `ALTER TABLE … DETACH PARTITION … CONCURRENTLY` or `… FINALIZE` is
-  refused before any statement runs, with the statement named: PostgreSQL cannot run them in a
-  transaction. Detach with plain `DETACH PARTITION`. Unlogged and temporary partitions are refused.
+  parent. `ALTER TABLE … DETACH PARTITION … CONCURRENTLY` runs after `COMMIT` (see
+  [Statements after `COMMIT`](#statements-after-commit)); `… FINALIZE` is refused. Unlogged and
+  temporary partitions are refused.
 - **One run at a time.** Concurrent runs on the same database wait for each other through an
   advisory lock. `apply` and `down` wait until it is released, without a time limit, then
   continue: a second `apply` finds the first one's migrations applied. A waiting run says once, on
@@ -208,27 +202,12 @@ for a Unix socket, or libpq `options`. Error messages never show the password.
   CI job's timeout. `adopt` still waits for your `lock_timeout` or five seconds, then fails: retry
   when the other run has finished.
 - **Invalid indexes are refused.** An index of a managed schema left invalid by a failed or
-  interrupted `CREATE`, `DROP` or `REINDEX INDEX CONCURRENTLY`, or still being built, makes `apply`
+  interrupted `CREATE`, `DROP` or `REINDEX … CONCURRENTLY`, or still being built, makes `apply`
   and `down` fail with its name. Drop it with `DROP INDEX CONCURRENTLY`, or rebuild it with
-  `REINDEX INDEX CONCURRENTLY`.
-- **Concurrent indexes.** A migration that builds or drops an index declared `CONCURRENTLY` runs
-  its transaction, then each `CREATE INDEX CONCURRENTLY`, `DROP INDEX CONCURRENTLY` or index
-  comment after `COMMIT` on its own. Other sessions keep writing the table meanwhile. These
-  statements wait for transactions that use the table, and for older snapshots anywhere in the
-  database, with no time limit unless you set one: add `options=-c lock_timeout=…` to the target to
-  bound them (the five-second default does not apply to them).
-- **A failed statement after `COMMIT` leaves the migration partly applied.** The error names the
-  statement and what is committed, for example "Migration 3 stopped at statement 7 of 8 (…):
-  canceling statement due to lock timeout. Its transaction (statements 1–5) and statement 6 are
-  committed. The invalid index public.orders_created_idx was dropped. Run apply again to resume at
-  statement 7." The invalid index a failed build leaves is dropped at once when possible, otherwise
-  by the next `apply`. Fix the cause (a long transaction, duplicate rows for a unique index) and
-  run `apply` again: it resumes at the failed statement. A partly applied migration cannot be
-  abandoned or rolled back: `down` refuses it until `apply` completes it, and `apply` refuses a
-  partly applied `down` until `down` completes it. Restoring a backup is the other way out.
-- **Do not create the index of an interrupted statement by hand.** A valid index of the same name
-  on the same table is taken as that statement's result. A different definition is reported only
-  when `apply` verifies your schema files after its last migration.
+  `REINDEX INDEX CONCURRENTLY`. The leftovers of the unfinished statement of a migration are the
+  exception (below).
+- **Statements after `COMMIT`.** A few statements run after a migration's transaction; see
+  [Statements after `COMMIT`](#statements-after-commit).
 - **Drift detection.** Before running anything, the driver checks that the live schema still
   matches the last applied migration, and reports any difference instead of overwriting it. A
   difference your schema files do not capture, such as a changed default or view query, is listed
@@ -245,17 +224,121 @@ for a Unix socket, or libpq `options`. Error messages never show the password.
   not printed. Owners, privileges and default privileges are compared too (see Owners, Privileges
   and Default privileges).
 
-- **Session settings.** Migrations run with `search_path = public`, UTF-8 and, unless you set
-  your own, a five-second `lock_timeout`, so a migration waiting on a busy table fails quickly
-  instead of blocking your application. This does not apply to the wait for another run.
-  Function bodies are not checked when a migration creates them
+- **Session settings.** The driver connects with these startup options, after your own (the
+  URL's `options`, else `PGOPTIONS`): `search_path=public`, `standard_conforming_strings=on`,
+  `client_encoding=UTF8`, `row_security=on`, an empty `default_tablespace` and
+  `default_table_access_method=heap`. They override a database or role default, and your own
+  value, for those six settings. `RESET` and `DEFAULT` give the same values. Each migration starts
+  without prepared statements, and its cursors and settings end with it.
+  Unless you set your own, `lock_timeout` is five seconds, so a migration waiting on a busy table
+  fails quickly instead of blocking your application. This does not apply to the wait for another
+  run. Function bodies are not checked when a migration creates them
   (`check_function_bodies = off`, as with pg_dump): a body error appears at the function's first
   call.
+- **`session_replication_role` must be `origin`.** `apply`, `down`, `adopt` and `compact` refuse
+  to run otherwise, before any statement, because triggers and foreign keys would not fire. Remove
+  the default: `ALTER ROLE … RESET session_replication_role`,
+  `ALTER DATABASE … RESET session_replication_role`, the server configuration, or your URL's
+  `options`.
 - **PostgreSQL 18 only.** Other server versions are refused.
 
 Applied migrations are recorded in `public.__uncutsql_migrations`, and a partly applied one in
 `public.__uncutsql_progress` (created by the first migration with statements after `COMMIT`).
 Leave both in place.
+
+## Statements after `COMMIT`
+
+These may follow `COMMIT`, in any order: `CREATE INDEX CONCURRENTLY`, `DROP INDEX CONCURRENTLY`
+and `COMMENT ON INDEX`; `VACUUM`, `ANALYZE`, `CLUSTER` and `REINDEX`, in every form
+(`REINDEX … CONCURRENTLY` too, except `SYSTEM`); and `ALTER TABLE [IF EXISTS] [ONLY] name DETACH
+PARTITION partition CONCURRENTLY`. Anything else is refused before any statement runs.
+
+- **Each commits alone**, outside any transaction, in the order written.
+- **`lock_timeout`.** The five-second default does not apply: these statements wait for
+  transactions that use the table, and some for older snapshots anywhere in the database, with no
+  time limit unless you set one (`options=-c lock_timeout=…` in the target). `CLUSTER`,
+  `VACUUM FULL` and `REINDEX` without `CONCURRENTLY` block writers while they run.
+- **A failed statement leaves the migration partly applied.** The error names the statement and
+  what is committed, for example "Migration 3 stopped at statement 7 of 8 (…): canceling
+  statement due to lock timeout. Its transaction (statements 1–5) and statement 6 are committed.
+  The invalid index public.orders_created_idx was dropped. Run apply again to resume at statement
+  7." The driver cleans up what it can at once: it drops the invalid index of a failed build and
+  finalizes a pending detach; otherwise the next run does.
+- **Resumption.** Fix the cause (a long transaction, duplicate rows for a unique index) and run
+  `apply` (or `down`) again: it resumes at the failed statement. A statement that already took
+  effect (the index exists, the partition is detached) is recorded without running. `VACUUM`,
+  `ANALYZE`, `CLUSTER` and `REINDEX` show no sign that they completed, so they run again. A
+  partly applied migration cannot be abandoned or rolled back: `down` refuses it until `apply`
+  completes it, and `apply` refuses a partly applied `down` until `down` completes it. Restoring
+  a backup is the other way out.
+- **Changes by hand** between the failure and the resumption are refused, apart from what the
+  statements themselves change. Do not create the index of an interrupted statement by hand: a
+  valid index of the same name on the same table is taken as its result, and a different
+  definition is reported only when `apply` verifies your schema files after its last migration.
+- **An interrupted `REINDEX … CONCURRENTLY`** leaves invalid indexes named `…_ccnew` or
+  `…_ccold`. The driver drops those on the tables the statement reaches, then runs it again. An
+  index of a TOAST table is dropped only by a superuser or a role with `USAGE` on schema
+  `pg_toast`; otherwise the message names it, the migration still completes, and you can have a
+  superuser drop it. Leftovers in schemas UncutSQL does not manage (a `REINDEX DATABASE` reaches
+  them) are yours to drop.
+- **Pending detach.** An interrupted `DETACH PARTITION … CONCURRENTLY` leaves the partition
+  "pending detach": PostgreSQL no longer reads it through its parent. `apply` completes the one
+  its own migration left. One left by hand makes `apply` and `down` fail, naming the partition,
+  and `extract` leaves it out: run the `ALTER TABLE … DETACH PARTITION … FINALIZE` of the
+  message.
+- **Replays.** `adopt` and `compact` run these statements' effects in a transaction, and do not
+  report a missing name in one that changes nothing in the schema.
+
+## What a migration may run
+
+A migration is one transaction, run by the driver between your `BEGIN` and `COMMIT`. Besides
+schema and data statements, it may run:
+
+- `SAVEPOINT`, `RELEASE`, `ROLLBACK TO` and `SET CONSTRAINTS`;
+- `SET LOCAL`, `set_config(…, true)` and `SHOW`: the setting ends with the migration;
+- `PREPARE`, `EXECUTE` and `DEALLOCATE`, and cursors without `WITH HOLD` (`DECLARE`, `FETCH`,
+  `MOVE`, `CLOSE`, `WHERE CURRENT OF`): they end with the migration;
+- `LOCK`, `NOTIFY` (sent only when the migration commits) and `EXPLAIN` of an allowed statement
+  (with `ANALYZE`, the statement runs);
+- `ANALYZE`, `CLUSTER table [USING index]`, and `REINDEX INDEX` or `TABLE` without
+  `CONCURRENTLY`. PostgreSQL refuses `CLUSTER` and `REINDEX` of a partitioned table or index in a
+  migration;
+- `DROP SUBSCRIPTION` of a subscription without a slot.
+
+Before any statement runs, the driver refuses these, naming the statement (`statement 3 is not
+allowed in a migration: …`), as it does a statement the PostgreSQL dialect cannot read:
+
+| Refused                                                                                                                                                                | Why, and what to write instead                                                                                                      |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `BEGIN`, `START TRANSACTION`, `COMMIT`, `END`, `ROLLBACK`, `ABORT`                                                                                                     | The driver owns the transaction. Remove them, or use `ROLLBACK TO SAVEPOINT`.                                                       |
+| `SET TRANSACTION`, `SET SESSION CHARACTERISTICS`, `[default_]transaction_isolation`, `[default_]transaction_read_only` and `[default_]transaction_deferrable` settings | The migration runs `READ COMMITTED`, read-write. Remove them.                                                                       |
+| `PREPARE TRANSACTION`, `COMMIT PREPARED`, `ROLLBACK PREPARED`                                                                                                          | Two-phase commit hands the outcome to another session. Remove them.                                                                 |
+| `SET`, `SET SESSION`, `RESET`, `RESET ALL`, `set_config(…, false)`                                                                                                     | A session setting would outlive the migration. Write `SET LOCAL`, or `SET LOCAL name TO DEFAULT`.                                   |
+| `SET LOCAL NAMES`, `client_encoding`                                                                                                                                   | The driver sends and reads UTF-8.                                                                                                   |
+| `SET ROLE`, `RESET ROLE`, `SET SESSION AUTHORIZATION`, `RESET SESSION AUTHORIZATION`, with or without `LOCAL`                                                          | A migration runs as one role.                                                                                                       |
+| `DECLARE … WITH HOLD`                                                                                                                                                  | The cursor would outlive the migration. Remove `WITH HOLD`.                                                                         |
+| `LISTEN`, `UNLISTEN`, `LOAD`, `DISCARD`                                                                                                                                | They change the driver's session. Remove them.                                                                                      |
+| `COPY`                                                                                                                                                                 | The data or file is not part of the migration. Write `INSERT … VALUES` or `INSERT … SELECT`; for `pg_dump` output, use `--inserts`. |
+| `CREATE SUBSCRIPTION` that creates a slot; `REFRESH PUBLICATION`; publication lists that refresh; `SET (failover)`, `SET (two_phase = false)`                          | They use a slot on the publisher, which the driver cannot inspect or resume. Write `connect = false` or `refresh = false`.          |
+| `CREATE DATABASE`, `DROP DATABASE`, `ALTER DATABASE … SET TABLESPACE`, `CREATE TABLESPACE`, `DROP TABLESPACE`, `ALTER SYSTEM`                                          | They change the server around your database, which the driver does not inspect. Run them outside UncutSQL.                          |
+| `CHECKPOINT`                                                                                                                                                           | It acts on the whole server. Remove it.                                                                                             |
+| `VACUUM`, `CLUSTER` without a table, `REINDEX SCHEMA`, `DATABASE` or `SYSTEM`                                                                                          | PostgreSQL cannot run them in a transaction block. Write them after `COMMIT`.                                                       |
+| `REINDEX … CONCURRENTLY`                                                                                                                                               | PostgreSQL cannot run it in a transaction block. Write it after `COMMIT` (not `REINDEX SYSTEM`, which PostgreSQL refuses).          |
+| `DETACH PARTITION … CONCURRENTLY`                                                                                                                                      | PostgreSQL cannot run it in a transaction block. Write it after `COMMIT`.                                                           |
+| `DETACH PARTITION … FINALIZE`                                                                                                                                          | `apply` completes an interrupted `DETACH PARTITION … CONCURRENTLY` itself.                                                          |
+| `DO`, `CALL`                                                                                                                                                           | What they run cannot be read. Write the statements directly.                                                                        |
+| `IMPORT FOREIGN SCHEMA`, `DECLARE EXTERNAL`, large-object statements                                                                                                   | Write `CREATE FOREIGN TABLE`; keep `DECLARE EXTERNAL` in schema files; large objects are not managed.                               |
+
+`CREATE INDEX CONCURRENTLY` and `DROP INDEX CONCURRENTLY` are refused between `BEGIN` and
+`COMMIT`, and run after `COMMIT` (see [Statements after `COMMIT`](#statements-after-commit)).
+
+Limits:
+
+- A deferred constraint trigger that runs at `COMMIT` sees the driver's settings, not the
+  migration's `SET LOCAL`.
+- In `adopt` and `compact`, which replay migrations in one transaction, `SET CONSTRAINTS` lasts
+  into the following migrations.
+- The clustering index of a table is not read back, so a change made by hand is not reported as drift.
 
 ## Extract an existing database
 
@@ -401,6 +484,9 @@ stand-ins, and roles, tablespaces and databases are handled as in
 **The baseline** creates the schema as migration N left it, with the rows your migrations left in
 its tables. It keeps each sequence's next value, pins extension versions only where your migrations
 did, and builds every index without `CONCURRENTLY`, inside its transaction.
+It does not keep a table's clustering index (`CLUSTER … USING`, `ALTER TABLE … CLUSTER ON`) and
+does not report it: if new databases need one, set it again with `ALTER TABLE … CLUSTER ON` in a
+later migration.
 
 **Rows** are written as `INSERT` statements, loaded before foreign keys and triggers exist, so your
 triggers do not fire on them. While compacting, `DateStyle = 'ISO, MDY'`,

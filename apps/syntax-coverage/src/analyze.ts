@@ -212,7 +212,7 @@ const replaysBySetup = new WeakMap<() => Replayer, Map<string, ProbeReplayer>>()
 
 const replayFor = (item: Item, newReplay: () => Replayer): ProbeReplayer => {
   const setup = item.setup ?? "";
-  const oneDocument = item.openTransaction === true;
+  const oneDocument = item.oneDocument === true;
   const bySetup = replaysBySetup.get(newReplay) ?? new Map<string, ProbeReplayer>();
   replaysBySetup.set(newReplay, bySetup);
   const key = `${oneDocument}\n${setup}`;

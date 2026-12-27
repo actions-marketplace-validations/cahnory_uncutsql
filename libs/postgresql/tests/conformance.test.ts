@@ -913,18 +913,25 @@ const dropOwned = {
   ],
   rejected: ["DROP OWNED BY", "DROP OWNED a", "DROP OWNED BY a CASCADE RESTRICT"],
 };
-const setRole = {
+const setSetting = {
   accepted: [
     "SET ROLE r",
     "set local role none",
+    "SET role TO r",
     "SET SESSION AUTHORIZATION 'r'",
     "SET SESSION SESSION AUTHORIZATION DEFAULT",
+    "SET work_mem = 1",
+    "SET LOCAL TIME ZONE INTERVAL '1' HOUR",
   ],
-  rejected: ["SET ROLE", "SET ROLE CURRENT_USER", "SET work_mem = 1", "SET role TO r"],
+  rejected: ["SET ROLE", "SET ROLE CURRENT_USER", "SET x", "SET x TO"],
 };
-const resetRole = {
-  accepted: ["RESET ROLE", "reset session authorization"],
-  rejected: ["RESET ALL", "RESET SESSION", "RESET ROLE r"],
+const resetSetting = {
+  accepted: ["RESET ROLE", "reset session authorization", "RESET ALL", "RESET TIME ZONE"],
+  rejected: ["RESET", "RESET ROLE r", "RESET a."],
+};
+const showSetting = {
+  accepted: ["SHOW work_mem", "SHOW ALL", "show session authorization"],
+  rejected: ["SHOW", "SHOW a b"],
 };
 const alterDefaultPrivileges = {
   accepted: [
@@ -1524,13 +1531,29 @@ const dropTable = {
   rejected: ["DROP TABLE", "DROP TABLE IF t", "DROP TABLE t CASCADE RESTRICT", "CREATE TABLE t ()"],
 };
 const begin = {
-  accepted: ["BEGIN", "begin"],
-  rejected: ["BEGIN WORK", "BEGIN ISOLATION LEVEL SERIALIZABLE", "COMMIT"],
+  accepted: [
+    "BEGIN",
+    "begin work",
+    "BEGIN TRANSACTION ISOLATION LEVEL SERIALIZABLE, READ ONLY NOT DEFERRABLE",
+    "START TRANSACTION READ WRITE",
+  ],
+  rejected: ["BEGIN ATOMIC", "BEGIN READ ONLY,", "START", "COMMIT"],
 };
 const commit = {
-  accepted: ["COMMIT", "commit"],
-  rejected: ["COMMIT WORK", "COMMIT AND CHAIN", "BEGIN"],
+  accepted: ["COMMIT", "END WORK AND CHAIN", "commit and no chain", "COMMIT PREPARED 'g'"],
+  rejected: ["COMMIT AND", "COMMIT PREPARED g", "BEGIN"],
 };
+const rollback = {
+  accepted: [
+    "ROLLBACK",
+    "ABORT TRANSACTION AND CHAIN",
+    "ROLLBACK WORK TO SAVEPOINT a",
+    "ROLLBACK PREPARED 'g'",
+  ],
+  rejected: ["ROLLBACK TO", "ABORT TO a", "COMMIT"],
+};
+const savepoint = { accepted: ["SAVEPOINT a"], rejected: ["SAVEPOINT", "RELEASE a"] };
+const release = { accepted: ["RELEASE a", "release savepoint a"], rejected: ["RELEASE", "COMMIT"] };
 const createTemporaryTable = {
   accepted: [
     "CREATE TEMPORARY TABLE t (a integer)",
@@ -1657,15 +1680,53 @@ const update = {
     "UPDATE t SET a = 1 WHERE CURRENT OF",
   ],
 };
+const doStatement = {
+  accepted: ["DO $$ $$", "DO LANGUAGE plpgsql 'x'", "DO E'x' LANGUAGE 'C'"],
+  rejected: ["DO", "DO LANGUAGE plpgsql", "DO $$ $$ $$ $$"],
+};
+
+const explain = {
+  accepted: [
+    "EXPLAIN SELECT 1",
+    "EXPLAIN ANALYZE VERBOSE DELETE FROM t",
+    "EXPLAIN (COSTS false, FORMAT json) CREATE TABLE x AS SELECT 1",
+    "EXPLAIN CREATE MATERIALIZED VIEW x AS SELECT 1",
+    "EXPLAIN DECLARE c CURSOR FOR SELECT 1",
+    "EXPLAIN EXECUTE q(1)",
+    "EXPLAIN REFRESH MATERIALIZED VIEW m",
+  ],
+  rejected: ["EXPLAIN", "EXPLAIN VACUUM", "EXPLAIN (nothing) SELECT 1"],
+};
+
+const call = {
+  accepted: ["CALL p()", "CALL s.p(1, a => NULL)", "CALL p(VARIADIC ARRAY[1])"],
+  rejected: ["CALL p", "CALL p(*)", "CALL p(DISTINCT 1)"],
+};
+
 const lockTable = {
-  accepted: ["LOCK TABLE t IN ACCESS EXCLUSIVE MODE", "lock table s.t in access exclusive mode"],
+  accepted: [
+    "LOCK TABLE t IN ACCESS EXCLUSIVE MODE",
+    "lock table s.t in access exclusive mode",
+    "LOCK t",
+    "LOCK TABLE ONLY t",
+    "LOCK TABLE ONLY (s.t), u *",
+    "LOCK TABLE a, b IN SHARE UPDATE EXCLUSIVE MODE",
+    "LOCK TABLE t IN ACCESS SHARE MODE",
+    "LOCK TABLE t IN ROW SHARE MODE",
+    "LOCK TABLE t IN ROW EXCLUSIVE MODE",
+    "LOCK TABLE t IN SHARE MODE NOWAIT",
+    "LOCK TABLE t IN SHARE ROW EXCLUSIVE MODE",
+    "LOCK TABLE t IN EXCLUSIVE MODE",
+    "LOCK t NOWAIT",
+  ],
   rejected: [
-    "LOCK t IN ACCESS EXCLUSIVE MODE",
-    "LOCK TABLE t",
-    "LOCK TABLE ONLY t IN ACCESS EXCLUSIVE MODE",
-    "LOCK TABLE t IN SHARE MODE",
-    "LOCK TABLE a, b IN ACCESS EXCLUSIVE MODE",
-    "LOCK TABLE t IN ACCESS EXCLUSIVE MODE NOWAIT",
+    "LOCK TABLE",
+    "LOCK TABLE IN SHARE MODE",
+    "LOCK TABLE a, IN SHARE MODE",
+    "LOCK TABLE t IN SHARE UPDATE MODE",
+    "LOCK TABLE t IN SHARE",
+    "LOCK TABLE t NOWAIT IN SHARE MODE",
+    "LOCK TABLE ONLY t *",
   ],
 };
 const prepare = {
@@ -1685,6 +1746,78 @@ const prepare = {
     "PREPARE p AS CREATE TABLE t (a int)",
     "PREPARE p (int,) AS SELECT 1",
   ],
+};
+const execute = {
+  accepted: ["EXECUTE p", "execute p (1, 'x')"],
+  rejected: ["EXECUTE", "EXECUTE p ()", "EXECUTE p (1,)"],
+};
+const deallocate = {
+  accepted: ["DEALLOCATE p", "deallocate prepare all", "DEALLOCATE prepare"],
+  rejected: ["DEALLOCATE", "DEALLOCATE PREPARE select"],
+};
+const declareCursor = {
+  accepted: [
+    "DECLARE c CURSOR FOR SELECT 1",
+    "declare c binary insensitive no scroll cursor with hold for table t",
+  ],
+  rejected: [
+    "DECLARE c CURSOR SELECT 1",
+    "DECLARE c SCROLL NO SCROLL CURSOR FOR SELECT 1",
+    "DECLARE c CURSOR FOR DELETE FROM t",
+  ],
+};
+const fetch = {
+  accepted: ["FETCH c", "fetch backward all in c", "MOVE ABSOLUTE -2 FROM c"],
+  rejected: ["FETCH", "FETCH 1.5 c", "MOVE ALL"],
+};
+const closeCursor = { accepted: ["CLOSE c", "close all"], rejected: ["CLOSE", "CLOSE select"] };
+const copy = {
+  accepted: [
+    "COPY t FROM STDIN",
+    "copy s.t (a) to program 'c' using delimiters '|' with csv force quote *",
+    "COPY (SELECT 1) TO STDOUT (FORMAT csv, HEADER)",
+  ],
+  rejected: ["COPY t", "COPY t TO STDOUT WHERE a", "COPY (SELECT 1) FROM STDIN"],
+};
+const analyze = {
+  accepted: ["ANALYZE", "analyse verbose t (a)", "ANALYZE (SKIP_LOCKED false) ONLY s.t"],
+  rejected: ["ANALYZE (full) t", "ANALYZE ()", "ANALYZE FULL t"],
+};
+const checkpoint = {
+  accepted: ["CHECKPOINT", "checkpoint"],
+  rejected: ["CHECK", "SELECT 1"],
+};
+const cluster = {
+  accepted: ["CLUSTER", "cluster verbose t using i", "CLUSTER i ON s.t"],
+  rejected: ["CLUSTER (nope) t", "CLUSTER ONLY t", "CLUSTER t USING"],
+};
+const discard = {
+  accepted: ["DISCARD ALL", "discard temporary"],
+  rejected: ["DISCARD", "DISCARD CURSORS"],
+};
+const listen = {
+  accepted: ["LISTEN c"],
+  rejected: ["LISTEN", "LISTEN *"],
+};
+const load = {
+  accepted: ["LOAD 'auto_explain'"],
+  rejected: ["LOAD", "LOAD auto_explain"],
+};
+const notify = {
+  accepted: ["NOTIFY c", "notify c, 'p'"],
+  rejected: ["NOTIFY", "NOTIFY c, 1"],
+};
+const reindex = {
+  accepted: ["REINDEX TABLE t", "reindex (verbose) database concurrently"],
+  rejected: ["REINDEX", "REINDEX TABLE", "REINDEX (nope) TABLE t"],
+};
+const unlisten = {
+  accepted: ["UNLISTEN c", "UNLISTEN *"],
+  rejected: ["UNLISTEN"],
+};
+const vacuum = {
+  accepted: ["VACUUM", "vacuum full analyze t (a)", "VACUUM (PARALLEL 2) ONLY t"],
+  rejected: ["VACUUM ()", "VACUUM (nope) t", "VACUUM VERBOSE FULL t"],
 };
 const sequencePositionCopy = {
   accepted: [
@@ -1928,7 +2061,12 @@ const postgresqlCorpus: RuleCorpus = {
   alterType,
   alterUserMapping,
   alterView,
+  analyze,
   begin,
+  call,
+  checkpoint,
+  closeCursor,
+  cluster,
   columnConstraint: {
     accepted: [
       "NOT NULL",
@@ -2058,6 +2196,7 @@ const postgresqlCorpus: RuleCorpus = {
   },
   commentOn,
   commit,
+  copy,
   createAccessMethod,
   createAggregate: {
     accepted: [
@@ -2291,6 +2430,8 @@ const postgresqlCorpus: RuleCorpus = {
       "CREATE TABLE t ()",
     ],
   },
+  deallocate,
+  declareCursor,
   declareExternalDatabase,
   declareExternalExtension: {
     accepted: [
@@ -2334,6 +2475,8 @@ const postgresqlCorpus: RuleCorpus = {
     rejected: ["a AND b", "a IS NULL", "1 +", "(SELECT 1)"],
   },
   deleteStatement,
+  discard,
+  doStatement,
   dropAccessMethod,
   dropCast,
   dropCollation,
@@ -2366,6 +2509,8 @@ const postgresqlCorpus: RuleCorpus = {
   dropType,
   dropUserMapping,
   dropView,
+  execute,
+  explain,
   expression: {
     accepted: [
       "a AND b OR NOT c",
@@ -2375,10 +2520,13 @@ const postgresqlCorpus: RuleCorpus = {
     ],
     rejected: ["a AND", "(SELECT 1", "1 +", "a = ANY (SELECT 1"],
   },
+  fetch,
   grantPrivileges,
   grantRole,
   importForeignSchema,
   insert,
+  listen,
+  load,
   lockTable,
   merge,
   "names.columnId": {
@@ -2389,11 +2537,20 @@ const postgresqlCorpus: RuleCorpus = {
     accepted: ["a", "select", `"Quoted"`],
     rejected: ["1a", `""`, "+"],
   },
+  "names.identifier": {
+    accepted: ["a", `"Quoted"`, `"select"`],
+    rejected: ["select", "left", "between", "zone", "1a"],
+  },
   "names.typeFunctionName": {
     accepted: ["a", "left", `"Quoted"`],
     rejected: ["select", "1a", "between"],
   },
+  notify,
   prepare,
+  prepareTransaction: {
+    accepted: ["PREPARE TRANSACTION 'g'"],
+    rejected: ["PREPARE TRANSACTION g", "PREPARE p AS SELECT 1"],
+  },
   query: {
     accepted: [
       "SELECT 1",
@@ -2424,9 +2581,13 @@ const postgresqlCorpus: RuleCorpus = {
   },
   reassignOwned,
   refreshMaterializedView,
-  resetRole,
+  reindex,
+  release,
+  resetSetting,
   revokePrivileges,
   revokeRole,
+  rollback,
+  savepoint,
   schema: {
     accepted: [
       "",
@@ -2444,7 +2605,17 @@ const postgresqlCorpus: RuleCorpus = {
   },
   securityLabel,
   sequencePositionCopy,
-  setRole,
+  setSetting,
+  setTransaction: {
+    accepted: [
+      "SET TRANSACTION READ ONLY",
+      "SET TRANSACTION SNAPSHOT '1'",
+      "SET LOCAL SESSION CHARACTERISTICS AS TRANSACTION DEFERRABLE",
+      "SET CONSTRAINTS a, s.b IMMEDIATE",
+    ],
+    rejected: ["SET TRANSACTION", "SET CONSTRAINTS ALL", "SET ROLE r"],
+  },
+  showSetting,
   statement: {
     accepted: [
       table,
@@ -2559,6 +2730,7 @@ const postgresqlCorpus: RuleCorpus = {
   "statements.COMMENT_ON.codec": commentOn,
   "statements.CONVERSION.codec": createConversion,
   "statements.DATABASE.codec": createDatabase,
+  "statements.DECLARE_CURSOR.codec": declareCursor,
   "statements.DECLARE_DATABASE.codec": declareExternalDatabase,
   "statements.DECLARE_EXTENSION.codec": {
     accepted: ["DECLARE EXTERNAL EXTENSION citext SCHEMA extensions"],
@@ -2671,25 +2843,48 @@ const postgresqlCorpus: RuleCorpus = {
     rejected: ["CREATE TABLE t ()", "CREATE SEQUENCE"],
   },
   "statements.SERVER.codec": createServer,
+  "statements.STATEMENT_ABORT.codec": rollback,
+  "statements.STATEMENT_ANALYSE.codec": analyze,
+  "statements.STATEMENT_ANALYZE.codec": analyze,
   "statements.STATEMENT_BEGIN.codec": begin,
+  "statements.STATEMENT_CALL.codec": call,
+  "statements.STATEMENT_CHECKPOINT.codec": checkpoint,
+  "statements.STATEMENT_CLOSE.codec": closeCursor,
+  "statements.STATEMENT_CLUSTER.codec": cluster,
   "statements.STATEMENT_COMMIT.codec": commit,
+  "statements.STATEMENT_COPY.codec": copy,
+  "statements.STATEMENT_DEALLOCATE.codec": deallocate,
   "statements.STATEMENT_DELETE.codec": deleteStatement,
+  "statements.STATEMENT_DISCARD.codec": discard,
+  "statements.STATEMENT_DO.codec": doStatement,
+  "statements.STATEMENT_END.codec": commit,
+  "statements.STATEMENT_EXECUTE.codec": execute,
+  "statements.STATEMENT_EXPLAIN.codec": explain,
+  "statements.STATEMENT_FETCH.codec": fetch,
   "statements.STATEMENT_GRANT.codec": sharedKey(grantPrivileges, grantRole, [
     "GRANT a",
     "GRANT a TO",
   ]),
   "statements.STATEMENT_IMPORT.codec": importForeignSchema,
   "statements.STATEMENT_INSERT.codec": insert,
+  "statements.STATEMENT_LISTEN.codec": listen,
+  "statements.STATEMENT_LOAD.codec": load,
   "statements.STATEMENT_LOCK.codec": lockTable,
   "statements.STATEMENT_MERGE.codec": merge,
+  "statements.STATEMENT_MOVE.codec": fetch,
+  "statements.STATEMENT_NOTIFY.codec": notify,
   "statements.STATEMENT_PREPARE.codec": prepare,
   "statements.STATEMENT_REASSIGN.codec": reassignOwned,
   "statements.STATEMENT_REFRESH.codec": refreshMaterializedView,
-  "statements.STATEMENT_RESET.codec": resetRole,
+  "statements.STATEMENT_REINDEX.codec": reindex,
+  "statements.STATEMENT_RELEASE.codec": release,
+  "statements.STATEMENT_RESET.codec": resetSetting,
   "statements.STATEMENT_REVOKE.codec": sharedKey(revokePrivileges, revokeRole, [
     "REVOKE a",
     "REVOKE a FROM",
   ]),
+  "statements.STATEMENT_ROLLBACK.codec": rollback,
+  "statements.STATEMENT_SAVEPOINT.codec": savepoint,
   "statements.STATEMENT_SECURITY.codec": securityLabel,
   "statements.STATEMENT_SELECT.codec": {
     accepted: [
@@ -2704,9 +2899,13 @@ const postgresqlCorpus: RuleCorpus = {
     ],
     rejected: ["CREATE SCHEMA s", "SELECT a FROM t INTO b", "SELECT 1 UNION SELECT 2 INTO b"],
   },
-  "statements.STATEMENT_SET.codec": setRole,
+  "statements.STATEMENT_SET.codec": setSetting,
+  "statements.STATEMENT_SHOW.codec": showSetting,
+  "statements.STATEMENT_START.codec": begin,
   "statements.STATEMENT_TRUNCATE.codec": truncate,
+  "statements.STATEMENT_UNLISTEN.codec": unlisten,
   "statements.STATEMENT_UPDATE.codec": update,
+  "statements.STATEMENT_VACUUM.codec": vacuum,
   "statements.STATISTICS.codec": createStatistics,
   "statements.SUBSCRIPTION.codec": createSubscription,
   "statements.TABLE.codec": {
@@ -2815,7 +3014,9 @@ const postgresqlCorpus: RuleCorpus = {
     accepted: ["integer", "varchar(10)", "timestamp with time zone[]"],
     rejected: ["serial", "pg_catalog.integer", "pg_catalog.nothing"],
   },
+  unlisten,
   update,
+  vacuum,
 };
 
 // ---------------------------------------------------------------------------

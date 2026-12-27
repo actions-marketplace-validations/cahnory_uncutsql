@@ -76,21 +76,82 @@ const inTransaction = async (client: pg.Client): Promise<boolean> => {
 };
 
 /**
- * Runs the item's setup on `client` and compares the open transaction with `openTransaction`;
- * returns the message of a disagreement. A setup the engine refuses rejects.
+ * The session state the setup leaves on `client`, named as the message of a disagreement needs it:
+ * a prepared statement, a cursor or a transaction; undefined when it leaves none. The two views
+ * are read before the savepoint check, which creates no row of its own.
  */
-const runSetup = async (client: pg.Client, item: Item): Promise<string | undefined> => {
-  if (item.setup === undefined) {
+const leftState = async (client: pg.Client): Promise<string | undefined> => {
+  if ((await client.query("SELECT 1 FROM pg_prepared_statements")).rowCount) {
+    return "a prepared statement open";
+  }
+  if ((await client.query("SELECT 1 FROM pg_cursors")).rowCount) {
+    return "a cursor open";
+  }
+  return (await inTransaction(client)) ? "a transaction open" : undefined;
+};
+
+/**
+ * Compares the state a setup leaves with `oneDocument`; returns the message of a disagreement,
+ * undefined when they agree. `left` is the state from `leftState`.
+ */
+export const oneDocumentMismatch = (
+  left: string | undefined,
+  oneDocument: boolean,
+): string | undefined => {
+  if ((left !== undefined) === oneDocument) {
     return undefined;
   }
-  await runStatements(client, item.setup);
-  const open = await inTransaction(client);
-  if (open === (item.openTransaction === true)) {
-    return undefined;
+  return left !== undefined
+    ? `the setup leaves ${left} but oneDocument is not set`
+    : "oneDocument is set but the setup leaves no transaction, prepared statement or cursor open";
+};
+
+/**
+ * Runs the item's setup alone in a fresh database and compares the session state it leaves with
+ * `oneDocument`; returns the message of a disagreement. A setup the engine refuses rejects. The
+ * state queries take a snapshot, which would make a `SET TRANSACTION` probe that follows them
+ * fail, so the probes never run this check: the same setup leaves the same state in each database.
+ */
+const checkSetupState = async (
+  cluster: Cluster,
+  admin: pg.Client,
+  item: Item,
+): Promise<string | undefined> => {
+  await admin.query(`DROP DATABASE IF EXISTS ${database} WITH (FORCE)`);
+  await admin.query(`CREATE DATABASE ${database} TEMPLATE template0`);
+  const client = newClient(cluster, database);
+  await client.connect();
+  try {
+    if (item.setup !== undefined) {
+      await runStatements(client, item.setup);
+    }
+    const mismatch = oneDocumentMismatch(await leftState(client), item.oneDocument === true);
+    // A setup that leaves a transaction open is rolled back before the subscriptions it committed
+    // are dropped.
+    await client.query("ROLLBACK");
+    await dropSubscriptions(client);
+    return mismatch;
+  } finally {
+    await client.end();
+    await admin.query(`DROP DATABASE IF EXISTS ${database} WITH (FORCE)`);
   }
-  return open
-    ? "the setup leaves a transaction open but openTransaction is not set"
-    : "openTransaction is set but the setup leaves no transaction open";
+};
+
+/**
+ * Drops the subscriptions of the setup-alone database, from a session in it: a setup may commit
+ * one with no cleanup (its probe drops it), and DROP DATABASE refuses a database that has one.
+ */
+const dropSubscriptions = async (client: pg.Client): Promise<void> => {
+  const subscriptions = await client.query<{ subname: string }>(
+    "SELECT subname FROM pg_subscription WHERE subdbid = (SELECT oid FROM pg_database WHERE datname = current_database())",
+  );
+  for (const { subname } of subscriptions.rows) {
+    const name = client.escapeIdentifier(subname);
+    // Without a slot name, the drop connects to no publisher.
+    await client.query(`ALTER SUBSCRIPTION ${name} DISABLE`);
+    await client.query(`ALTER SUBSCRIPTION ${name} SET (slot_name = NONE)`);
+    await client.query(`DROP SUBSCRIPTION ${name}`);
+  }
 };
 
 /** Runs every probe that is not skipped; `progress` is called once per item. */
@@ -111,30 +172,23 @@ const postgresqlCheck = async (
     let done = 0;
     for (const { item, section } of items) {
       progress(++done, items.length);
-      if (item.skipNative !== undefined) {
-        // The probes stay skipped; the setup of such an item must still run alone.
-        if (item.setup !== undefined) {
-          await admin.query(`DROP DATABASE IF EXISTS ${database} WITH (FORCE)`);
-          await admin.query(`CREATE DATABASE ${database} TEMPLATE template0`);
-          const client = newClient(cluster, database);
-          await client.connect();
-          try {
-            const mismatch = await runSetup(client, item);
-            if (mismatch !== undefined) {
-              failures.push(`${section} / ${item.form}: setup: ${mismatch} (setup alone)`);
-            }
-          } catch (error) {
-            failures.push(`${section} / ${item.form}: setup: ${message(error)} (setup alone)`);
-          } finally {
-            await client.end();
+      if (item.setup !== undefined) {
+        try {
+          const mismatch = await checkSetupState(cluster, admin, item);
+          if (mismatch !== undefined) {
+            failures.push(`${section} / ${item.form}: setup: ${mismatch} (setup alone)`);
           }
-          await admin.query(`DROP DATABASE IF EXISTS ${database} WITH (FORCE)`);
-          if (item.cleanup !== undefined) {
-            await runStatements(admin, item.cleanup).catch((error: unknown) => {
-              failures.push(`${section} / ${item.form}: cleanup: ${message(error)}`);
-            });
-          }
+        } catch (error) {
+          failures.push(`${section} / ${item.form}: setup: ${message(error)} (setup alone)`);
         }
+        // The setup's cluster-wide objects are removed before the probes run.
+        if (item.cleanup !== undefined) {
+          await runStatements(admin, item.cleanup).catch((error: unknown) => {
+            failures.push(`${section} / ${item.form}: cleanup: ${message(error)}`);
+          });
+        }
+      }
+      if (item.skipNative !== undefined) {
         continue;
       }
       const statements = [
@@ -148,17 +202,15 @@ const postgresqlCheck = async (
         await client.connect();
         let step = "setup";
         try {
-          const mismatch = await runSetup(client, item);
-          if (mismatch !== undefined) {
-            failures.push(`${section} / ${item.form}: setup: ${mismatch} in ${sql.trim()}`);
-          } else {
-            step = "probe";
-            await client.query(sql);
-            if (rejection) {
-              failures.push(
-                `${section} / ${item.form}: the engine accepts the rejection probe in ${sql.trim()}`,
-              );
-            }
+          if (item.setup !== undefined) {
+            await runStatements(client, item.setup);
+          }
+          step = "probe";
+          await client.query(sql);
+          if (rejection) {
+            failures.push(
+              `${section} / ${item.form}: the engine accepts the rejection probe in ${sql.trim()}`,
+            );
           }
         } catch (error) {
           // The error of a rejection probe itself is the expected refusal.

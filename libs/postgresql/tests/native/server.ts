@@ -258,7 +258,15 @@ export const startEmbedded = async (load: EmbeddedLoader = loadEmbedded): Promis
       password: "unused",
       persistent: false,
       port: socketPort,
-      postgresFlags: ["-c", "listen_addresses=", "-k", directory],
+      // Prepared transactions are off by default; the two-phase commit tests need them.
+      postgresFlags: [
+        "-c",
+        "listen_addresses=",
+        "-c",
+        "max_prepared_transactions=10",
+        "-k",
+        directory,
+      ],
       user: "postgres",
     });
     await server.initialise();

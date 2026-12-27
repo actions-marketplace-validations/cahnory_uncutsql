@@ -287,7 +287,6 @@ test("excluded forms are rejected by name as not supported yet", () => {
       /inline SQL function body only valid for language SQL/,
     ],
     [sql(`) RETURNS int LANGUAGE sql AS 'x' RETURN 1`), /duplicate function body specified/],
-    ["CREATE PROCEDURE p() BEGIN ATOMIC CALL q(); END", /CALL statement/],
   ];
   for (const [source, pattern] of cases) {
     assert.match(failure(source), pattern, source);

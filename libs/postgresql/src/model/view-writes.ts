@@ -275,7 +275,7 @@ export const viewPath = (
 ): ViewPath => {
   const key = tableKey(identity);
   const view = state.views.get(key)!;
-  if (!merge && operations.every((operation) => insteadRule(state.rules, identity, operation))) {
+  if (!merge && operations.every((operation) => insteadRule(state, identity, operation))) {
     return { _tag: "Rule", on: identity };
   }
   const triggered = new Set(
@@ -297,7 +297,7 @@ export const viewPath = (
     refusal: viewRefusal(missing, identity.name, detail, merge),
   });
   // Without an unconditional `INSTEAD` rule or a trigger, a conditional one forbids the update.
-  if (!merge && insteadRule(state.rules, identity, missing, true)) {
+  if (!merge && insteadRule(state, identity, missing, true)) {
     return refused("Views with conditional DO INSTEAD rules are not automatically updatable.");
   }
   const detail = notUpdatable(state, query);

@@ -188,20 +188,20 @@ const transactions: readonly string[] = [
   "CREATE TABLE b (x int)",
   "SET LOCAL SESSION AUTHORIZATION pgv_q",
   "CREATE TABLE b2 (x int)",
-  "COMMIT",
+  // `AND CHAIN` ends the local settings and keeps every statement inside the migration's envelope.
+  "COMMIT AND CHAIN",
   "CREATE TABLE c (x int)",
-  "BEGIN",
   "SET ROLE pgv_q",
   "SET LOCAL ROLE pgv_r",
   "CREATE TABLE d (x int)",
-  "COMMIT",
+  "COMMIT AND CHAIN",
   "CREATE TABLE e (x int)",
-  "BEGIN",
   "SET LOCAL ROLE pgv_r",
   "SET ROLE pgv_q",
   "CREATE TABLE f (x int)",
-  "COMMIT",
+  "COMMIT AND CHAIN",
   "CREATE TABLE g (x int)",
+  "COMMIT",
 ];
 
 /** Sequences of another owner's table, and the default privileges of the current role. */

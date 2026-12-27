@@ -222,3 +222,12 @@ test("forms PostgreSQL refuses, or that are another roadmap's, do not parse", ()
     assert.match(failure(sql), message, sql);
   }
 });
+
+test("a setting named tablespace.x is a setting, not SET TABLESPACE", () => {
+  assert.equal(
+    encode("ALTER DATABASE d SET tablespace.x = 1"),
+    "ALTER DATABASE d SET tablespace.x = 1;",
+  );
+  assert.equal(nodes("ALTER DATABASE d SET tablespace.x = 1")[0]?._tag, "AlterDatabaseSetting");
+  assert.equal(nodes("ALTER DATABASE d SET tablespace x")[0]?._tag, "AlterDatabaseTablespace");
+});

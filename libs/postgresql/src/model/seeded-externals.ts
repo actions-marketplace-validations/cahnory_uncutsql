@@ -14,6 +14,7 @@ import type { Statement } from "../codecs/schema.ts";
 import { enumModel } from "./enums.ts";
 import { serverId, wrapperId } from "./foreign-data.ts";
 import { defaultNamespace, relationIdentity } from "./identity.ts";
+import { savedContents } from "./transactions.ts";
 
 /** The lists of externals that reading a document keeps, which the seed is written into. */
 export interface ExternalLists {
@@ -33,6 +34,11 @@ export interface ExternalLists {
 export interface Seed {
   /** Whether `item` is an external of the seed, not one the document declares. */
   readonly isSeeded: (item: object) => boolean;
+  /**
+   * Saves what the seed remembers; the returned function restores it, along with the lists, which
+   * the caller restores.
+   */
+  readonly save: () => () => void;
   /** Stops seeding the database, which the document declares as external from here on. */
   readonly shadowDatabase: (name: string) => void;
   /** Stops seeding the extension, which the document declares as external from here on. */
@@ -53,13 +59,13 @@ export interface Seed {
 
 /**
  * Keeps the seeded entries at the start of `list`. Renames rewrite a list without moving its
- * entries, and the next call restores the seed as declared.
+ * entries, and the next call restores the seed as declared. `counts` holds how many there are.
  */
-const head = <T>(list: T[]) => {
-  let count = 0;
+const head = <T>(list: T[], counts: number[]) => {
+  const at = counts.push(0) - 1;
   return (visible: readonly T[]) => {
-    list.splice(0, count, ...visible);
-    count = visible.length;
+    list.splice(0, counts[at]!, ...visible);
+    counts[at] = visible.length;
   };
 };
 
@@ -127,21 +133,33 @@ export const seedExternals = (
   const shadowedTablespaces = new Set<string>();
   const unmanaged = (schema: string | undefined) =>
     !managed.namespaces.has(schema ?? defaultNamespace);
-  const enumHeads = lists.enums.map(head);
-  const tableHeads = lists.tables.map(head);
-  const extensionHead = head(lists.extensions);
-  const functionHead = head(lists.functions);
-  const publicationHead = head(lists.publications);
-  const foreignDataHead = head(lists.foreignData);
-  const roleHead = head(lists.roles);
-  const databaseHead = head(lists.databases);
-  const tablespaceHead = head(lists.tablespaces);
+  const counts: number[] = [];
+  const enumHeads = lists.enums.map((list) => head(list, counts));
+  const tableHeads = lists.tables.map((list) => head(list, counts));
+  const extensionHead = head(lists.extensions, counts);
+  const functionHead = head(lists.functions, counts);
+  const publicationHead = head(lists.publications, counts);
+  const foreignDataHead = head(lists.foreignData, counts);
+  const roleHead = head(lists.roles, counts);
+  const databaseHead = head(lists.databases, counts);
+  const tablespaceHead = head(lists.tablespaces, counts);
   const foreignDataId = (item: DatabaseForeignData) =>
     item.kind === "foreignDataWrapper" || item.kind === "server"
       ? JSON.stringify([item.kind, item.name])
       : "";
   return {
     isSeeded: (item) => seeded.has(item),
+    save: () =>
+      savedContents({
+        counts,
+        shadowedDatabases,
+        shadowedExtensions,
+        shadowedForeignData,
+        shadowedFunctions,
+        shadowedPublications,
+        shadowedRoles,
+        shadowedTablespaces,
+      }),
     shadowDatabase: (name) => shadowedDatabases.add(name),
     shadowExtension: (name) => shadowedExtensions.add(name),
     shadowForeignData: (kind, name) => shadowedForeignData.add(JSON.stringify([kind, name])),

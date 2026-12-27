@@ -80,10 +80,6 @@ test("every form parses and is written back canonically", () => {
   }
 });
 
-test("NOTIFY is read only as a rule action", () => {
-  assert.throws(() => parse("NOTIFY ch"));
-});
-
 test("a rule is a model entry sorted by target then name, with its keys", () => {
   const model = convert(`${base}
     CREATE RULE zz AS ON INSERT TO t DO ALSO INSERT INTO log VALUES (NEW.a, NEW.b);

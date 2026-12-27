@@ -1290,18 +1290,54 @@ const assignment = (
       // Session statements and temporary tables are never in an extracted schema.
       case "Begin":
       case "Commit":
+      case "CommitPrepared":
+      case "PrepareTransaction":
+      case "Release":
+      case "Rollback":
+      case "RollbackPrepared":
+      case "Savepoint":
+      case "SetConstraints":
+      case "SetSessionCharacteristics":
+      case "SetTransaction":
       case "ReassignOwned":
       case "DropOwned":
       case "SetRole":
       case "SetSessionAuthorization":
       case "ResetRole":
       case "ResetSessionAuthorization":
+      case "SetSetting":
+      case "ResetSetting":
+      case "ResetAllSettings":
+      case "ShowSetting":
+      case "ShowAllSettings":
       case "CreateTableAs":
       case "CreateTemporaryTable":
       case "Insert":
       case "LockTable":
       case "Merge":
       case "Prepare":
+      case "Execute":
+      case "Deallocate":
+      case "DeallocateAll":
+      case "DeclareCursor":
+      case "Analyze":
+      case "Checkpoint":
+      case "Cluster":
+      case "Call":
+      case "Discard":
+      case "Do":
+      case "Explain":
+      case "Listen":
+      case "Load":
+      case "Notify":
+      case "Reindex":
+      case "Unlisten":
+      case "Vacuum":
+      case "Fetch":
+      case "CloseCursor":
+      case "CloseAllCursors":
+      case "CopyFrom":
+      case "CopyTo":
       case "QueryStatement":
       case "SequencePositionCopy":
       case "Update":

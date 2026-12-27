@@ -6,7 +6,7 @@ import type { Structure } from "./alterations.ts";
 import { foreignKeyReferences } from "./constraints.ts";
 import { isPartitioned } from "./partitioning.ts";
 import { partitionChildren, partitionLinkOf } from "./partitions.ts";
-import { firesOnlyOutsideOrigin } from "./trigger-states.ts";
+import { firesIn } from "./trigger-states.ts";
 
 /*
  * What a partition gets from the foreign keys of its parent, and what a foreign key that
@@ -545,10 +545,11 @@ export interface ForeignKeyAction {
  * written (ADR 0048, D2): `ON DELETE CASCADE` deletes, every other action updates the key columns
  * (those of `SET NULL (cols)` and `SET DEFAULT (cols)` of ON DELETE when listed). An insert runs no
  * action; neither does a `RESTRICT` or `NOT ENFORCED` key, nor one whose action triggers do not
- * fire in the `origin` role (ADR 0056 Decision 8), nor a clone on a partition, which has none.
+ * fire in the replication role at the statement (ADR 0056 Decision 8), nor a clone on a partition,
+ * which has none.
  */
 export const foreignKeyActions = (
-  structure: Pick<Structure, "externalTables" | "relations">,
+  structure: Pick<Structure, "externalTables" | "relations" | "replicationRole">,
   { kind, table }: FiringWrite,
 ): readonly ForeignKeyAction[] =>
   kind === "insert"
@@ -561,7 +562,7 @@ export const foreignKeyActions = (
             tableKey(key.target) !== tableKey(table) ||
             action === "RESTRICT" ||
             key.notEnforced === true ||
-            firesOnlyOutsideOrigin(key.actionTriggers) ||
+            !firesIn(key.actionTriggers, structure.replicationRole) ||
             noActionSide(structure.relations, child, key.constraint)
           ) {
             return [];

@@ -68,7 +68,11 @@ const executionFailure: StatementFailure = (id, statement, cause) =>
     message: `Execute migration ${id}, statement ${statement.number} (${excerpt(statement.sql)}): ${describeServerError(cause)}`,
   });
 
-/** Executes the checked body of a script one statement at a time. */
+/**
+ * Executes the checked body of a script one statement at a time, in a transaction set up by
+ * `setUpTransaction`. Prepared statements are removed before it; after it, its cursors and
+ * settings, so that the driver reads the catalog under its own.
+ */
 export const executeScript = (
   session: HistorySession,
   id: number,
@@ -76,12 +80,16 @@ export const executeScript = (
   statementFailure: StatementFailure = executionFailure,
 ) =>
   Effect.gen(function* () {
+    yield* query(session, "Deallocate prepared statements", "DEALLOCATE ALL");
     for (const statement of script.body) {
       yield* Effect.tryPromise({
         catch: (cause) => statementFailure(id, statement, cause),
         try: () => session.query(statement.sql),
       });
     }
+    yield* query(session, "Close cursors", "CLOSE ALL");
+    yield* query(session, "Reset session settings", "RESET ALL");
+    yield* setUpTransaction(session);
     const [temporary] = yield* query(
       session,
       "Inspect temporary schema",

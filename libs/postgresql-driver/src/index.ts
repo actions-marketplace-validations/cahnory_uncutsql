@@ -24,7 +24,13 @@ import { canonicalDatabaseSchema } from "@uncutsql/postgresql";
 import type { CatalogFingerprint } from "./catalog.ts";
 import { checkClusterStatements, readData, renderBaseline, restoreDifferences } from "./compact.ts";
 import type { ReplayedState } from "./compact.ts";
-import { redactMessage, setUpSteps, setUpTransaction, withMigrationLock } from "./connection.ts";
+import {
+  redactMessage,
+  setUpSteps,
+  setUpTransaction,
+  verifyReplicationRole,
+  withMigrationLock,
+} from "./connection.ts";
 import type { MigrationLockWait } from "./connection.ts";
 import { describeDifferences } from "./differences.ts";
 import { PostgresExecutionError } from "./error.ts";
@@ -62,10 +68,23 @@ import {
   updateProgress,
 } from "./history.ts";
 import type { History, HistorySession, HistoryState, Progress } from "./history.ts";
-import { inspectRefusals, readInvalidIndexes } from "./inspect.ts";
+import {
+  inspectRefusals,
+  quoteIdent,
+  readInvalidIndexes,
+  readInvalidIndexesOn,
+} from "./inspect.ts";
 import { omissionOfRefusal } from "./omissions.ts";
-import { differsMessage, exemptIndexes, resumption } from "./progress.ts";
-import type { ObjectName, ProgressState } from "./progress.ts";
+import {
+  differsMessage,
+  exemptIndexes,
+  exemptPendingDetaches,
+  leftoverRelations,
+  leftoversOf,
+  resumption,
+  withoutOption,
+} from "./progress.ts";
+import type { DetachState, ObjectName, ProgressState, StepTarget } from "./progress.ts";
 import { checkPrefix, redacted, replay, replayScripts, withReplayDatabase } from "./replay.ts";
 import type { ReplayScript } from "./replay.ts";
 import { heldObjects, withHeldLists } from "./scope.ts";
@@ -191,9 +210,21 @@ const differenceLines = (actual: CatalogFingerprint, expected: CatalogFingerprin
   return lines.map((line) => `\n  ${line}`).join("");
 };
 
-/** The canonical form of the model that apply and adopt verify against. */
+/**
+ * The canonical form of the model that apply and adopt verify against. A table's `CLUSTER ON` is
+ * dropped: replay records it, but inspection does not read a table's clustering index, so it would
+ * always differ. A materialized view keeps its option, which inspection reads.
+ */
 const canonicalizeDesired = (desired: DatabaseSchema) =>
   canonicalDatabaseSchema(desired).pipe(
+    Effect.map((canonical) => ({
+      ...canonical,
+      tables: canonical.tables.map((table) => {
+        const kept = withoutOption(table, "postgresql:clusterOn");
+        // A canonical table always has its options, empty or not, as inspection gives them.
+        return { ...kept, options: kept.options ?? {} };
+      }),
+    })),
     Effect.mapError(
       (error) => new PostgresExecutionError({ message: `Invalid desired model: ${error.message}` }),
     ),
@@ -234,8 +265,6 @@ const spanOf = (script: Script, done: number) => ({
   total: script.steps.at(-1)?.number ?? script.commit,
 });
 
-const quoteIdent = (name: string) => `"${name.replaceAll('"', '""')}"`;
-
 const indexName = ({ name, schema }: ObjectName) => `${schema}.${name}`;
 
 /** `DROP INDEX CONCURRENTLY` of `index`, outside any transaction. */
@@ -263,6 +292,112 @@ const isInvalidIndex = (session: HistorySession, index: ObjectName) =>
     ),
     ([row]) => row?.["invalid"] === true,
   );
+
+type Detach = Extract<StepTarget, { readonly kind: "detach" }>;
+
+/** What `pg_inherits` says of the partition of a detach step and its parent. */
+const detachState = (session: HistorySession, { parent, partition }: Detach) =>
+  Effect.map(
+    query(
+      session,
+      "Read the partition to detach",
+      `SELECT i.inhdetachpending AS pending
+      FROM pg_inherits i
+      JOIN pg_class c ON c.oid = i.inhrelid
+      JOIN pg_namespace cn ON cn.oid = c.relnamespace
+      JOIN pg_class p ON p.oid = i.inhparent
+      JOIN pg_namespace pn ON pn.oid = p.relnamespace
+      WHERE pn.nspname = $1 AND p.relname = $2 AND cn.nspname = $3 AND c.relname = $4`,
+      [parent.schema, parent.name, partition.schema, partition.name],
+    ),
+    ([row]): DetachState =>
+      row === undefined ? "detached" : row["pending"] === true ? "pending" : "attached",
+  );
+
+/** `ALTER TABLE … DETACH PARTITION … FINALIZE`, outside any transaction. */
+const finalizeDetach = (session: HistorySession, { parent, partition }: Detach) =>
+  Effect.tryPromise({
+    catch: (cause) => cause,
+    try: () =>
+      session.query(
+        `ALTER TABLE ${quoteIdent(parent.schema)}.${quoteIdent(parent.name)} DETACH PARTITION ${quoteIdent(partition.schema)}.${quoteIdent(partition.name)} FINALIZE`,
+      ),
+  });
+
+/**
+ * After a failed detach step, finalizes a pending detach at once, as best effort (ADR 0075
+ * Decision 14.3), and says what became of it.
+ */
+const finalizeAfterFailure = (session: HistorySession, target: StepTarget, verb: string) =>
+  Effect.gen(function* () {
+    if (target.kind !== "detach") {
+      return "";
+    }
+    const state = yield* Effect.orElseSucceed(detachState(session, target), () => undefined);
+    if (state !== "pending") {
+      return "";
+    }
+    const done = yield* Effect.match(finalizeDetach(session, target), {
+      onFailure: () => false,
+      onSuccess: () => true,
+    });
+    return ` The pending detach of partition ${indexName(target.partition)} ${done ? "was finalized" : `remains; the next ${verb} finalizes it`}.`;
+  });
+
+/** The invalid indexes a step left: those to drop, and those the connected role cannot name. */
+interface Leftovers {
+  readonly drop: readonly ObjectName[];
+  readonly kept: readonly ObjectName[];
+}
+
+/**
+ * The leftovers of `REINDEX … CONCURRENTLY` at step `k` (planner decision Y4).
+ */
+const reindexLeftovers = (
+  session: HistorySession,
+  recorded: ProgressState,
+  targets: readonly StepTarget[],
+  k: number,
+) =>
+  Effect.map(
+    readInvalidIndexesOn(session, leftoverRelations(recorded.snapshot, targets, k)),
+    (invalid): Leftovers => {
+      const found = leftoversOf(recorded, invalid);
+      return {
+        drop: found.filter((index) => index.droppable),
+        kept: found.filter((index) => !index.droppable),
+      };
+    },
+  );
+
+/** What the failed step `k` left invalid: the index of a `CREATE`, or leftovers of a `REINDEX`. */
+const leftBehind = (
+  session: HistorySession,
+  recorded: ProgressState,
+  targets: readonly StepTarget[],
+  k: number,
+): Effect.Effect<Leftovers, PostgresExecutionError> => {
+  const target = targets[k]!;
+  return target.kind === "create"
+    ? Effect.map(isInvalidIndex(session, target.index), (invalid) => ({
+        drop: invalid ? [target.index] : [],
+        kept: [],
+      }))
+    : reindexLeftovers(session, recorded, targets, k);
+};
+
+/** "The invalid index s.a was dropped." and its plural, followed by what `rest` says. */
+const invalidIndexSentence = (
+  indexes: readonly ObjectName[],
+  verbs: readonly [string, string],
+  rest: (object: string) => string = () => "",
+): string => {
+  if (!indexes.length) {
+    return "";
+  }
+  const one = indexes.length === 1;
+  return ` The invalid ${one ? "index" : "indexes"} ${indexes.map(indexName).join(", ")} ${verbs[one ? 0 : 1]}${rest(one ? "it" : "them")}.`;
+};
 
 /** "Migration 3 is partly applied (statements 1–6 of 8)" and its rollback counterpart. */
 const describeProgress = (progress: Progress, migrations: readonly MigrationSource[]) =>
@@ -301,12 +436,20 @@ const withCommitted = (message: string, appliedIds: readonly number[]): string =
   return `${message} ${ids} committed before this failure.`;
 };
 
-/** {@link withClient} under the migration lock, held over all the transactions of a run. */
+/**
+ * {@link withClient} under the migration lock, held over all the transactions of a run, on a
+ * session whose replication role is `origin`.
+ */
 const withLockedClient = <A, E, R>(
   target: string,
   wait: MigrationLockWait,
   use: (session: HistorySession) => Effect.Effect<A, E, R>,
-) => withClient(target, (session) => withMigrationLock(session, use(session), wait));
+) =>
+  withClient(target, (session) =>
+    Effect.flatMap(verifyReplicationRole(session), () =>
+      withMigrationLock(session, use(session), wait),
+    ),
+  );
 
 const checkpoint: MigrationExecutor<PostgresExecutionError>["checkpoint"] = (target) =>
   withClient(target, (session) => {
@@ -380,8 +523,10 @@ type Pending =
     }
   | { readonly id: number; readonly kind: "applied" }
   | {
-      /** The invalid index left by step `from + 1`, dropped before it runs again. */
-      readonly dropInvalid?: ObjectName;
+      /** The invalid indexes left by step `from + 1`, dropped before it runs again. */
+      readonly dropInvalid?: readonly ObjectName[];
+      /** The pending detach that step `from + 1` left, finalized instead of running it. */
+      readonly finalize?: Detach;
       readonly from: number;
       readonly history: History;
       readonly kind: "steps";
@@ -483,8 +628,14 @@ const runMigrations = <V extends Error, RV>(
         return next;
       });
 
-    /** The failure of step `k` (from 0): its message, the cleanup of its invalid index. */
-    const stepFailure = (session: HistorySession, id: number, script: Script, k: number) =>
+    /** The failure of step `k` (from 0): its message, the cleanup of its invalid indexes. */
+    const stepFailure = (
+      session: HistorySession,
+      id: number,
+      script: Script,
+      k: number,
+      recorded: ProgressState,
+    ) =>
       Effect.fnUntraced(function* (cause: unknown) {
         const step = script.steps[k]!;
         const { total } = spanOf(script, k);
@@ -497,19 +648,34 @@ const runMigrations = <V extends Error, RV>(
         const remedy = `Run ${verb} again to resume at statement ${step.number}.`;
         // Recorded first, in case the cleanup outlives the client.
         yield* Effect.ignore(recordProgressError(session, id, `${head} ${remedy}`));
-        let cleanup = "";
-        if (step.target.kind === "create") {
-          const index = step.target.index;
-          if (yield* Effect.orElseSucceed(isInvalidIndex(session, index), () => false)) {
-            const dropped = yield* Effect.match(dropConcurrently(session, index), {
-              onFailure: () => false,
-              onSuccess: () => true,
-            });
-            cleanup = dropped
-              ? ` The invalid index ${indexName(index)} was dropped.`
-              : ` The invalid index ${indexName(index)} remains; the next ${verb} drops it.`;
-          }
+        const targets = script.steps.map((each) => each.target);
+        const left = yield* Effect.orElseSucceed(leftBehind(session, recorded, targets, k), () => ({
+          drop: [],
+          kept: [],
+        }));
+        const dropped: ObjectName[] = [];
+        const remaining: ObjectName[] = [];
+        for (const index of left.drop) {
+          const done = yield* Effect.match(dropConcurrently(session, index), {
+            onFailure: () => false,
+            onSuccess: () => true,
+          });
+          (done ? dropped : remaining).push(index);
         }
+        const cleanup = [
+          yield* finalizeAfterFailure(session, targets[k]!, verb),
+          invalidIndexSentence(dropped, ["was dropped", "were dropped"]),
+          invalidIndexSentence(
+            remaining,
+            ["remains", "remain"],
+            (object) => `; the next ${verb} drops ${object}`,
+          ),
+          invalidIndexSentence(
+            left.kept,
+            ["remains", "remain"],
+            (object) => `: only a role with USAGE on schema pg_toast can drop ${object}`,
+          ),
+        ].join("");
         const message = `${head}${cleanup} ${remedy}`;
         yield* Effect.ignore(recordProgressError(session, id, message));
         return yield* Effect.fail(
@@ -588,8 +754,20 @@ const runMigrations = <V extends Error, RV>(
                 // The live state is compared with the progress row, not the tip.
                 const scope = scopeOf(progress.state, desired.externals);
                 const invalid = yield* readInvalidIndexes(session, scope);
+                const { drop: leftovers } = yield* reindexLeftovers(
+                  session,
+                  progress.state,
+                  targets,
+                  done,
+                );
+                const interrupted = targets[done];
+                const detach =
+                  interrupted?.kind === "detach"
+                    ? yield* detachState(session, interrupted)
+                    : undefined;
                 const actual = yield* inspect(session, scope, {
-                  exemptInvalidIndexes: exemptIndexes(targets, done),
+                  exemptInvalidIndexes: [...exemptIndexes(targets, done), ...leftovers],
+                  exemptPendingDetaches: exemptPendingDetaches(targets, done),
                 });
                 if (down) {
                   yield* checkDownExternals(session, next);
@@ -603,6 +781,8 @@ const runMigrations = <V extends Error, RV>(
                   targets,
                   done,
                   invalid,
+                  leftovers,
+                  detach,
                 );
                 if (decision.kind === "differs") {
                   return yield* fail(
@@ -618,6 +798,7 @@ const runMigrations = <V extends Error, RV>(
                   ...(decision.dropInvalid === undefined
                     ? {}
                     : { dropInvalid: decision.dropInvalid }),
+                  ...(decision.finalize === undefined ? {} : { finalize: decision.finalize }),
                   from: decision.from,
                   history,
                   kind: "steps",
@@ -747,8 +928,7 @@ const runMigrations = <V extends Error, RV>(
             yield* setUpSteps(session);
             stepSettings = true;
           }
-          if (first.dropInvalid !== undefined) {
-            const index = first.dropInvalid;
+          for (const index of first.dropInvalid ?? []) {
             yield* dropConcurrently(session, index).pipe(
               Effect.catch(
                 Effect.fnUntraced(function* (cause: unknown) {
@@ -760,14 +940,30 @@ const runMigrations = <V extends Error, RV>(
               ),
             );
           }
+          let { from } = first;
+          if (first.finalize !== undefined) {
+            const partition = indexName(first.finalize.partition);
+            yield* finalizeDetach(session, first.finalize).pipe(
+              Effect.catch(
+                Effect.fnUntraced(function* (cause: unknown) {
+                  const { number } = script.steps[first.from]!;
+                  const message = `${subject(id)} stopped at statement ${number} of ${spanOf(script, 0).total}, and the pending detach of partition ${partition} could not be finalized: ${describeServerError(cause).replace(/\.$/, "")}. Run ${verb} again to resume at statement ${number}.`;
+                  yield* Effect.ignore(recordProgressError(session, id, message));
+                  return yield* fail(message);
+                }),
+              ),
+            );
+            from += 1;
+            yield* updateProgress(session, id, from);
+          }
           for (const [k, step] of script.steps.entries()) {
-            if (k < first.from) {
+            if (k < from) {
               continue;
             }
             yield* Effect.tryPromise({
               catch: (cause) => cause,
               try: () => session.query(step.sql),
-            }).pipe(Effect.catch(stepFailure(session, id, script, k)));
+            }).pipe(Effect.catch(stepFailure(session, id, script, k, first.recorded)));
             yield* updateProgress(session, id, k + 1);
           }
           // Completion: the history row is written only once the result is verified; a failure

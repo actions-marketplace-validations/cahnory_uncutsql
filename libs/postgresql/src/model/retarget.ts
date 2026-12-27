@@ -338,6 +338,7 @@ const retargetRelation = (statement: Statement, rename: Rename): Statement => {
       return result({ query: rewrite(statement.query) });
     case "DropForeignTable":
     case "DropTable":
+    case "LockTable":
       return result({
         tables: statement.tables.map((item) => ({
           ...item,
@@ -347,13 +348,7 @@ const retargetRelation = (statement: Statement, rename: Rename): Statement => {
     case "AlterTriggerDependsOn":
     case "AlterTriggerRename":
     case "DropTrigger":
-    case "LockTable":
-      return result({
-        [statement._tag === "LockTable" ? "name" : "table"]: relationName(
-          statement.schema,
-          statement._tag === "LockTable" ? statement.name : statement.table,
-        ),
-      });
+      return result({ table: relationName(statement.schema, statement.table) });
     case "AlterMaterializedView":
     case "AlterMaterializedViewDependsOn":
     case "AlterView":

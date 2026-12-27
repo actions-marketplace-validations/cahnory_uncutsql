@@ -31,9 +31,16 @@ export const internalStateKeys: readonly string[] = [
 export const isTriggerState = (value: unknown): value is TriggerState =>
   value === "always" || value === "disabled" || value === "replica";
 
-/** Whether a trigger in this state does not fire in the `origin` replication role. */
-export const firesOnlyOutsideOrigin = (state: unknown): boolean =>
-  state === "disabled" || state === "replica";
+/** The values of `session_replication_role`. */
+export type ReplicationRole = "local" | "origin" | "replica";
+
+/**
+ * Whether a trigger, rule or internal foreign-key trigger in this state fires in the replication
+ * role, `origin` when absent (ADR 0075 Decision 5.4): `origin` and `local` fire the enabled and
+ * `always` ones, `replica` the `replica` and `always` ones.
+ */
+export const firesIn = (state: unknown, role: ReplicationRole | undefined): boolean =>
+  state !== "disabled" && (state === "always" || (state === "replica") === (role === "replica"));
 
 /** The state a mode gives, absent for the default `ORIGIN`. */
 export const stateOfMode = (mode: TriggerMode): TriggerState | undefined =>

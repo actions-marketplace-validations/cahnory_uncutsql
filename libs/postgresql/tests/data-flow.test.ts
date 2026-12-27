@@ -340,7 +340,7 @@ test("OVERRIDING SYSTEM VALUE assigns what is supplied, USER VALUE the identity 
 test("TRUNCATE removes rows; LOCK writes nothing", () => {
   const one = authored("TRUNCATE t");
   assert.deepEqual([one.write, one.target, one.assignments], ["truncate", t, []]);
-  const lock = authored("LOCK TABLE t IN ACCESS EXCLUSIVE MODE");
+  const lock = authored("BEGIN; LOCK TABLE t IN ACCESS EXCLUSIVE MODE");
   assert.deepEqual([lock.write, lock.target], ["none", undefined]);
 });
 
@@ -390,15 +390,17 @@ test("the generated drop-guard lock is a StructureFlow with no step and no autho
 });
 
 test("only the generated LOCK TABLE is a structure flow; other locks stay write-none data", () => {
-  // The grammar refuses ONLY, NOWAIT and several tables, so these forms are what can reach here.
   for (const sql of [
     "LOCK TABLE t IN ACCESS EXCLUSIVE MODE",
-    "LOCK TABLE s IN ACCESS EXCLUSIVE MODE",
+    "LOCK TABLE public.t IN SHARE MODE",
+    "LOCK TABLE ONLY public.t IN ACCESS EXCLUSIVE MODE",
+    "LOCK TABLE public.t IN ACCESS EXCLUSIVE MODE NOWAIT",
+    "LOCK TABLE public.t, public.s IN ACCESS EXCLUSIVE MODE",
   ]) {
-    const flow = authored(sql);
+    const flow = authored(`BEGIN; ${sql}`);
     assert.deepEqual([flow.write, flow.target], ["none", undefined], sql);
   }
-  const lockFlow = flows(`${schema}\nLOCK TABLE public.t IN ACCESS EXCLUSIVE MODE`).at(-1)!;
+  const lockFlow = flows(`${schema}\nBEGIN; LOCK TABLE public.t IN ACCESS EXCLUSIVE MODE`).at(-1)!;
   assert.equal(lockFlow._tag, "StructureFlow");
   assert.deepEqual(steps([lockFlow]), []);
 });
@@ -642,7 +644,7 @@ CREATE TABLE t (a integer, g integer GENERATED ALWAYS AS (k(a)) STORED)`;
 
 test("COMMIT empties the ON COMMIT DELETE ROWS temporary tables and keeps the others", () => {
   const temporary = (clause: string) =>
-    `CREATE TEMP TABLE x (a integer) ${clause}; INSERT INTO x (a) VALUES (1); COMMIT;`;
+    `BEGIN; CREATE TEMP TABLE x (a integer) ${clause}; INSERT INTO x (a) VALUES (1); COMMIT;`;
   const at = (sql: string) => {
     const found = flows(sql).filter(
       (flow) => flow._tag === "DataFlow" && flow.write === "truncate",
@@ -653,9 +655,10 @@ test("COMMIT empties the ON COMMIT DELETE ROWS temporary tables and keeps the ot
   assert.deepEqual(at(temporary("ON COMMIT PRESERVE ROWS")), []);
   assert.deepEqual(at(temporary("")), []);
   assert.deepEqual(at(temporary("ON COMMIT DROP")), []);
-  assert.deepEqual(at("CREATE TEMP TABLE y ON COMMIT DELETE ROWS AS SELECT 1 AS a; COMMIT;"), [
-    { name: "y", schema: "pg_temp" },
-  ]);
+  assert.deepEqual(
+    at("BEGIN; CREATE TEMP TABLE y ON COMMIT DELETE ROWS AS SELECT 1 AS a; COMMIT;"),
+    [{ name: "y", schema: "pg_temp" }],
+  );
 });
 
 test("a NOT ENFORCED foreign key adds no side write; a NOT VALID one still does (D8)", () => {

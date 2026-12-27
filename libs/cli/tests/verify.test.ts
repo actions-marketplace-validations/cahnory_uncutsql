@@ -147,7 +147,11 @@ for (const dialect of ["sqlite", "postgresql"] as const) {
     const f = chain();
     try {
       const original = readFileSync(f.migration(2), "utf8");
-      writeFileSync(f.migration(2), append("CREATE TABLE c (id integer);")(original));
+      // Inside the transaction: PostgreSQL migrations run only steps after COMMIT.
+      writeFileSync(
+        f.migration(2),
+        original.replace("COMMIT;", "CREATE TABLE c (id integer);\nCOMMIT;"),
+      );
       const edited = f.run("verify");
       assert.equal(edited.status, 1);
       assert.match(edited.stderr, /000003\.up\.sql: parent hash/);

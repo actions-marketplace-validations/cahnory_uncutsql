@@ -5,7 +5,7 @@ import type { Codec, Cursor, EncodeError, ParseError, Read, SourceNode } from "@
 
 import { trivia } from "../../lexer/trivia.ts";
 import { rejectAt } from "../expression/members.ts";
-import { keyword, numberValue, operator, punctuation } from "../lexical.ts";
+import { keyword, numberValue, operator, punctuation, stringValue } from "../lexical.ts";
 import type { PostgresNames } from "../lexical.ts";
 import type {
   Deferrability,
@@ -97,6 +97,36 @@ export const peek = <A>(state: Reader, codec: Codec<A>): Effect.Effect<boolean, 
 /** The read of `value` at the reader's position. */
 export const finish = <A>(state: Reader, value: A): Read<A> =>
   read(value, state.cursor, state.nodes);
+
+/** A codec of the statements that `body` reads, naming its syntax nodes after their tags. */
+export const statementCodec = <A extends { readonly _tag: string }>(
+  body: (state: Reader, start: Cursor) => Effect.Effect<A, ParseError>,
+  encode: (value: A) => Effect.Effect<string, EncodeError>,
+): Codec<A> =>
+  tagged(
+    make<A>({
+      decode: (cursor) =>
+        Effect.gen(function* () {
+          const state = reader(cursor);
+          return finish(state, yield* body(state, cursor));
+        }),
+      encode,
+    }),
+  );
+
+/** PostgreSQL's `NonReservedWord_or_Sconst`: any name but a reserved word, or a string. */
+export const takeWordOrString = (names: PostgresNames, state: Reader) =>
+  Effect.gen(function* () {
+    return (
+      (yield* take(state, stringValue)) ??
+      (yield* take(state, names.columnId)) ??
+      (yield* take(state, names.typeFunctionName))
+    );
+  });
+
+/** A string constant that must be here. */
+export const needString = (state: Reader) =>
+  Effect.map(need(state, stringValue), (found): string => found);
 
 /** The expected-text of a committed rejection of an out-of-scope form. */
 export const unsupported = (what: string): string => `supported syntax (${what} is not supported)`;

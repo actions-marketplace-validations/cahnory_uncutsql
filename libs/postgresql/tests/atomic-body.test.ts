@@ -196,6 +196,8 @@ test("a utility statement is refused with PostgreSQL's message", () => {
     ["LOCK TABLE t IN ACCESS EXCLUSIVE MODE", "LOCK TABLE"],
     ["COMMENT ON TABLE t IS 'x'", "COMMENT"],
     ["COMMIT", "COMMIT"],
+    ["CALL p()", "CALL"],
+    ["DO $$ $$", "DO"],
     ["CREATE FUNCTION h() RETURNS integer LANGUAGE sql RETURN 1", "CREATE FUNCTION"],
   ] as const) {
     assert.deepEqual(
@@ -211,8 +213,6 @@ test("a utility statement is refused with PostgreSQL's message", () => {
     refusals("CREATE FUNCTION g() RETURNS void BEGIN ATOMIC SELECT 1 INTO u; END;"),
     ["IncompatibleChange: Function public.g: SELECT ... INTO is not allowed here"],
   );
-  // CALL has no statement of its own in the dialect: it is a parse error.
-  assert.throws(() => parse("CREATE FUNCTION g() RETURNS void BEGIN ATOMIC CALL p(); END;"));
 });
 
 const writer = `CREATE TABLE t (a int PRIMARY KEY, b int, c int); CREATE TABLE u (k int, v int);`;

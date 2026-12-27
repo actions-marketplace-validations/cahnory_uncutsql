@@ -176,6 +176,7 @@ import {
   unloggedOption,
 } from "./table-options.ts";
 import { isTemporalKey, periodActionProblem, periodReferenceProblem } from "./temporal-keys.ts";
+import type { TemporarySequence } from "./temporary-tables.ts";
 import { namedTextSearchKeys, textSearchScopeOf } from "./text-search-uses.ts";
 import { textSearchUsers } from "./text-search.ts";
 import {
@@ -190,7 +191,8 @@ import {
   withConstraintState,
   withTriggerState,
 } from "./trigger-states.ts";
-import type { TriggerMode } from "./trigger-states.ts";
+import type { ReplicationRole, TriggerMode } from "./trigger-states.ts";
+import type { ValueSettings } from "./value-settings.ts";
 import { columnDefaultsKey, isMaterialized, queryRelations } from "./views.ts";
 
 /** The structure the statements read so far give, which a change rewrites in place. */
@@ -212,6 +214,8 @@ export interface Structure {
   readonly enums: ReadonlyMap<string, DatabaseEnum>;
   /** The event triggers, by name (ADR 0061 Decision 10.3). */
   readonly eventTriggers?: Map<string, DatabaseEventTrigger>;
+  /** The arguments of the `EXECUTE` that runs the statement being read (ADR 0075 Decision 6.2). */
+  readonly executeArguments?: readonly Expression[] | undefined;
   /** The managed members of the external publications, by name (ADR 0073 Decision 17.3). */
   readonly externalPublicationMembers?: Map<string, DatabasePublication>;
   /** Every external table of the document (ADR 0024 Decision 3). */
@@ -220,6 +224,11 @@ export interface Structure {
   readonly foreignData?: Map<string, DatabaseForeignData>;
   readonly functions: Map<string, DatabaseFunction>;
   readonly indexes: Map<string, { readonly index: DatabaseIndex; readonly table: string }>;
+  /**
+   * The tablespace `default_tablespace` gives, at the statement being read, an index PostgreSQL
+   * copies without one; absent for the database's.
+   */
+  readonly indexTablespace?: string | undefined;
   /** The operator families with their classes, by `operatorFamilyKey` (ADR 0073 Decision 4). */
   readonly operatorFamilies?: Map<string, DatabaseOperatorFamily>;
   /** The operators, by `operatorKey` (ADR 0073 Decision 3). */
@@ -229,12 +238,16 @@ export interface Structure {
   /** The publications, by name (ADR 0073 Decision 11). */
   readonly publications?: Map<string, DatabasePublication>;
   readonly relations: Map<string, DatabaseTable>;
+  /** `session_replication_role` at the statement being read; absent for `origin`. */
+  readonly replicationRole?: ReplicationRole | undefined;
   /** The rules, by `ruleKey` (ADR 0061 Decision 11). */
   readonly rules?: Map<string, DatabaseRule>;
   readonly sequences: Map<string, DatabaseSequence>;
   /** The extended statistics, by `statisticsKey` (ADR 0061 Decision 14.2). */
   readonly statistics?: Map<string, DatabaseStatistics>;
   readonly tableIndexes: Map<string, DatabaseIndex[]>;
+  /** The temporary sequences that exist at the statement being read, by name. */
+  readonly temporarySequences?: ReadonlyMap<string, TemporarySequence>;
   /** The text search parsers, templates and dictionaries, by `textSearchKey` (ADR 0073 Decision 7). */
   readonly textSearch?: Map<string, DatabaseTextSearchObject>;
   /** The transforms, by `transformId` (ADR 0073 Decision 6.4). */
@@ -248,6 +261,8 @@ export interface Structure {
    * model: a view not in it counts as populated.
    */
   readonly unpopulated?: Set<string>;
+  /** The settings that change values where the statement being read is (ADR 0075 Decision 5.5). */
+  readonly valueSettings?: ValueSettings | undefined;
   readonly views: Map<string, DatabaseView>;
 }
 
