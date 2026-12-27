@@ -1,4 +1,9 @@
-// The virtual table modules that SQLite ships (ADR 0077 Decision 6). Names are folded.
+// The virtual table modules that SQLite ships (ADR 0077 Decision 6) and their shadow tables.
+// Names are folded unless said otherwise.
+import type { DatabaseVirtualTable } from "@uncutsql/core";
+
+import type { ModuleArgument } from "./codecs/create-virtual-table.ts";
+import { foldIdentifier } from "./schema-identity.ts";
 
 /** The ten modules of SQLite's build, which all support `ALTER TABLE … RENAME TO`. */
 export const shippedModules: ReadonlySet<string> = new Set([
@@ -13,3 +18,231 @@ export const shippedModules: ReadonlySet<string> = new Set([
   "rtree",
   "rtree_i32",
 ]);
+
+/** What tells the shadow tables of a virtual table. */
+type ShadowOwner = Pick<DatabaseVirtualTable, "definition" | "identity" | "module">;
+
+export interface ShadowTable {
+  readonly columns: readonly string[];
+  /** The folded name, `<table>_<suffix>`. */
+  readonly name: string;
+  readonly rowid: boolean;
+  readonly suffix: string;
+}
+
+const fullText = ["content", "docsize", "segdir", "segments", "stat"];
+const tree = ["node", "parent", "rowid"];
+
+/** The suffixes a module reserves, whatever its options. Other modules reserve nothing. */
+const reserved: Readonly<Record<string, readonly string[]>> = {
+  fts3: fullText,
+  fts4: fullText,
+  fts5: ["config", "content", "data", "docsize", "idx"],
+  geopoly: tree,
+  rtree: tree,
+  rtree_i32: tree,
+};
+
+export const reservedShadowNames = (table: Pick<ShadowOwner, "identity" | "module">) =>
+  (reserved[table.module] ?? []).map((suffix) => `${table.identity.name}_${suffix}`);
+
+/** A module argument as SQLite reads a name or a value: without its quotes. */
+const unquoted = (text: string): string => {
+  const quote = text[0];
+  if (quote === "[") {
+    return text.slice(1, -1);
+  }
+  return quote === "'" || quote === '"' || quote === "`"
+    ? text.slice(1, -1).replaceAll(quote + quote, quote)
+    : text;
+};
+
+/** The FTS5 option keys, in the order in which SQLite matches a prefix of one. */
+const fts5Options = [
+  "prefix",
+  "tokenize",
+  "content",
+  "contentless_delete",
+  "contentless_unindexed",
+  "content_rowid",
+  "columnsize",
+  "locale",
+  "detail",
+];
+
+/**
+ * The arguments that decide the shadow tables: the column names as written, unquoted, and the
+ * options. SQV-04 replaces this with the modules' argument readers.
+ */
+const readArguments = (table: ShadowOwner) => {
+  const list = (table.definition["arguments"] ?? []) as unknown as readonly ModuleArgument[];
+  const columns: { readonly name: string; readonly unindexed: boolean }[] = [];
+  const options = new Map<string, string>();
+  const auxiliary: ModuleArgument[] = [];
+  for (const argument of list) {
+    const [first, second, third] = argument;
+    if (first === undefined) {
+      continue;
+    }
+    if (table.module === "rtree" || table.module === "rtree_i32") {
+      if (first.text.startsWith("+")) {
+        auxiliary.push(argument);
+      }
+    } else if (second?.text === "=" && table.module !== "fts3") {
+      const written = foldIdentifier(first.text);
+      const option =
+        table.module === "fts5" ? fts5Options.find((item) => item.startsWith(written)) : written;
+      options.set(option ?? written, foldIdentifier(unquoted(third?.text ?? "")));
+    } else if (table.module === "fts5" || foldIdentifier(first.text) !== "tokenize") {
+      columns.push({
+        name: unquoted(first.text),
+        unindexed: foldIdentifier(second?.text ?? "") === "unindexed",
+      });
+    }
+  }
+  return { arguments: list, auxiliary, columns, options };
+};
+
+type Arguments = ReturnType<typeof readArguments>;
+
+const numbered = (prefix: string, count: number) =>
+  Array.from({ length: count }, (_, index) => `${prefix}${index}`);
+
+const shadow = (
+  table: ShadowOwner,
+  suffix: string,
+  columns: readonly string[],
+  rowid = true,
+): ShadowTable => ({
+  columns: columns.map(foldIdentifier),
+  name: `${table.identity.name}_${suffix}`,
+  rowid,
+  suffix,
+});
+
+const fts5Shadows = (table: ShadowOwner, { columns, options }: Arguments) => {
+  const content = options.get("content");
+  const kept = columns.flatMap((column, index) => (column.unindexed ? [`c${index}`] : []));
+  const stored =
+    content === undefined
+      ? [
+          ...numbered("c", columns.length),
+          ...(options.get("locale") === "1"
+            ? columns.flatMap((column, index) => (column.unindexed ? [] : [`l${index}`]))
+            : []),
+        ]
+      : content === "" && options.get("contentless_unindexed") === "1" && kept.length
+        ? kept
+        : undefined;
+  return [
+    shadow(table, "data", ["id", "block"]),
+    shadow(table, "idx", ["segid", "term", "pgno"], false),
+    ...(stored ? [shadow(table, "content", ["id", ...stored])] : []),
+    ...(options.get("columnsize") === "0"
+      ? []
+      : [
+          shadow(table, "docsize", [
+            "id",
+            "sz",
+            ...(content === "" && options.get("contentless_delete") === "1" ? ["origin"] : []),
+          ]),
+        ]),
+    shadow(table, "config", ["k", "v"], false),
+  ];
+};
+
+/** `_stat` of FTS3 comes with an `automerge` command, which replay does not follow. */
+const fts3Shadows = (table: ShadowOwner, { columns, options }: Arguments) => {
+  const four = table.module === "fts4";
+  const names = columns.length ? columns.map((column) => column.name) : ["content"];
+  return [
+    ...(options.has("content")
+      ? []
+      : [
+          shadow(table, "content", [
+            "docid",
+            ...names.map((name, index) => `c${index}${name}`),
+            ...(options.has("languageid") ? ["langid"] : []),
+          ]),
+        ]),
+    shadow(table, "segments", ["blockid", "block"]),
+    shadow(table, "segdir", [
+      "level",
+      "idx",
+      "start_block",
+      "leaves_end_block",
+      "end_block",
+      "root",
+    ]),
+    ...(four && options.get("matchinfo") !== "fts3"
+      ? [shadow(table, "docsize", ["docid", "size"])]
+      : []),
+    ...(four ? [shadow(table, "stat", ["id", "value"])] : []),
+  ];
+};
+
+const treeShadows = (table: ShadowOwner, auxiliary: number) => [
+  shadow(table, "rowid", ["rowid", "nodeno", ...numbered("a", auxiliary)]),
+  shadow(table, "node", ["nodeno", "data"]),
+  shadow(table, "parent", ["nodeno", "parentnode"]),
+];
+
+/** The shadow tables that SQLite creates with the virtual table. */
+export const createdShadowTables = (table: ShadowOwner): readonly ShadowTable[] => {
+  switch (table.module) {
+    case "fts5": {
+      return fts5Shadows(table, readArguments(table));
+    }
+    case "fts3":
+    case "fts4": {
+      return fts3Shadows(table, readArguments(table));
+    }
+    case "rtree":
+    case "rtree_i32": {
+      return treeShadows(table, readArguments(table).auxiliary.length);
+    }
+    case "geopoly": {
+      // `_shape` is the first auxiliary column.
+      return treeShadows(table, readArguments(table).arguments.length + 1);
+    }
+    default: {
+      return [];
+    }
+  }
+};
+
+/**
+ * The names that DROP TABLE of the virtual table drops although the module did not create them:
+ * FTS3 and FTS4 drop `_docsize` and `_stat` whatever their options.
+ */
+export const alsoDroppedShadowNames = (table: ShadowOwner): readonly string[] => {
+  if (table.module !== "fts3" && table.module !== "fts4") {
+    return [];
+  }
+  const created = new Set(createdShadowTables(table).map((item) => item.suffix));
+  return ["docsize", "stat"]
+    .filter((suffix) => !created.has(suffix))
+    .map((suffix) => `${table.identity.name}_${suffix}`);
+};
+
+/**
+ * SQLite's message when the name of a shadow table to create is taken. `name` and `shadowName`
+ * are as the module builds them, from the virtual table's name as written.
+ */
+export const shadowCollisionMessage = (
+  module: string,
+  name: string,
+  shadowName: string,
+  taken: "index" | "table" | "view",
+): string => {
+  if (module === "fts3" || module === "fts4") {
+    return `vtable constructor failed: ${name}`;
+  }
+  const reason =
+    taken === "index"
+      ? `there is already an index named ${shadowName}`
+      : module === "fts5"
+        ? `${taken} '${shadowName}' already exists`
+        : `${taken} "${shadowName}" already exists`;
+  return module === "fts5" ? `fts5: error creating shadow table ${shadowName}: ${reason}` : reason;
+};

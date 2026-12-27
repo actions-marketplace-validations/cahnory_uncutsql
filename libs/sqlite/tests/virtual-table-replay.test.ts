@@ -43,9 +43,17 @@ const accepted = (sql: string) => {
   assert.deepEqual(refusals(sql), [], sql);
 };
 
+/** Whether node:sqlite protects shadow tables, which needs its defensive mode (not on Node 22). */
+const defensive =
+  engine("CREATE VIRTUAL TABLE t USING rtree(id, x, y); DROP TABLE t_node;") !== undefined;
+/** The messages of Node 24 only: shadow protection, and the edits of constraints. */
+const newer = /reserved for internal use|may not |shadow table|edit constraints/;
+
 /** SQLite refuses the script with `message`, and replay with the code and that message. */
 const refused = (sql: string, code: string, message: string) => {
-  assert.equal(engine(sql), message, sql);
+  if (defensive || !newer.test(message)) {
+    assert.equal(engine(sql), message, sql);
+  }
   const found = refusals(sql);
   assert.deepEqual(
     found.map((item) => item.code),
@@ -289,4 +297,206 @@ test("virtual tables round-trip through the model", () => {
   );
   const written = Effect.runSync(fromDatabaseSchema(database));
   assert.deepEqual(Effect.runSync(toDatabaseSchema(written)), database);
+});
+
+const rtree = "CREATE TABLE q (a); CREATE VIRTUAL TABLE t USING rtree(id, x, y);";
+
+test("a reserved name is refused for new objects while the virtual table exists", () => {
+  for (const [sql, message] of [
+    [`${rtree} CREATE TABLE t_node (a);`, "t_node"],
+    [`${rtree} CREATE TABLE IF NOT EXISTS T_NODE (a);`, "T_NODE"],
+    [`${rtree} CREATE TEMP TABLE t_rowid (a);`, "t_rowid"],
+    [`${rtree} CREATE TABLE t_parent AS SELECT 1 AS x;`, "t_parent"],
+    [`${rtree} CREATE VIEW IF NOT EXISTS t_node AS SELECT 1;`, "t_node"],
+    [`${rtree} CREATE INDEX IF NOT EXISTS t_node ON q (a);`, "t_node"],
+    [`${rtree} CREATE TRIGGER t_node AFTER INSERT ON q BEGIN SELECT 1; END;`, "t_node"],
+    [`${rtree} CREATE VIRTUAL TABLE IF NOT EXISTS t_node USING fts5(a);`, "t_node"],
+    [`${aux} CREATE VIRTUAL TABLE aux.t USING rtree(id, x, y); CREATE TABLE t_node (a);`, "t_node"],
+    [`${rtree} ${aux} CREATE TABLE aux.t_node (a);`, "t_node"],
+    ["CREATE VIRTUAL TABLE t USING fts5(a, content=''); CREATE TABLE t_content (a);", "t_content"],
+    ["CREATE VIRTUAL TABLE t USING fts3(a); CREATE TABLE t_stat (a);", "t_stat"],
+    [`${rtree} ALTER TABLE t RENAME TO u; CREATE TABLE u_node (a);`, "u_node"],
+    [
+      "CREATE VIRTUAL TABLE t USING fts5(a, content=''); CREATE TABLE q (a); ALTER TABLE q RENAME TO t_content;",
+      "t_content",
+    ],
+  ] as const) {
+    refused(sql, "RelationNameCollision", `object name reserved for internal use: ${message}`);
+  }
+  refused(
+    `${rtree} ALTER TABLE q RENAME TO t_node;`,
+    "RelationNameCollision",
+    "there is already another table or index with this name: t_node",
+  );
+});
+
+test("dropping or renaming the virtual table frees or moves the reserved names", () => {
+  for (const sql of [
+    `${rtree} DROP TABLE t; CREATE TABLE t_node (a);`,
+    `${rtree} ALTER TABLE t RENAME TO u; CREATE TABLE t_node (a);`,
+    "BEGIN; CREATE VIRTUAL TABLE t USING rtree(id, x, y); ROLLBACK; CREATE TABLE t_node (a);",
+    "CREATE VIRTUAL TABLE t USING nomod; CREATE TABLE t_data (a);".replace("nomod", "dbstat"),
+    "CREATE TEMP TABLE t_node (a); CREATE VIRTUAL TABLE t USING rtree(id, x, y); DROP TABLE temp.t_node;",
+  ]) {
+    accepted(sql);
+  }
+  // An unknown module reserves nothing.
+  assert.deepEqual(refusals("CREATE VIRTUAL TABLE t USING nomod; CREATE TABLE t_data (a);"), []);
+});
+
+test("a virtual table whose shadow table's name is taken is refused with its module's message", () => {
+  for (const [sql, module] of [
+    ["CREATE TABLE t_data (x);", "fts5(a)"],
+    ["CREATE VIEW t_idx AS SELECT 1;", "fts5(a)"],
+    ["CREATE TABLE q (x); CREATE INDEX t_config ON q (x);", "fts5(a)"],
+    ["CREATE VIRTUAL TABLE t_docsize USING fts5(z);", "fts5(a)"],
+    ["CREATE TABLE t_content (x);", "fts4(a)"],
+    ["CREATE TABLE t_segdir (x);", "fts3(a)"],
+    ["CREATE TABLE t_node (x);", "rtree(id, x, y)"],
+    ["CREATE VIEW t_parent AS SELECT 1;", "geopoly()"],
+    ["CREATE TABLE q (x); CREATE INDEX t_rowid ON q (x);", "rtree_i32(id, x, y)"],
+  ] as const) {
+    const script = `${sql} CREATE VIRTUAL TABLE t USING ${module};`;
+    refused(script, "RelationNameCollision", engine(script)!);
+  }
+  for (const [sql, to] of [
+    ["CREATE TABLE u_node (x); CREATE VIRTUAL TABLE t USING rtree(id, x, y);", "u"],
+    ["CREATE VIEW u_config AS SELECT 1; CREATE VIRTUAL TABLE t USING fts5(a);", "u"],
+  ] as const) {
+    refused(`${sql} ALTER TABLE t RENAME TO ${to};`, "RelationNameCollision", "SQL logic error");
+  }
+});
+
+test("a user table with a reserved name the module does not create stays and is protected", () => {
+  const sql = `CREATE TABLE src (a); CREATE TABLE docs_content (a);
+    CREATE VIRTUAL TABLE docs USING fts5(a, content='src');
+    CREATE INDEX i ON docs_content (a); SELECT a FROM docs_content;`;
+  accepted(sql);
+  const database = model(sql);
+  assert.deepEqual(
+    database.tables.map((table) => table.name),
+    ["src", "docs_content"],
+  );
+  assert.deepEqual(
+    Effect.runSync(toDatabaseSchema(Effect.runSync(fromDatabaseSchema(database)))),
+    database,
+  );
+  refused(
+    `${sql} DROP TABLE docs_content;`,
+    "IncompatibleChange",
+    "table docs_content may not be dropped",
+  );
+  refused(
+    `${sql} DELETE FROM docs_content;`,
+    "IncompatibleChange",
+    "table docs_content may not be modified",
+  );
+  // DROP and RENAME of the virtual table leave it. SQLite keeps protecting it after the DROP
+  // until it reads the schema again, which replay does not follow.
+  for (const end of ["DROP TABLE docs;", "ALTER TABLE docs RENAME TO other;"]) {
+    assert.deepEqual(refusals(`${sql} ${end} DELETE FROM docs_content;`), [], end);
+  }
+});
+
+test("DROP TABLE of an FTS3 or FTS4 table takes the _docsize and _stat tables of the user", () => {
+  for (const [name, module] of [
+    ["t_docsize", "fts3(a)"],
+    ["t_stat", "fts3(a)"],
+    ["t_docsize", "fts4(a, matchinfo=fts3)"],
+  ] as const) {
+    const sql = `CREATE TABLE ${name} (x); CREATE VIRTUAL TABLE t USING ${module}; DROP TABLE t;`;
+    accepted(`${sql} CREATE TABLE ${name} (y);`);
+    assert.deepEqual(model(sql).tables, [], sql);
+    const steps = (Effect.runSync(toDataFlow(parse(sql))).at(-1) as { steps: unknown }).steps;
+    assert.deepEqual(steps, [
+      { _tag: "TableDropped", table: { catalog: "main", name } },
+      { _tag: "TableDropped", table: { catalog: "main", name: "t" } },
+    ]);
+  }
+});
+
+test("shadow tables are protected", () => {
+  for (const [sql, message] of [
+    ["DROP TABLE t_node", "table t_node may not be dropped"],
+    ["DROP TABLE IF EXISTS t_node", "table t_node may not be dropped"],
+    ["DROP VIEW t_node", "table t_node may not be dropped"],
+    ["ALTER TABLE t_node ADD COLUMN z", "table t_node may not be altered"],
+    ["ALTER TABLE t_node RENAME TO zz", "table t_node may not be altered"],
+    ["ALTER TABLE t_node RENAME COLUMN data TO z", "table t_node may not be altered"],
+    ["ALTER TABLE t_node DROP COLUMN data", "table t_node may not be altered"],
+    ["ALTER TABLE t_node ADD CHECK (1)", "table t_node may not be altered"],
+    ["INSERT INTO t_node VALUES (9, NULL)", "table t_node may not be modified"],
+    ["UPDATE t_node SET data = NULL", "table t_node may not be modified"],
+    ["DELETE FROM t_node", "table t_node may not be modified"],
+    [
+      "CREATE TRIGGER x AFTER INSERT ON t_node BEGIN SELECT 1; END",
+      "cannot create triggers on shadow tables",
+    ],
+    [
+      "CREATE TEMP TRIGGER x AFTER INSERT ON t_node BEGIN SELECT 1; END",
+      "cannot create triggers on shadow tables",
+    ],
+    [
+      "CREATE TRIGGER x AFTER INSERT ON q BEGIN DELETE FROM t_node; END",
+      'trigger "x" may not write to shadow table "t_node"',
+    ],
+  ] as const) {
+    refused(`${rtree} ${sql};`, "IncompatibleChange", message);
+  }
+  accepted(
+    `${rtree} ANALYZE t_node; REINDEX t_node; CREATE TRIGGER x AFTER INSERT ON q BEGIN SELECT * FROM t_node; END;`,
+  );
+});
+
+test("an index on a shadow table is not modelled", () => {
+  const sql = `${rtree} CREATE INDEX i ON t_node (data);`;
+  assert.equal(engine(sql), undefined);
+  assert.deepEqual(refusals(sql), [
+    {
+      code: "NotModelledYet",
+      message: "CREATE INDEX i: an index on a shadow table is not supported yet",
+    },
+  ]);
+});
+
+test("shadow tables are read with their columns, and their rows are opaque", () => {
+  accepted(`${rtree} SELECT nodeno, data, rowid FROM t_node; SELECT rowid, nodeno FROM t_rowid;
+    CREATE VIEW v AS SELECT parentnode FROM t_parent;`);
+  assert.equal(engine(`${u} SELECT rowid FROM u_idx;`), "no such column: rowid");
+  assert.deepEqual(
+    refusals(`${u} SELECT rowid FROM u_idx;`).map((item) => item.code),
+    ["UndeclaredColumn"],
+  );
+  // A reserved name that the module does not create is as if absent.
+  assert.deepEqual(
+    refusals("CREATE VIRTUAL TABLE t USING fts5(a, content=''); SELECT * FROM t_content;").map(
+      (item) => item.code,
+    ),
+    ["UndeclaredTable"],
+  );
+  assert.deepEqual(
+    refusals(`${rtree} CREATE VIEW v AS SELECT data FROM t_node; DROP TABLE t;`).map(
+      (item) => item.code,
+    ),
+    ["UndeclaredTable"],
+  );
+  const flows = Effect.runSync(
+    toDataFlow(
+      parse(`CREATE TABLE s (a INTEGER NOT NULL); CREATE VIRTUAL TABLE t USING rtree(id, x, y);
+        INSERT INTO s SELECT nodeno FROM t_node;`),
+    ),
+  ) as readonly Extract<StatementFlow, { _tag: "DataFlow" }>[];
+  const read = flows.at(-1)!;
+  assert.equal(read.reads, "every table");
+  assert.equal(read.rows.shape._tag, "Opaque");
+  assert.ok(read.assignments.every(({ value }) => value._tag === "Opaque"));
+});
+
+test("rollback restores the reserved names", () => {
+  assert.deepEqual(
+    refusals(`${rtree} BEGIN; DROP TABLE t; ROLLBACK; CREATE TABLE t_node (a);`).map(
+      (item) => item.code,
+    ),
+    ["RelationNameCollision"],
+  );
 });

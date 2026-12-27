@@ -94,7 +94,13 @@ import type { Statement } from "./schema-rule.ts";
 import { semanticValue, syntaxValue } from "./schema-value.ts";
 import { triggerDefinition, triggerModel, triggersFromDatabaseSchema } from "./triggers.ts";
 import { viewsFromDatabaseSchema } from "./views.ts";
-import { shippedModules } from "./virtual-modules.ts";
+import {
+  alsoDroppedShadowNames,
+  createdShadowTables,
+  reservedShadowNames,
+  shadowCollisionMessage,
+  shippedModules,
+} from "./virtual-modules.ts";
 import { virtualTableModel, virtualTablesFromDatabaseSchema } from "./virtual-tables.ts";
 
 /**
@@ -450,6 +456,45 @@ const structureBuilder = (
   const relationKeys = () =>
     [...relationNames].filter(([, kind]) => kind !== "an index").map(([identity]) => identity);
   const opaqueKeys = () => [...relationNames.keys()].filter(isOpaque);
+  /** The created shadow tables of the virtual tables, by identity. Derived, never stored. */
+  const shadowTables = (owners = virtualTables) =>
+    new Map(
+      Array.from(owners.values()).flatMap(({ model }) =>
+        createdShadowTables(model).map(
+          (item) => [key(model.identity.catalog!, item.name), item] as const,
+        ),
+      ),
+    );
+  /** `names` with the shadow tables of `owners`, which are tables to the statements. */
+  const withShadows = (names: ReadonlyMap<string, RelationKind>, owners = virtualTables) =>
+    new Map<string, RelationKind>([
+      ...Array.from(shadowTables(owners).keys(), (identity) => [identity, "a table"] as const),
+      ...names,
+    ]);
+  const relationKeysWithShadows = () => [...new Set([...relationKeys(), ...shadowTables().keys()])];
+  /** Whether a virtual table of `schema` reserves `name`. */
+  const reserves = (schema: string, name: string) => {
+    const owner = virtualTables.get(key(schema, name.slice(0, name.lastIndexOf("_"))));
+    return owner !== undefined && reservedShadowNames(owner.model).includes(name);
+  };
+  /**
+   * Whether no new object may take `name`. SQLite looks the virtual table up as an unqualified
+   * name, so the schema of the new object does not matter.
+   */
+  const isReserved = (name: string) => {
+    if (!virtualTables.size) {
+      return false;
+    }
+    const [schema] = search(relationKeys(), name.slice(0, name.lastIndexOf("_")), undefined);
+    return schema !== undefined && reserves(schema, name);
+  };
+  /**
+   * Whether SQLite protects the table as a shadow table: one that the module created, or a table
+   * of the user that has a reserved name.
+   */
+  const isShadow = (schema: string, name: string) =>
+    reserves(schema, name) &&
+    (shadowTables().has(key(schema, name)) || relationNames.get(key(schema, name)) === "a table");
   /** Whether an attached file may have a relation of this folded name that replay cannot see. */
   const unseen = (schema: string, name: string) => {
     const attachment = attached.get(schema);
@@ -504,6 +549,33 @@ const structureBuilder = (
     table,
   });
 
+  /** Why a new relation cannot take the name of a shadow table, `IF NOT EXISTS` or not. */
+  const shadowNameRefusal = (
+    verb: string,
+    statement: { readonly name: string; readonly schema?: string },
+    id: { readonly name: string; readonly schema: string },
+    table: DiffDiagnostic["table"],
+  ): readonly DiffDiagnostic[] | undefined => {
+    const reason = isReserved(id.name)
+      ? `object name reserved for internal use: ${statement.name}`
+      : shadowTables().has(key(id.schema, id.name))
+        ? `table ${statement.name} already exists`
+        : undefined;
+    return reason === undefined
+      ? undefined
+      : refuse(
+          [{ kind: "relation", name: id.name, schema: id.schema }],
+          [
+            {
+              code: "RelationNameCollision",
+              message: `${verb} ${written(statement.schema, statement.name)}: ${reason}`,
+              side,
+              table,
+            },
+          ],
+        );
+  };
+
   /**
    * CREATE … IF NOT EXISTS on a taken name: no effect over an equal object of the same kind,
    * refused over a different one, which SQLite would silently keep (ADR 0036 Decision 3).
@@ -554,6 +626,10 @@ const structureBuilder = (
     const identity = key(id.schema, id.name);
     const existing = tables.get(identity);
     const kind = relationNames.get(identity);
+    const shadowed = shadowNameRefusal("CREATE TABLE", statement, id, model.identity);
+    if (shadowed) {
+      return shadowed;
+    }
     const temporary = temporaryDiagnostics(statement, side);
     if (statement.ifNotExists && kind !== undefined && !temporary.length) {
       return ifNotExisting(
@@ -673,6 +749,10 @@ const structureBuilder = (
     const identity = key(id.schema, id.name);
     const existing = views.get(identity)?.model;
     const kind = relationNames.get(identity);
+    const shadowed = shadowNameRefusal("CREATE VIEW", statement, id, model.identity);
+    if (shadowed) {
+      return shadowed;
+    }
     const temporary = temporaryDiagnostics(statement, side);
     if (statement.ifNotExists && kind !== undefined && !temporary.length) {
       return ifNotExisting(
@@ -712,6 +792,15 @@ const structureBuilder = (
     const kind = relationNames.get(identity);
     const own: FailedName = { kind: "relation", name, schema };
     const target = written(statement.schema, statement.name);
+    const shadowed = shadowNameRefusal(
+      "CREATE VIRTUAL TABLE",
+      statement,
+      { name, schema },
+      model.identity,
+    );
+    if (shadowed) {
+      return shadowed;
+    }
     if (statement.ifNotExists && kind !== undefined) {
       const existing = virtualTables.get(identity)?.model;
       return ifNotExisting(
@@ -725,6 +814,29 @@ const structureBuilder = (
     }
     if (kind !== undefined) {
       return refuse([own], [taken("CREATE VIRTUAL TABLE", target, kind, model.identity)]);
+    }
+    const blocked = createdShadowTables(model).find((item) =>
+      relationNames.has(key(schema, item.name)),
+    );
+    if (blocked) {
+      const holder = relationNames.get(key(schema, blocked.name));
+      const reason = shadowCollisionMessage(
+        model.module,
+        statement.name,
+        `${statement.name}_${blocked.suffix}`,
+        holder === "an index" ? "index" : holder === "a view" ? "view" : "table",
+      );
+      return refuse(
+        [own],
+        [
+          {
+            code: "RelationNameCollision",
+            message: `CREATE VIRTUAL TABLE ${target}: ${reason}`,
+            side,
+            table: model.identity,
+          },
+        ],
+      );
     }
     virtualTables.set(identity, { at, model, statement });
     relationNames.set(identity, "a virtual table");
@@ -770,14 +882,42 @@ const structureBuilder = (
         const { identity } = "model" in entry ? entry.model : entry;
         return identity.name === tableName && (schema === undefined || identity.catalog === schema);
       });
+    if (isReserved(name)) {
+      return refuse(
+        [own],
+        [
+          {
+            code: "RelationNameCollision",
+            message: `CREATE INDEX ${written(index.schema, index.name)}: object name reserved for internal use: ${index.name}`,
+            side,
+            table: { catalog: schema ?? "main", name: index.table },
+          },
+        ],
+      );
+    }
     // An index is in the schema of its name, `main` or `temp` without one (ADR 0077 Decision 4.3).
     const reachable = ({ identity }: { readonly identity: TableIdentity }) =>
       schema !== undefined || !attached.has(identity.catalog!);
     const [holder] = search(
-      relationKeys().filter((item) => schema !== undefined || !attached.has(parts(item)[0])),
+      relationKeysWithShadows().filter(
+        (item) => schema !== undefined || !attached.has(parts(item)[0]),
+      ),
       tableName,
       schema,
     );
+    if (holder !== undefined && shadowTables().has(key(holder, tableName))) {
+      return refuse(
+        [own],
+        [
+          {
+            code: NotModelledYet,
+            message: `CREATE INDEX ${written(index.schema, index.name)}: an index on a shadow table is not supported yet`,
+            side,
+            table: { catalog: holder, name: index.table },
+          },
+        ],
+      );
+    }
     if (holder !== undefined && virtualTables.has(key(holder, tableName))) {
       return refuse(
         [own],
@@ -981,22 +1121,57 @@ const structureBuilder = (
       if (outside) {
         return outside;
       }
+      const triggerRefusal = (code: string, reason: string, catalog: string) =>
+        refuse(
+          [own],
+          [
+            {
+              code,
+              message: `CREATE TRIGGER ${written(trigger.schema, trigger.name)}: ${reason}`,
+              side,
+              table: { catalog, name: trigger.target.name },
+            },
+          ],
+        );
+      if (isReserved(name)) {
+        return triggerRefusal(
+          "RelationNameCollision",
+          `object name reserved for internal use: ${trigger.name}`,
+          holder,
+        );
+      }
       const [owner] = search(
-        relationKeys(),
+        relationKeysWithShadows(),
         targetName,
         targetSchema ?? (temporary ? undefined : holder),
       );
       if (owner !== undefined && virtualTables.has(key(owner, targetName))) {
-        return refuse(
-          [own],
-          [
-            {
-              code: "IncompatibleChange",
-              message: `CREATE TRIGGER ${written(trigger.schema, trigger.name)}: cannot create triggers on virtual tables`,
-              side,
-              table: { catalog: owner, name: trigger.target.name },
-            },
-          ],
+        return triggerRefusal(
+          "IncompatibleChange",
+          "cannot create triggers on virtual tables",
+          owner,
+        );
+      }
+      if (owner !== undefined && isShadow(owner, targetName)) {
+        return triggerRefusal(
+          "IncompatibleChange",
+          "cannot create triggers on shadow tables",
+          owner,
+        );
+      }
+      const protectedWrite = trigger.actions
+        .flatMap((action) => (action._tag === "TriggerSelect" ? [] : [action.value.table]))
+        .find((table) => {
+          const folded = foldIdentifier(table);
+          const scope = temporary ? undefined : holder;
+          const [found] = search(relationKeysWithShadows(), folded, scope);
+          return found !== undefined && isShadow(found, folded);
+        });
+      if (protectedWrite !== undefined) {
+        return triggerRefusal(
+          "IncompatibleChange",
+          `trigger "${trigger.name}" may not write to shadow table "${protectedWrite}"`,
+          holder,
         );
       }
       // A target without a schema is in the trigger's: only `temp` ones reach an attached one.
@@ -1112,6 +1287,25 @@ const structureBuilder = (
     attached.get(schema)?.gone.add(name);
   };
 
+  /** Remembers the shadow tables that go with a virtual table, for the references to them. */
+  const releaseShadows = (identity: string) => {
+    const owner = virtualTables.get(identity);
+    for (const item of owner ? createdShadowTables(owner.model) : []) {
+      dropped.set(key(parts(identity)[0], item.name), "a table");
+    }
+  };
+
+  /**
+   * The tables of the user that DROP TABLE of the virtual table drops with it, although its
+   * module did not create them.
+   */
+  const alsoDropped = ({ catalog: schema, name }: TableIdentity): readonly TableIdentity[] => {
+    const owner = virtualTables.get(key(schema!, name));
+    return (owner ? alsoDroppedShadowNames(owner.model) : [])
+      .filter((item) => relationNames.get(key(schema!, item)) === "a table")
+      .map((item) => ({ catalog: schema!, name: item }));
+  };
+
   const remove = (kind: ObjectKind, identity: string) => {
     const [schema, name] = parts(identity);
     if (kind === "a trigger") {
@@ -1140,6 +1334,7 @@ const structureBuilder = (
       opaqueIndexes.delete(identity);
       tables.delete(identity);
       views.delete(identity);
+      releaseShadows(identity);
       virtualTables.delete(identity);
       // SQLite drops the triggers on a table or view with it, `temp` triggers included.
       for (const [trigger, { model }] of triggers) {
@@ -1203,6 +1398,13 @@ const structureBuilder = (
     if (schemas.length > 1) {
       return fail("IncompatibleChange", "the name is in several schemas; qualify it");
     }
+    if (kind === "a table" || kind === "a view") {
+      const [holder] = search(relationKeysWithShadows(), name, schema);
+      if (holder !== undefined && isShadow(holder, name)) {
+        touch(holder);
+        return fail("IncompatibleChange", `table ${statement.name} may not be dropped`, holder);
+      }
+    }
     const [found] = schemas;
     touch(found ?? schema);
     // SQLite verifies every schema for a name that IF EXISTS does not find.
@@ -1240,6 +1442,19 @@ const structureBuilder = (
       // DROP TABLE drops a virtual table as it does a table.
       if (actual !== kind && !(kind === "a table" && actual === "a virtual table")) {
         return wrong(actual, found);
+      }
+      if (actual === "a virtual table") {
+        const owner = { catalog: found, name };
+        const views = alsoDroppedShadowNames(virtualTables.get(identity)!.model).filter(
+          (item) => relationNames.get(key(found, item)) === "a view",
+        );
+        // SQLite drops these names with DROP TABLE, which fails on a view.
+        if (views.length) {
+          return fail("IncompatibleChange", "SQL logic error", found);
+        }
+        for (const table of alsoDropped(owner)) {
+          remove("a table", key(found, table.name));
+        }
       }
       remove(kind, identity);
       if (kind === "a trigger") {
@@ -1300,12 +1515,15 @@ const structureBuilder = (
       return { diagnostics: silent ? [] : reported };
     };
     // SQLite looks the name up among tables and views.
-    const schemas = search(relationKeys(), name, schema);
+    const schemas = search(relationKeysWithShadows(), name, schema);
     if (schemas.length > 1) {
       return fail("IncompatibleChange", "the name is in several schemas; qualify it");
     }
     const [found] = schemas;
     touch(found);
+    if (found !== undefined && isShadow(found, name)) {
+      return fail("IncompatibleChange", `table ${statement.name} may not be altered`, found);
+    }
     if (found !== undefined) {
       const identity = key(found, name);
       const entry = tables.get(identity);
@@ -1552,14 +1770,36 @@ const structureBuilder = (
     if (to.startsWith("sqlite_")) {
       return fail("IncompatibleChange", "SQLite reserves names that start with sqlite_");
     }
-    const module = virtualTables.get(identity)?.statement.module;
+    if (shadowTables().has(key(schema, to))) {
+      return fail(
+        "RelationNameCollision",
+        `there is already another table or index with this name: ${statement.newName}`,
+      );
+    }
+    if (isReserved(to)) {
+      return fail(
+        "RelationNameCollision",
+        `object name reserved for internal use: ${statement.newName}`,
+      );
+    }
+    const virtual = virtualTables.get(identity);
+    const module = virtual?.statement.module;
     if (module !== undefined && !shippedModules.has(foldIdentifier(module))) {
       return fail("IncompatibleChange", `no such module: ${module}`);
     }
+    if (
+      virtual &&
+      createdShadowTables({
+        ...virtual.model,
+        identity: { catalog: schema, name: to },
+      }).some((item) => relationNames.has(key(schema, item.name)))
+    ) {
+      return fail("RelationNameCollision", "SQL logic error");
+    }
     const after = renamed(identity, schema, statement.newName);
     const found =
-      broken(schema, relationNames, views, triggers) ??
-      broken(schema, after.names, after.views, after.triggers);
+      broken(schema, withShadows(relationNames), views, triggers) ??
+      broken(schema, withShadows(after.names, after.virtualTables), after.views, after.triggers);
     if (found) {
       const { holder, reference } = found;
       const missing: FailedName = {
@@ -1575,6 +1815,7 @@ const structureBuilder = (
       return silent ? [] : reported;
     }
     const indexes = opaqueIndexes.get(identity);
+    releaseShadows(identity);
     release(identity, after.kind);
     relationNames.set(after.next, after.kind);
     replace(virtualTables, after.virtualTables);
@@ -1920,6 +2161,7 @@ const structureBuilder = (
     if (!dropped.size) {
       return found;
     }
+    const known = withShadows(relationNames);
     const check = (
       at: number,
       verb: string,
@@ -1944,7 +2186,7 @@ const structureBuilder = (
         const gone = named(dropped).find(([, kind]) =>
           reference.kind === "index" ? kind === "an index" : kind !== "an index",
         );
-        const present = named(relationNames);
+        const present = named(known);
         const id = `${reference.kind} ${scope} ${reference.name}`;
         if (
           gone === undefined ||
@@ -2077,7 +2319,13 @@ const structureBuilder = (
     hasIndex: (name, schema) => relationNames.get(key(schema, name)) === "an index",
     relation: (name, schema) => {
       const [found] = search(
-        [...tableEntries.keys(), ...viewEntries.keys(), ...virtualTables.keys(), ...opaqueKeys()],
+        [
+          ...tableEntries.keys(),
+          ...viewEntries.keys(),
+          ...virtualTables.keys(),
+          ...opaqueKeys(),
+          ...shadowTables().keys(),
+        ],
         name,
         schema,
       );
@@ -2096,6 +2344,11 @@ const structureBuilder = (
       }
       const entry = tableEntries.get(identity);
       if (!entry) {
+        const shadow = shadowTables().get(identity);
+        if (shadow) {
+          const { columns, rowid } = shadow;
+          return { columns, kind: "shadow", rowid, schema: found };
+        }
         const kind = virtualTables.has(identity) ? "virtual" : "opaque";
         return { columns: undefined, kind, schema: found };
       }
@@ -2334,7 +2587,7 @@ const structureBuilder = (
       references: readonly NameReference[],
     ) => {
       const schema = references
-        .map((item) => item.schema ?? search(relationNames.keys(), item.name, undefined)[0])
+        .map((item) => item.schema ?? search(relationKeysWithShadows(), item.name, undefined)[0])
         .find((item) => item !== undefined && attached.has(item));
       if (schema === undefined) {
         return false;
@@ -2415,6 +2668,20 @@ const structureBuilder = (
       if (statement._tag === "Insert" && statement.upsert !== undefined) {
         fire(write.target, "UPDATE", seen);
       }
+    }
+    if (write !== undefined && isShadow(write.target.catalog!, write.target.name)) {
+      const { catalog: schema, name } = write.target;
+      return refuse(
+        [{ kind: "relation", name, schema: schema! }],
+        [
+          {
+            code: "IncompatibleChange",
+            message: `${statement._tag.toUpperCase()} ${name}: table ${name} may not be modified`,
+            side,
+            table: write.target,
+          },
+        ],
+      );
     }
     lastUse = dataStatementFacts(statement, resolution.access, resolution.failures.length > 0);
     // A column is reported on the written table; for SELECT, on the first relation read.
@@ -2744,6 +3011,7 @@ const structureBuilder = (
     });
 
   return {
+    alsoDropped,
     apply,
     attached: (schema: string) => attached.has(schema),
     attachments,

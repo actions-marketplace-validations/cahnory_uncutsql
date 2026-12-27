@@ -26,6 +26,13 @@ export type Relation =
   | { readonly columns: undefined; readonly kind: "opaque"; readonly schema: string }
   /** A virtual table of unknown columns, whose module may read any table (ADR 0077 Decision 8.2). */
   | { readonly columns: undefined; readonly kind: "virtual"; readonly schema: string }
+  /** A shadow table: known columns, rows that its module writes (ADR 0077 Decision 6.3). */
+  | {
+      readonly columns: readonly string[];
+      readonly kind: "shadow";
+      readonly rowid: boolean;
+      readonly schema: string;
+    }
   | {
       readonly columns: readonly string[];
       readonly kind: "table";
@@ -393,14 +400,15 @@ const resolver = (
     const own = found.schema === undefined ? {} : { schema: found.schema };
     if (reads) {
       readTable({ name: folded, ...own });
-      opaque ||= found.kind === "virtual";
+      // A shadow table's content follows from what its module reads.
+      opaque ||= found.kind === "virtual" || found.kind === "shadow";
     }
     return {
       ...own,
       source: {
         columns: found.kind === "view" ? view(found.view, found.schema, env) : found.columns,
         name: folded,
-        rowid: found.kind === "table" && found.rowid,
+        rowid: (found.kind === "table" || found.kind === "shadow") && found.rowid,
         table: { name: folded, ...own },
         ...own,
       },

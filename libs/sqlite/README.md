@@ -132,7 +132,28 @@ no check assumes what a read returns or a write accepts.
 - Other `ALTER TABLE` forms, `CREATE INDEX` and `CREATE TRIGGER` on it are refused, as SQLite
   refuses them.
 - `uncutsql generate` refuses a schema with a virtual table.
-- Shadow tables are not checked yet: a table that takes one of their names fails at run time.
+
+The shadow tables of the modules SQLite ships are checked as SQLite's defensive mode does (on by
+default in node:sqlite on Node 24, absent on Node 22):
+
+- while the virtual table exists, no table, view, index, trigger or virtual table may take a
+  reserved name (`<name>_node`, `<name>_data` …), and a virtual table is refused when a shadow
+  table it creates has a taken name;
+- a shadow table may be read, but not dropped, altered, written or given a trigger. A table of
+  yours that has a reserved name the module does not create stays in your schema, with the same
+  protection;
+- as in SQLite, `DROP TABLE` of an FTS3 or FTS4 table also drops your `<name>_docsize` and
+  `<name>_stat` tables.
+
+Known limits:
+
+- `CREATE INDEX` on a shadow table, which SQLite accepts, is not supported yet.
+- The shadow tables of other modules are not known: nothing is reserved or protected, and reading
+  one is refused.
+- A table named `<name>_stat` before an FTS4 table `<name>` is refused, although SQLite takes it
+  over as the shadow table.
+- The `<name>_stat` table that an FTS3 `automerge` command creates is not followed: reading it is
+  refused.
 
 The table of a `CREATE INDEX`, the table or view of a `CREATE TRIGGER` and the target of a `DROP`
 or `ALTER TABLE` must be declared by an earlier statement; in a schema directory, which is read in sorted path

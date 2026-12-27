@@ -91,6 +91,8 @@ export interface DeclaredTable {
 
 /** The replay's structure before a statement applies. Names are folded. */
 export interface StatementStructure {
+  /** The tables that DROP TABLE of a virtual table drops with it. */
+  readonly alsoDropped: (table: TableIdentity) => readonly TableIdentity[];
   readonly attached: (schema: string) => boolean;
   readonly catalog: Catalog;
   /** The table that CREATE TABLE … AS creates; `undefined` when its columns are not known. */
@@ -330,7 +332,9 @@ const structureSteps = (statement: Statement, at: StatementStructure): readonly 
       const table =
         declared(statement.name, statement.schema)?.model.identity ??
         virtual(statement.name, statement.schema);
-      return table ? [{ _tag: "TableDropped", table }] : [];
+      return table
+        ? [...at.alsoDropped(table), table].map((item) => ({ _tag: "TableDropped", table: item }))
+        : [];
     }
     case "AlterTableRename": {
       const from =
@@ -1901,7 +1905,7 @@ const ordinaryFlow = (statement: DataStatement, at: StatementStructure): Flow =>
       : filtered(where, reads, modeled);
   // Nothing tells which rows of a table with unknown columns a statement writes.
   const kind = target && at.catalog.relation(target.name, target.catalog)?.kind;
-  const hidden = kind === "opaque" || kind === "virtual";
+  const hidden = kind === "opaque" || kind === "virtual" || kind === "shadow";
   const shaped = (rows: DataFlow["rows"]): DataFlow["rows"] =>
     unresolved || hidden ? { ...rows, shape: { _tag: "Opaque" } } : rows;
   switch (statement._tag) {

@@ -55,17 +55,17 @@ Accepted with ADR 0077 at SQV-01:
 
 ## Milestones
 
-| ID     | Owner            | Depends on     | Deliverable                                                                      | Relative effort | Status         |
-| ------ | ---------------- | -------------- | -------------------------------------------------------------------------------- | --------------- | -------------- |
-| SQV-01 | Docs             | —              | ADR 0077 accepted, open questions answered, native checks, speed budget          | Low             | ✅ Done        |
-| SQV-02 | SQLite / harness | SQV-01         | Attached schemas in replay; one-document setups; driver message                  | Medium–high     | ✅ Done        |
-| SQV-03 | Core / SQLite    | SQV-01         | The virtual table object in replay; shadow names; unknown modules                | Medium          | 🚧 In progress |
-| SQV-04 | SQLite           | SQV-03         | Known modules: arguments, columns, hidden columns, refusals                      | Medium–high     | ⏳ Pending     |
-| SQV-05 | SQLite           | SQV-02, SQV-04 | Queries and data flows over virtual tables: `MATCH`, hidden columns, writes, fit | Medium–high     | ⏳ Pending     |
-| SQV-06 | Driver           | SQV-04         | Inspection, `adopt`, `extract`, `compact` with virtual tables; native comparison | Medium          | ⏳ Pending     |
-| SQV-07 | Core / SQLite    | SQV-05, SQV-06 | `diff` and `generate` of virtual tables                                          | High            | ⏳ Pending     |
-| SQV-08 | Codegen          | SQV-05         | Semantic relations and generators for virtual tables                             | Medium          | ⏳ Pending     |
-| SQV-09 | Harness / all    | SQV-02..08     | Rejection probes, 100%, D1 and libSQL, documentation, release                    | Medium          | ⏳ Pending     |
+| ID     | Owner            | Depends on     | Deliverable                                                                      | Relative effort | Status     |
+| ------ | ---------------- | -------------- | -------------------------------------------------------------------------------- | --------------- | ---------- |
+| SQV-01 | Docs             | —              | ADR 0077 accepted, open questions answered, native checks, speed budget          | Low             | ✅ Done    |
+| SQV-02 | SQLite / harness | SQV-01         | Attached schemas in replay; one-document setups; driver message                  | Medium–high     | ✅ Done    |
+| SQV-03 | Core / SQLite    | SQV-01         | The virtual table object in replay; shadow names; unknown modules                | Medium          | ✅ Done    |
+| SQV-04 | SQLite           | SQV-03         | Known modules: arguments, columns, hidden columns, refusals                      | Medium–high     | ⏳ Pending |
+| SQV-05 | SQLite           | SQV-02, SQV-04 | Queries and data flows over virtual tables: `MATCH`, hidden columns, writes, fit | Medium–high     | ⏳ Pending |
+| SQV-06 | Driver           | SQV-04         | Inspection, `adopt`, `extract`, `compact` with virtual tables; native comparison | Medium          | ⏳ Pending |
+| SQV-07 | Core / SQLite    | SQV-05, SQV-06 | `diff` and `generate` of virtual tables                                          | High            | ⏳ Pending |
+| SQV-08 | Codegen          | SQV-05         | Semantic relations and generators for virtual tables                             | Medium          | ⏳ Pending |
+| SQV-09 | Harness / all    | SQV-02..08     | Rejection probes, 100%, D1 and libSQL, documentation, release                    | Medium          | ⏳ Pending |
 
 ```mermaid
 flowchart TD
@@ -79,8 +79,8 @@ flowchart TD
     V2 & V7 & V8 --> V9[SQV-09 Rejection probes, 100%, release]
     classDef done fill:#d3f9d8,stroke:#2b8a3e,color:#1b4332
     classDef active fill:#fff3bf,stroke:#e67700,color:#5c3c00
-    class V1,V2 done
-    class V3,V7 active
+    class V1,V2,V3 done
+    class V7 active
 ```
 
 Green nodes are done, yellow nodes are in progress. The task that starts a milestone marks it in progress, and the task that ticks its last checklist item marks it done.
@@ -130,9 +130,11 @@ Status 2026-12-27: done; the `temp` view probe of `FROM schema.table` is refused
 - [x] Core: `DatabaseSchema.virtualTables` with `identity`, `name`, `module`, `definition` and the derived `columns` (ADR 0077 Decision 6.1); canonical model order; `RelationNameCollision` across tables, views and virtual tables; `libs/core/DEVELOPMENT.md` documents it. Status (2026-12-27): done; `diffDatabases` compares virtual tables already, because drift checks of apply, adopt and generate go through it and would ignore a change silently.
 - [x] SQLite replay: `CREATE VIRTUAL TABLE [IF NOT EXISTS] [schema.]name` in `main`, `temp` and attached schemas; `IgnoredIfNotExists` over a different object; `DROP TABLE`; `ALTER TABLE … RENAME TO` for the modules that support it; the refusals of `ADD`, `DROP` and `RENAME COLUMN`, `CREATE INDEX` and `CREATE TRIGGER` on a virtual table (Decision 6.4). The `NotModelledYet` of `CreateVirtualTable` goes. Status (2026-12-27): done; shadow names are the next item.
 - [x] The normal form of module arguments: token equality for unknown modules (Decision 6.2); `toDatabaseSchema` and `fromDatabaseSchema` round-trip `CREATE VIRTUAL TABLE` canonically.
-- [ ] Shadow tables: the per-module table of Decision 6.3 as dialect data, the reserved names (`RelationNameCollision`), refused `DROP`, `ALTER` and writes, reads of their known columns; `CREATE INDEX` on a shadow table is `NotModelledYet`, a known limit (Decision 6.3).
+- [x] Shadow tables: the per-module table of Decision 6.3 as dialect data, the reserved names (`RelationNameCollision`), refused `DROP`, `ALTER` and writes, reads of their known columns; `CREATE INDEX` on a shadow table is `NotModelledYet`, a known limit (Decision 6.3). Status (2026-12-27): done.
 - [x] Unknown modules: recorded as written; an opaque source with unknown columns and `opaque` reads, as table-valued functions (Decision 8.2); writes with `opaque` rows and `mayAbort: true`.
 - [x] Language service: a virtual table's outline entry and, for later known modules, its columns in completion. Status (2026-12-27): outline entry done; columns come with SQV-04.
+
+**Status (2026-12-27):** done; `diffDatabases` compares virtual tables already, for the drift checks of apply, adopt and generate (SQV-03-1).
 
 **Acceptance:** the coverage report shows the `CREATE VIRTUAL TABLE` statement forms and `CREATE VIRTUAL TABLE schema.table` modelled. Replay tests for each statement and refusal, `temp`, an attached schema, rename and drop with shadow names, an unknown module read and written.
 **Depends on:** SQV-01

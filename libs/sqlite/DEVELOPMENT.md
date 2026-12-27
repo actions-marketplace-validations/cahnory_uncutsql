@@ -183,8 +183,20 @@ Statements that parse but that `toDatabaseSchema` refuses, by core code
 ### Virtual tables (ADR 0077 Decisions 6 and 8)
 
 - Replay keeps a virtual table as a relation kind of its own in `main`, `temp` and attached schemas.
-  Every module keeps its argument tokens and has unknown columns. Shadow tables and their reserved
-  names are not modelled yet.
+  Every module keeps its argument tokens and has unknown columns.
+- Shadow tables are never in the model (Decision 6.3). `virtual-modules.ts` holds, per module, the
+  reserved suffixes, the created tables with their columns and the names `DROP TABLE` takes besides;
+  replay derives them from the virtual tables, and the driver is to reuse them.
+  `tests/virtual-table-native.test.ts` compares the list with `pragma_table_list` and
+  `pragma_table_xinfo`. Its argument reader covers only what decides the shadow tables (`content`,
+  `columnsize`, `contentless_unindexed`, `contentless_delete`, `locale`, `matchinfo`,
+  `languageid`, column names, `+` columns); SQV-04 replaces it.
+- A reserved name is looked up as SQLite does: the virtual table that an unqualified base name
+  finds, whatever the schema of the new object. Protection is per schema.
+- A read of a shadow table has its columns, is `opaque` and has `Opaque` rows (relation kind
+  `shadow`).
+- SQLite 3.54.1 keeps protecting a user's table with a reserved name after `DROP TABLE` of the
+  virtual table until the schema is read again; replay does not follow this.
 - `definition` is `{ arguments }`, the `ModuleToken`s. `USING m` and `USING m()` have no tokens:
   they are the same value, written without parentheses (`virtual-tables.ts`).
 - `virtual-modules.ts` names the ten modules SQLite ships. Only they take `RENAME TO`, which
@@ -945,8 +957,10 @@ while the grammar is assembled from factories
 
 - Replay applies `CREATE VIRTUAL TABLE` instead of refusing it with `NotModelledYet`.
 - `SqliteModelObject` includes `CreateVirtualTable`, which `fromDatabaseSchema` returns after
-  the tables. The data-resolution `Relation` union has a `virtual` kind.
+  the tables. The data-resolution `Relation` union has `virtual` and `shadow` kinds.
 - The refusal "Virtual table … cannot be written" now comes from `lowerMigration` only.
+- Reserved shadow names and changes to shadow tables are refused (`RelationNameCollision`,
+  `IncompatibleChange`, `NotModelledYet` for an index).
 
 ### `CREATE VIRTUAL TABLE` parses (SQG-08)
 
