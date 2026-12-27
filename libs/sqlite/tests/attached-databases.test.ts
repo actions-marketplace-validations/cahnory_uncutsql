@@ -438,6 +438,121 @@ test("rollbacks, DETACH and the end of a document cover the unknown part", () =>
   assert.deepEqual(model(`${open} CREATE INDEX aux.i ON x (c);`), model("CREATE TABLE t (a, b);"));
 });
 
+test("a temp trigger's unqualified target is the name that SQLite resolves, opaque or not", () => {
+  for (const target of ["CREATE INDEX aux.i ON x (c);", "ALTER TABLE aux.y RENAME TO x;"]) {
+    for (const trigger of [
+      "CREATE TEMP TRIGGER g AFTER INSERT ON x BEGIN SELECT 1; END;",
+      "CREATE TRIGGER temp.g AFTER INSERT ON x BEGIN SELECT 1; END;",
+    ]) {
+      assert.deepEqual(refusals(`${open} ${target} ${trigger} DROP TRIGGER g;`), [], trigger);
+    }
+  }
+  // The target is `aux.n`, the first of the attached schemas that has it, not `b2.n`.
+  accepted(
+    `${two} CREATE TABLE b2.n (b); CREATE TABLE aux.n (a); CREATE TRIGGER temp.g AFTER INSERT ON n BEGIN SELECT new.a; END; DROP TRIGGER g;`,
+  );
+  const dropped = `${two} CREATE TABLE b2.n (b); CREATE TABLE aux.n (a); CREATE TRIGGER temp.g AFTER INSERT ON n BEGIN SELECT new.a; END; DROP TABLE aux.n; DROP TRIGGER temp.g;`;
+  assert.notEqual(engine(dropped), undefined);
+  assert.deepEqual(codes(dropped), ["UndeclaredTrigger"]);
+});
+
+test("INDEXED BY accepts an index that an attached file may have on an opaque table only", () => {
+  for (const statement of [
+    "SELECT * FROM aux.x INDEXED BY i",
+    "UPDATE aux.x INDEXED BY i SET c = 1",
+    "DELETE FROM aux.x INDEXED BY i",
+  ]) {
+    assert.deepEqual(refusals(`${open} ${statement};`), [], statement);
+    assert.deepEqual(
+      codes(`${open} CREATE INDEX aux.i ON x (c); DROP INDEX aux.i; ${statement};`),
+      ["UndeclaredIndex"],
+      statement,
+    );
+  }
+  assert.deepEqual(codes(`${open} CREATE TABLE aux.w (a); SELECT * FROM aux.w INDEXED BY i;`), [
+    "UndeclaredIndex",
+  ]);
+  // The name of a known table of the schema is not an index.
+  assert.deepEqual(
+    codes(`${open} CREATE INDEX aux.i ON x (c); SELECT * FROM aux.x INDEXED BY x;`),
+    ["UndeclaredIndex"],
+  );
+});
+
+test("a rollback after DETACH leaves the temp objects of the detached schema unresolved", () => {
+  const objects = [
+    ["CREATE TEMP VIEW v AS SELECT * FROM aux.x", "DROP VIEW v"],
+    ["CREATE TEMP TRIGGER g AFTER INSERT ON aux.x BEGIN SELECT 1; END", "DROP TRIGGER g"],
+    ["CREATE TEMP TRIGGER g AFTER INSERT ON t BEGIN SELECT * FROM aux.x; END", "DROP TRIGGER g"],
+  ] as const;
+  for (const [object, drop] of objects) {
+    for (const rollback of [
+      "BEGIN; DETACH aux; ROLLBACK;",
+      "SAVEPOINT s; DETACH aux; ROLLBACK TO s;",
+    ]) {
+      assert.deepEqual(codes(`${open} ${object}; ${rollback}`), ["UndeclaredTable"], object);
+      assert.deepEqual(refusals(`${open} ${object}; ${rollback} ${drop};`), [], object);
+    }
+    // Attached again before the rollback: the rollback leaves that attachment in place.
+    assert.deepEqual(
+      refusals(`${open} ${object}; BEGIN; DETACH aux; ${aux} ROLLBACK; ${drop};`),
+      [],
+      object,
+    );
+  }
+  assert.deepEqual(
+    codes(
+      `${open} DROP INDEX aux.x; DETACH aux; ${aux} CREATE TEMP VIEW v AS SELECT * FROM aux.x; DETACH aux;`,
+    ),
+    ["UndeclaredTable"],
+  );
+});
+
+test("a trigger dropped with its table or view is known as dropped", () => {
+  assert.notEqual(
+    engine(
+      `${aux} CREATE TABLE aux.x (a); CREATE TRIGGER aux.g AFTER INSERT ON x BEGIN SELECT 1; END; DROP TABLE aux.x; DROP TRIGGER aux.g;`,
+    ),
+    undefined,
+  );
+  assert.deepEqual(
+    codes(
+      `${aux} CREATE TABLE aux.x (a); CREATE TRIGGER aux.g AFTER INSERT ON x BEGIN SELECT 1; END; DROP TABLE aux.x; DROP TRIGGER aux.g;`,
+    ),
+    ["UndeclaredTrigger"],
+  );
+  assert.deepEqual(
+    codes(
+      `${aux} CREATE VIEW aux.v AS SELECT 1 AS a; CREATE TRIGGER aux.g INSTEAD OF INSERT ON v BEGIN SELECT 1; END; DROP VIEW aux.v; DROP TRIGGER aux.g;`,
+    ),
+    ["UndeclaredTrigger"],
+  );
+  accepted(
+    `${aux} CREATE TABLE aux.x (a); CREATE TRIGGER aux.g AFTER INSERT ON x BEGIN SELECT 1; END; BEGIN; DROP TABLE aux.x; ROLLBACK; DROP TRIGGER aux.g;`,
+  );
+});
+
+test("CREATE TRIGGER on a relation of known kind checks that kind", () => {
+  assert.deepEqual(
+    codes(
+      `${open} CREATE INDEX aux.i ON x (c); CREATE TRIGGER aux.g INSTEAD OF INSERT ON x BEGIN SELECT 1; END; DROP TABLE aux.x;`,
+    ),
+    ["InvalidTrigger"],
+  );
+  assert.deepEqual(
+    codes(
+      `${open} CREATE TRIGGER aux.g INSTEAD OF INSERT ON w BEGIN SELECT 1; END; CREATE TRIGGER aux.h AFTER INSERT ON w BEGIN SELECT 1; END;`,
+    ),
+    ["InvalidTrigger"],
+  );
+  assert.deepEqual(
+    refusals(
+      `${open} CREATE TRIGGER aux.g AFTER INSERT ON x BEGIN SELECT 1; END; DROP TABLE aux.x;`,
+    ),
+    [],
+  );
+});
+
 const flowsOf = (sql: string) => Effect.runSync(sqliteModel().toDataFlow(parse(sql)));
 const lastFlow = (sql: string) => {
   const flow = flowsOf(sql).at(-1)!;

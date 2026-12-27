@@ -646,6 +646,13 @@ schema has a known part, the objects the document creates, and an unknown part.
 - Attachments end with their document. A `temp` view or trigger that then still reads one is
   `DependentObject`, at the statement that created it. After `DETACH`, such an object stays and
   its references, a trigger's target included, are resolved at the end of the script.
+- An unqualified target of a `temp` trigger resolves as any unqualified name does, opaque relations
+  included. `INDEXED BY` an index that an attached file may have is accepted on an opaque table
+  only (`Catalog.hasIndex` is `undefined` there).
+- `CREATE TRIGGER` on a relation of known kind checks that kind (`InvalidTrigger`); an unknown
+  target takes the kind of the timing. A trigger dropped with its table is known as dropped.
+- After a `ROLLBACK` or `ROLLBACK TO` that follows `DETACH`, the references of `temp` objects to the
+  detached schema are unresolved, as after `DETACH` itself.
 
 ### Table options hook
 

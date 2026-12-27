@@ -107,7 +107,7 @@ Status 2026-12-27: done; planner decisions A to C are in [ADR 0077](../adr/0077-
 
 ### SQV-02 — Attached schemas in replay; one-document setups; driver message
 
-Status 2026-12-27: done; the `temp` view probe of `FROM schema.table` is refused by design (ADR 0077 Decisions 5.1 and 5.3).
+Status 2026-12-27: done; the `temp` view probe of `FROM schema.table` is refused by design (ADR 0077 Decisions 5.1 and 5.3). The milestone review's five replay corrections are done (SQV-02-5).
 
 - [x] `ATTACH expression AS name`: the expression checked and recorded, the name folded; `DuplicateNamespace` for `main`, `temp` and an attached name; the `MAX_ATTACHED` refusal (ADR 0077 Decision 4.1).
 - [x] The attached schema: its known part (objects the document creates, changes and drops there) and its unknown part, resolved as Decision 4.2 states. The `NotModelledYet` of `attachment` goes.

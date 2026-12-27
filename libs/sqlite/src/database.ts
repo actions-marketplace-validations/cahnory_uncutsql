@@ -1302,29 +1302,39 @@ const structureBuilder = (
           holder,
         );
       }
-      // A target without a schema is in the trigger's: only `temp` ones reach an attached one.
-      const [first] = search(relationNames.keys(), targetName, targetSchema);
+      // The relations, not the indexes: a trigger's target is one of them.
+      const relations = relationKeys();
+      // An unqualified target resolves as SQLite searches; a `temp` trigger reaches an attached one
+      // only through it, and any other trigger only through its own schema.
+      const [first] = search(relations, targetName, targetSchema);
       const reachable = ({ identity }: { readonly identity: TableIdentity }) =>
         !attached.has(identity.catalog!) ||
-        schema !== undefined ||
-        (temporary && identity.catalog === first);
+        (temporary ? identity.catalog === first : schema !== undefined);
+      // The schema of the target: a `temp` trigger's unqualified target is in the schema that it
+      // resolves to, when that one is attached.
+      const attachedFirst = first !== undefined && attached.has(first) ? first : undefined;
+      const scope =
+        targetSchema ??
+        (holder === "temp" ? attachedFirst : attached.has(holder) ? holder : undefined);
+      // The target's kind, when the structure knows it; an unknown one takes the timing's.
+      const known = scope === undefined ? undefined : relationNames.get(key(scope, targetName));
+      const instead = trigger.timing === "INSTEAD OF";
+      const asView = known === "a view" || (known === undefined && instead);
       // A target whose columns are not known stands in as a relation without them.
-      const scope = targetSchema ?? (attached.has(holder) ? holder : undefined);
       const stub =
         scope !== undefined && hidden(scope, targetName)
           ? { identity: { catalog: scope, name: targetName }, name: trigger.target.name }
           : undefined;
-      const instead = trigger.timing === "INSTEAD OF";
       const current: DatabaseSchema = {
         tables: [
           ...Array.from(tables.values(), (entry) => entry.model).filter(reachable),
-          ...(stub && !instead
+          ...(stub && !asView
             ? [{ ...stub, columns: [], constraints: [], indexes: [], options: {} }]
             : []),
         ],
         views: [
           ...viewModels().filter(reachable),
-          ...(stub && instead ? [{ ...stub, query: null }] : []),
+          ...(stub && asView ? [{ ...stub, query: null }] : []),
         ],
       };
       const result = yield* Effect.result(triggerModel(trigger, current));
@@ -1355,7 +1365,7 @@ const structureBuilder = (
         };
         const silent = isFailed(unresolved);
         const noun = instead ? "view" : "table";
-        const nowhere = scope === undefined && elsewhere(relationKeys(), targetName);
+        const nowhere = scope === undefined && elsewhere(relations, targetName);
         const reported = refuse(
           [own],
           [
@@ -1398,7 +1408,8 @@ const structureBuilder = (
         return refuse([{ kind: "trigger", name, schema: model.identity.catalog }], diagnostics);
       }
       triggers.set(identity, { at, model, statement: trigger });
-      if (stub) {
+      // The stub is now the target's kind, as the trigger was checked against it.
+      if (stub && known === undefined) {
         relationNames.set(key(scope!, targetName), instead ? "a view" : "a table");
       }
       return [];
@@ -1438,6 +1449,7 @@ const structureBuilder = (
     const [schema, name] = parts(identity);
     if (kind === "a trigger") {
       triggers.delete(identity);
+      attached.get(schema)?.goneTriggers.add(name);
       return;
     }
     if (kind === "an index") {
@@ -1467,7 +1479,7 @@ const structureBuilder = (
       // SQLite drops the triggers on a table or view with it, `temp` triggers included.
       for (const [trigger, { model }] of triggers) {
         if (model.target.catalog === schema && model.target.name === name) {
-          triggers.delete(trigger);
+          remove("a trigger", trigger);
         }
       }
     }
@@ -1624,9 +1636,6 @@ const structureBuilder = (
         }
       }
       remove(kind, identity);
-      if (kind === "a trigger") {
-        attached.get(found)?.goneTriggers.add(name);
-      }
       return [];
     }
     // As in SQLite, IF EXISTS accepts a name that the lookup of this DROP does not find.
@@ -2491,7 +2500,12 @@ const structureBuilder = (
 
   /** The structure that names resolve in, with the tables and views given. */
   const catalogOf = (tableEntries: typeof tables, viewEntries: typeof views): Catalog => ({
-    hasIndex: (name, schema) => relationNames.get(key(schema, name)) === "an index",
+    hasIndex: (name, schema) => {
+      if (relationNames.get(key(schema, name)) === "an index") {
+        return true;
+      }
+      return unseen(schema, name) ? undefined : false;
+    },
     relation: (name, schema) => {
       const [found] = search(
         [
@@ -2700,11 +2714,44 @@ const structureBuilder = (
     return [];
   };
 
-  /** Removes what the structure holds of a schema whose attachment ended. */
+  /** The names that the `temp` views and triggers read, their targets included. */
+  const temporaryReferences = (): readonly NameReference[] => [
+    ...[...views.values()].flatMap(({ model, statement }) =>
+      model.identity.catalog === "temp" ? viewReferences(statement) : [],
+    ),
+    ...[...triggers.values()].flatMap(({ model, statement }) =>
+      model.identity.catalog === "temp"
+        ? [
+            { kind: "relation" as const, name: model.target.name, schema: model.target.catalog! },
+            ...triggerReferences(statement),
+          ]
+        : [],
+    ),
+  ];
+
+  /**
+   * Removes what the structure holds of a schema whose attachment ended. What `temp` reads of its
+   * unknown part is gone with it, as the known objects are; a schema attached again is covered by
+   * `unseen` in `unresolved`, so no name is checked against it here.
+   */
   const purge = (schema: string) => {
     const own = (identity: string) => parts(identity)[0] === schema;
     for (const identity of [...relationNames.keys()].filter(own)) {
       release(identity);
+    }
+    for (const reference of temporaryReferences()) {
+      if (
+        reference.schema === schema &&
+        reference.kind !== "index" &&
+        !/^(?:sqlite_|pragma_)/.test(reference.name)
+      ) {
+        const identity = key(schema, reference.name);
+        // `unresolved` ignores a dropped index for a table reference, so an index is overwritten too.
+        const gone = dropped.get(identity);
+        if (gone === undefined || gone === "an index") {
+          dropped.set(identity, "a table");
+        }
+      }
     }
     for (const entries of [tables, views, triggers, virtualTables, opaqueIndexes]) {
       for (const identity of [...entries.keys()].filter(own)) {
@@ -2721,21 +2768,6 @@ const structureBuilder = (
     purge(schema);
   };
 
-  /** The names that the `temp` views and triggers read, their targets included. */
-  const temporaryReferences = (): readonly NameReference[] => [
-    ...[...views.values()].flatMap(({ model, statement }) =>
-      model.identity.catalog === "temp" ? viewReferences(statement) : [],
-    ),
-    ...[...triggers.values()].flatMap(({ model, statement }) =>
-      model.identity.catalog === "temp"
-        ? [
-            { kind: "relation" as const, name: model.target.name, schema: model.target.catalog! },
-            ...triggerReferences(statement),
-          ]
-        : [],
-    ),
-  ];
-
   const detachStatement = ({ name }: Detach): readonly DiffDiagnostic[] => {
     const schema = foldIdentifier(name);
     const fail = (code: string, reason: string) => connectionRefusal(code, "DETACH", name, reason);
@@ -2748,16 +2780,6 @@ const structureBuilder = (
     }
     if (attachment.locked) {
       return fail("IncompatibleChange", `database ${name} is locked`);
-    }
-    // What `temp` reads of the unknown part is gone as the known objects are.
-    for (const reference of temporaryReferences()) {
-      if (
-        reference.schema === schema &&
-        !/^(?:sqlite_|pragma_)/.test(reference.name) &&
-        unseen(schema, reference.name)
-      ) {
-        dropped.set(key(schema, reference.name), "a table");
-      }
     }
     detach(schema);
     return [];

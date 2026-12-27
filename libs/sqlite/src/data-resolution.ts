@@ -63,7 +63,11 @@ export type Relation =
 
 /** The structure at the statement. Names are folded. */
 export interface Catalog {
-  readonly hasIndex: (name: string, schema: string) => boolean;
+  /**
+   * Whether the schema has the index. `undefined`: an attached file may have it, and replay cannot
+   * see it.
+   */
+  readonly hasIndex: (name: string, schema: string) => boolean | undefined;
   /** The table, view or system relation that `name` denotes; unqualified, as SQLite searches. */
   readonly relation: (name: string, schema: string | undefined) => Relation | undefined;
 }
@@ -510,6 +514,7 @@ const resolver = (
     reads = true,
   ):
     | {
+        readonly opaque: boolean;
         readonly schema?: string;
         readonly source: Source;
         readonly view: boolean;
@@ -544,6 +549,7 @@ const resolver = (
     }
     return {
       ...own,
+      opaque: found.kind === "opaque",
       source: {
         ...(found.kind === "view"
           ? sourceColumns(view(found.view, found.schema, env))
@@ -896,19 +902,29 @@ const resolver = (
     return sources;
   };
 
-  /** Reports the index of `INDEXED BY` that the schema of its table does not have. */
-  const hinted = (hint: IndexHint | undefined, schema: string | undefined, env: Environment) => {
-    if (hint?._tag !== "IndexedBy" || schema === undefined) {
+  /**
+   * Reports the index of `INDEXED BY` that the schema of its table does not have. An index that an
+   * attached file may have is accepted only on a table whose columns are not known.
+   */
+  const hinted = (
+    hint: IndexHint | undefined,
+    relation: { readonly opaque: boolean; readonly schema?: string } | undefined,
+    env: Environment,
+  ) => {
+    const schema = relation?.schema;
+    if (hint?._tag !== "IndexedBy" || relation === undefined || schema === undefined) {
       return;
     }
     const index = foldIdentifier(hint.name);
-    if (!catalog.hasIndex(index, schema)) {
-      fail({
-        code: "UndeclaredIndex",
-        message: `${env.verb}: index ${hint.name} is not declared`,
-        relation: { name: index, schema },
-      });
+    const has = catalog.hasIndex(index, schema);
+    if (has === true || (has === undefined && relation.opaque)) {
+      return;
     }
+    fail({
+      code: "UndeclaredIndex",
+      message: `${env.verb}: index ${hint.name} is not declared`,
+      relation: { name: index, schema },
+    });
   };
 
   const tableSource = (
@@ -973,7 +989,7 @@ const resolver = (
       return [{ ...sourceColumns(cte()), name: alias ?? folded, rowid: false }];
     }
     const found = named(name, schema, env);
-    hinted(item.indexHint, found?.schema, env);
+    hinted(item.indexHint, found, env);
     // A missing relation stays a source, so that its columns are not reported too.
     const source: Source = found?.source ?? { columns: undefined, name: folded, rowid: false };
     if (alias === undefined) {
@@ -1258,7 +1274,7 @@ const resolver = (
     if (value._tag === "Delete") {
       readTable(identity);
       setWrite([], []);
-      hinted(value.indexed, resolved?.schema, env);
+      hinted(value.indexed, resolved, env);
       walk(value.where, scopeOf([aliased]), env);
       returning();
       return;
@@ -1270,7 +1286,7 @@ const resolver = (
       // OR REPLACE deletes the rows that conflict, whatever their columns hold.
       setWrite(columns, value.or === "REPLACE" ? "every column" : columns);
       check(names);
-      hinted(value.indexed, resolved?.schema, env);
+      hinted(value.indexed, resolved, env);
       const deferred: unknown[] = [];
       const joined = value.from === undefined ? [] : from(value.from, undefined, env, deferred);
       walk(
