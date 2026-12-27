@@ -367,7 +367,7 @@ test("a read sees the visible columns with `*`, and a hidden one or rowid by nam
   assert.equal(refusal(`${rtree}UPDATE t SET nope = 1;`)!.code, "UndeclaredColumn");
 });
 
-test("a read of a known module has ordinary rows, a write opaque ones", () => {
+test("a read and a write of a known module have the rows of a table", () => {
   const sql = `CREATE VIRTUAL TABLE t USING rtree(id, x, y); CREATE TABLE p (a);
     SELECT * FROM t; INSERT INTO p SELECT x FROM t; DELETE FROM t WHERE x = 1;`;
   const flows = Effect.runSync(
@@ -375,7 +375,7 @@ test("a read of a known module has ordinary rows, a write opaque ones", () => {
   ) as readonly Extract<StatementFlow, { _tag: "DataFlow" }>[];
   assert.deepEqual(
     flows.slice(-3).map((flow) => flow.rows.shape._tag),
-    ["Total", "Total", "Opaque"],
+    ["Total", "Total", "Filtered"],
   );
 });
 

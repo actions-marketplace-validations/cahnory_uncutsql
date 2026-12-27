@@ -251,8 +251,8 @@ Statements that parse but that `toDatabaseSchema` refuses, by core code
   SQLite's messages. `ANALYZE` locks an attached schema, `REINDEX` does not (SQLite 3.54.1).
 - A name starting with `sqlite_` is refused by the codec check at the end of replay, as for a view.
 - Data flows: `CREATE`, `RENAME TO` and `DROP` are `TableCreated` (no columns), `TableRenamed` and
-  `TableDropped` steps. Reads are described under [Data flow lowering](#data-flow-lowering-adr-0048).
-  A write has `Opaque` rows and values and `mayAbort`.
+  `TableDropped` steps. Reads and writes are described under
+  [Data flow lowering](#data-flow-lowering-adr-0048).
 - `fromDatabaseSchema` writes virtual tables after tables, before indexes, views and triggers.
   `lowerMigration` refuses a model that has one.
 - SQLite passes each module argument to the module as text, unread. `ModuleArgument` is its token
@@ -1480,6 +1480,23 @@ structure before it (`src/data-flow.ts`). `sqliteModel` provides it, so libSQL a
   `domains` for coordinates, unstored contentless `fts5` columns as `Null`). `dbstat` and unknown
   modules read every table; an external-content table reads itself and its source, with `Opaque`
   rows in a query. A call form with arguments is `Filtered` by an `OpaqueCondition`.
+- Writes to virtual tables (ADR 0077 Decisions 9.2 to 9.4), `tests/virtual-table-writes.test.ts`:
+  - A known module's table is written as a table. An unknown module's, and a shadow table, have
+    `Opaque` rows and no domains; an external-content table has no domains. No foreign-key action
+    runs on a virtual table.
+  - `virtualWriteRefusal` (`virtual-tables.ts`) holds SQLite's refusals (3.54.1): upsert,
+    `UPDATE`/`DELETE … RETURNING`, contentless `UPDATE`/`DELETE`. `OR` verbs and `INSERT …
+    RETURNING` are accepted.
+  - An insert that gives the `<table>` column of `fts3`/`fts4`/`fts5` non-`NULL` literals is a
+    command: a `write: "none"` flow. With a non-literal value the rows are `Opaque`. What the
+    command itself refuses (`'delete-all'` on an ordinary table …) is only `mayAbort`.
+  - R\*Tree (`virtual-fit.ts`): `id` and coordinates are lowered without affinity conversion, and
+    `domains.targets` holds what they keep exactly. A literal is judged by representability
+    (`Math.fround`), never by the converted value. A `NULL` that would be stored is an `altered`
+    literal, so that core does not take it for one that fails on a written row. A top-level `CAST`
+    is wrapped in an implicit `Convert`, so the hook is asked. Coordinates are `NOT NULL` on reads.
+  - Cost preview: no ADR 0049 Decision 7 item states FTS index maintenance (`IndexBuild` names an
+    index of the schema), so FTS writes add none beyond their rows and the write lock.
 - Full-text rules (`data-resolution.ts`): each source column has a mark that follows it through
   subqueries, views, `WITH` and compound queries. `MATCH` and the auxiliary functions are refused
   only on a marked-as-other column, or on another expression when every source is known. R\*Tree
@@ -1623,6 +1640,7 @@ alters leaves no trace. So SQLite writes no fit guards and E3's row selection do
 
 | Column                              | The value may be            | Answer            | Engine                                     |
 | ----------------------------------- | --------------------------- | ----------------- | ------------------------------------------ |
+| R\*Tree `id` and coordinates        | anything not proven to fit  | `NoGuardPossible` | converted; `NULL` and text as 0            |
 | `INTEGER`, `NUMERIC`                | text, or any value          | `NoGuardPossible` | `'0012'` is stored as 12, `'1e2'` as 100   |
 | `REAL`                              | text, or any value          | `NoGuardPossible` | `'0012'` is stored as 12.0                 |
 | `REAL`                              | an integer beyond 2^53      | `NoGuardPossible` | rounded                                    |

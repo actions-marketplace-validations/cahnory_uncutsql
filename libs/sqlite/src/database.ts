@@ -32,7 +32,6 @@ import type {
   DataStatementUse,
   DiffDiagnostic,
   SchemaValue,
-  SemanticValueDomain,
   StatementFlow,
   TableIdentity,
 } from "@uncutsql/core";
@@ -95,6 +94,8 @@ import type { Statement } from "./schema-rule.ts";
 import { semanticValue, syntaxValue } from "./schema-value.ts";
 import { triggerDefinition, triggerModel, triggersFromDatabaseSchema } from "./triggers.ts";
 import { viewsFromDatabaseSchema } from "./views.ts";
+import { float32, int32 } from "./virtual-fit.ts";
+import type { ExactType } from "./virtual-fit.ts";
 import {
   alsoDroppedShadowNames,
   createdShadowTables,
@@ -110,6 +111,7 @@ import {
   virtualReads,
   virtualTableModel,
   virtualTablesFromDatabaseSchema,
+  virtualWriteRefusal,
   vocabularySource,
 } from "./virtual-tables.ts";
 
@@ -231,13 +233,6 @@ const tableModel = (
   };
 };
 
-const int32: SemanticValueDomain = {
-  kind: "integer",
-  maximum: "2147483647",
-  minimum: "-2147483648",
-};
-const float32: SemanticValueDomain = { kind: "real", precision: { digits: 24, radix: 2 } };
-
 /**
  * The table that reads of a known module's table see (ADR 0077 Decisions 7.1 and 9.1): its visible
  * columns with their types, and no key but the `id` of an R*Tree. `undefined` for an opaque read.
@@ -252,12 +247,21 @@ const readableTable = (
   }
   const tree = virtual.module === "rtree" || virtual.module === "rtree_i32";
   const visible = columns.filter((column) => !column.hidden);
+  // Auxiliary columns, which follow the coordinates, have no type.
+  const coordinateType = virtual.module === "rtree_i32" ? "int32" : "float32";
+  const coordinates = tree ? visible.filter(({ type }, index) => index && type) : [];
   const statement: CreateTable = {
     _tag: "CreateTable",
-    columns: visible.map(({ name, type }, index) => ({
-      constraints: tree && index === 0 ? [{ _tag: "PrimaryKey" }] : [],
-      name,
-      typeName: tree && index === 0 ? "INTEGER" : type || undefined,
+    columns: visible.map((column, index) => ({
+      // A coordinate is never NULL: SQLite stores 0 for one.
+      constraints:
+        tree && index === 0
+          ? [{ _tag: "PrimaryKey" }]
+          : coordinates.includes(column)
+            ? [{ _tag: "NotNull" }]
+            : [],
+      name: column.name,
+      typeName: tree && index === 0 ? "INTEGER" : column.type || undefined,
     })),
     ifNotExists: false,
     name: virtual.name,
@@ -265,20 +269,21 @@ const readableTable = (
     tableConstraints: [],
     temporary: false,
   };
-  // Auxiliary columns, which follow the coordinates, have no type.
-  const coordinate = virtual.module === "rtree_i32" ? int32 : float32;
+  const coordinate = coordinateType === "int32" ? int32 : float32;
   return {
     indexes: [],
     model: tableModel(statement, tableOptions),
     statement,
     virtual: {
-      domains: new Map(
-        tree
-          ? visible.flatMap(({ key, type }, index) =>
-              index && type ? [[key, [coordinate]] as const] : [],
-            )
-          : [],
-      ),
+      domains: new Map(coordinates.map(({ key }) => [key, [coordinate]])),
+      ...(tree
+        ? {
+            exact: new Map<string, ExactType>([
+              [visible[0]!.key, "integer"],
+              ...coordinates.map(({ key }): [string, ExactType] => [key, coordinateType]),
+            ]),
+          }
+        : {}),
       unstored: new Set(unstored),
     },
   };
@@ -2877,6 +2882,21 @@ const structureBuilder = (
           },
         ],
       );
+    }
+    // SQLite refuses these once the names resolve.
+    const refusal =
+      virtual && statement._tag !== "Select" && resolution.failures.length === 0
+        ? virtualWriteRefusal(statement, virtual)
+        : undefined;
+    if (refusal !== undefined) {
+      return [
+        {
+          code: "IncompatibleChange",
+          message: `${statement._tag.toUpperCase()} ${virtual!.name}: ${refusal}`,
+          side,
+          table: write!.target,
+        },
+      ];
     }
     lastUse = dataStatementFacts(statement, resolution.access, resolution.failures.length > 0);
     // A column is reported on the written table; for SELECT, on the first relation read.

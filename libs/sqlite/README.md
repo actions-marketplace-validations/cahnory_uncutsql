@@ -157,7 +157,18 @@ a parse error at its position.
 - For other modules, the arguments are kept as written and the columns are not known: any column
   name is accepted.
 - Reads: an R*Tree `id` is an integer and its coordinates 32-bit floats or integers; FTS and
-  auxiliary columns hold any value. No check assumes what a write accepts.
+  auxiliary columns hold any value.
+- Writes: `INSERT`, `UPDATE` and `DELETE` are checked as on a table. Refused with SQLite's message:
+  upsert, `UPDATE … RETURNING`, `DELETE … RETURNING`, and on a contentless table what SQLite
+  refuses (`DELETE` and `UPDATE` of indexed columns; `contentless_delete=1` takes a `DELETE` and an
+  `UPDATE` of all indexed columns; `fts4` none). These are refused even if no row would match. An
+  `INSERT` that gives the column named as the table a value is an FTS command and writes no row.
+- Writes to an R*Tree: SQLite converts silently what `id` and the coordinates cannot hold, so a
+  migration is refused (`NoFitGuard`, `NeverFits`, `AlteredLiteral`) unless each value provably
+  fits: an integer `id`; a 32-bit float (`rtree`) or integer (`rtree_i32`) coordinate. Literals
+  that fit, and copies between R*Tree columns of the same kind, pass. A `NULL` coordinate (an
+  omitted one too) is refused, as SQLite stores 0. No `CAST` proves a float, and no guard is
+  written: a value read from an ordinary table cannot be written into a coordinate.
 - Full-text queries are read as SQLite runs them: `MATCH` on a table or column, `rank MATCH`,
   `table = …` (`fts5`), the call form `FROM f(…)` (at most one argument per hidden column) and
   `bm25`, `highlight`, `snippet`, `matchinfo`, `offsets` and `optimize`. `MATCH` or one of these

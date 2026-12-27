@@ -8,6 +8,9 @@ import type { DatabaseSchema, DatabaseVirtualTable, SchemaValue } from "@uncutsq
 
 import type { StatementDocument } from "./codecs/create-table-statement/create-table-statement-rule.ts";
 import type { CreateVirtualTable, ModuleArgument } from "./codecs/create-virtual-table.ts";
+import { assignedColumns } from "./codecs/data-statements.ts";
+import type { DataStatement } from "./codecs/data-statements.ts";
+import { rowidNames } from "./data-resolution.ts";
 import { foldIdentifier, tableIdentity } from "./schema-identity.ts";
 import { semanticValue } from "./schema-value.ts";
 import { knownModule } from "./virtual-modules.ts";
@@ -135,6 +138,49 @@ export const virtualReads = (model: DatabaseVirtualTable): VirtualReads => {
             .map((column) => foldIdentifier(column.name))
         : [],
   };
+};
+
+/**
+ * Why SQLite refuses a write that names a writable virtual table (ADR 0077 Decision 9.2), with its
+ * message; `undefined` when it accepts it. A refusal SQLite only makes once a row is written is
+ * made here whatever the rows.
+ */
+export const virtualWriteRefusal = (
+  statement: Exclude<DataStatement, { readonly _tag: "Select" }>,
+  { definition, module, name }: DatabaseVirtualTable,
+): string | undefined => {
+  if (statement._tag === "Insert" && statement.upsert !== undefined) {
+    return `UPSERT not implemented for virtual table "${name}"`;
+  }
+  if (statement._tag !== "Insert" && statement.returning !== undefined) {
+    return `${statement._tag.toUpperCase()} RETURNING is not available on virtual tables`;
+  }
+  if (statement._tag === "Insert" || (module !== "fts4" && module !== "fts5")) {
+    return undefined;
+  }
+  const { columns, content, contentlessDelete } = definition as unknown as Fts5Definition;
+  if (content !== "") {
+    return undefined;
+  }
+  if (module === "fts4") {
+    return "SQL logic error";
+  }
+  if (statement._tag === "Delete") {
+    return contentlessDelete ? undefined : `cannot DELETE from contentless fts5 table: ${name}`;
+  }
+  const assigned = new Set(statement.assignments.flatMap(assignedColumns).map(foldIdentifier));
+  const indexed = columns
+    .filter((column) => !column.unindexed)
+    .map((column) => foldIdentifier(column.name));
+  const changed = indexed.filter((column) => assigned.has(column)).length;
+  const moved = [...rowidNames].some((alias) => assigned.has(alias));
+  if (contentlessDelete) {
+    // All the indexed columns are written, or none and the row stays where it is.
+    return changed === indexed.length || (changed === 0 && !moved)
+      ? undefined
+      : `cannot UPDATE a subset of columns on fts5 contentless-delete table: ${name}`;
+  }
+  return changed === 0 && !moved ? undefined : `cannot UPDATE contentless fts5 table: ${name}`;
 };
 
 /** The external content that an FTS table names (ADR 0077 Decision 7.2). Names are folded. */

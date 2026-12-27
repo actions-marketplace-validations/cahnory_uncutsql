@@ -7,6 +7,7 @@ import { document } from "@uncutsql/codec";
 import type { Codec, EncodeError } from "@uncutsql/codec";
 import {
   anyOfValues,
+  domainOf,
   firedSideWrites,
   identityCall as identity,
   schemaValueEqual,
@@ -44,7 +45,7 @@ import type { Expression } from "./codecs/expression/types.ts";
 import type { FromClause, Query, TableSource } from "./codecs/query/types.ts";
 import { resolveDataStatement } from "./data-resolution.ts";
 import type { Catalog } from "./data-resolution.ts";
-import { attachedOption, statementVerbOption } from "./fit-guard.ts";
+import { attachedOption, rtreeOption, statementVerbOption } from "./fit-guard.ts";
 import { indexModel } from "./indexes.ts";
 import { trivia } from "./operators/trivia.ts";
 import { generatedReads } from "./phases.ts";
@@ -80,6 +81,8 @@ import {
   typeChange,
 } from "./type-change.ts";
 import type { Affinity, CheckValue, Declaration } from "./type-change.ts";
+import { exactDomains, exactValue } from "./virtual-fit.ts";
+import type { ExactType } from "./virtual-fit.ts";
 
 /** A table of the structure, with the statement that declares it. */
 export interface DeclaredTable {
@@ -91,6 +94,8 @@ export interface DeclaredTable {
   readonly virtual?: {
     /** The values of the columns that hold fewer than their type says. */
     readonly domains: ReadonlyMap<string, readonly SemanticValueDomain[]>;
+    /** The columns of an R*Tree that SQLite converts silently into (Decision 9.3). */
+    readonly exact?: ReadonlyMap<string, ExactType>;
     /** The columns that a contentless table does not store, which read `NULL`. */
     readonly unstored: ReadonlySet<string>;
   };
@@ -533,6 +538,36 @@ const sideOf = (table: DeclaredTable, column: string): TypeChange["before"] | un
   const found = table.model.columns.find((item) => item.key === foldIdentifier(column));
   return found && { column: found, schema: { tables: [table.model] }, table: table.model };
 };
+
+/** What an assignment to `column` converts into: an R*Tree column is judged on the value as written. */
+const writtenSide = (table: DeclaredTable, column: string): TypeChange["before"] | undefined => {
+  const side = sideOf(table, column);
+  return side && table.virtual?.exact?.has(column)
+    ? { ...side, column: { ...side.column, dataType: null } }
+    : side;
+};
+
+/** The assignments as the fit checks judge them: see `exactValue`. */
+const exactAssignments = (
+  table: DeclaredTable | undefined,
+  write: "insert" | "update",
+  assignments: DataFlow["assignments"],
+): DataFlow["assignments"] =>
+  assignments.map((assignment) => {
+    const { column, value } = assignment;
+    const type = table?.virtual?.exact?.get(column);
+    // A NULL `id` of an insert takes the next one.
+    if (
+      type === undefined ||
+      value === identity ||
+      (type === "integer" && write === "insert" && value._tag === "Null")
+    ) {
+      return assignment;
+    }
+    const always = domainOf(value, () => undefined).null === "always" ? "NULL" : "other";
+    const stored = type === "integer" ? "a new rowid" : "0";
+    return { column, value: exactValue(value, type, always, stored) };
+  });
 
 /** A table whose rows an expression reads, under the alias the statement gives it. */
 interface ScopedTable {
@@ -1245,22 +1280,30 @@ const flowDomains = (
       },
     ];
   }),
-  table: at.attached(target.model.identity.catalog!)
-    ? { ...target.model, options: { ...target.model.options, [attachedOption]: true } }
-    : target.model,
-  targets: resolvedColumns(target).map(({ identity, readNullable, type }) => ({
-    accepts: {
-      // An insert of NULL into the rowid takes the next one.
-      nullable:
-        readNullable.status !== "known" ||
-        readNullable.value ||
-        (write === "insert" &&
-          hasRowid(target.statement) &&
-          isIntegerPrimaryKey(target.statement, identity.key)),
-      values: acceptedValues(type),
+  table: {
+    ...target.model,
+    options: {
+      ...target.model.options,
+      ...(at.attached(target.model.identity.catalog!) ? { [attachedOption]: true } : {}),
+      ...(target.virtual?.exact ? { [rtreeOption]: true } : {}),
     },
-    column: identity.key,
-  })),
+  },
+  targets: resolvedColumns(target).map(({ identity, readNullable, type }) => {
+    const exact = target.virtual?.exact?.get(identity.key);
+    return {
+      accepts: {
+        // An insert of NULL into the rowid takes the next one.
+        nullable:
+          readNullable.status !== "known" ||
+          readNullable.value ||
+          (write === "insert" &&
+            hasRowid(target.statement) &&
+            isIntegerPrimaryKey(target.statement, identity.key)),
+        values: exact ? exactDomains[exact] : acceptedValues(type),
+      },
+      column: identity.key,
+    };
+  }),
 });
 
 /** The domains with the statement's `OR` verb, which the table states for the fit guard hook. */
@@ -1635,7 +1678,7 @@ const insertAssignments = (
     if (index < 0) {
       return table ? omittedValue(table, column) : opaque();
     }
-    const into = table && sideOf(table, column);
+    const into = table && writtenSide(table, column);
     if (!values || !into) {
       return opaque(columnRefs(inserted(index)));
     }
@@ -1811,7 +1854,8 @@ const sideWrites = (
     return unresolved ? "every table" : found;
   };
   const cascaded = ({ kind, table }: FiringWrite): FiringWrite[] => {
-    if (kind === "insert") {
+    // A write to a virtual table runs no foreign-key action.
+    if (kind === "insert" || at.catalog.relation(table.name, table.catalog)?.kind === "virtual") {
       return [];
     }
     const tag = kind === "update" ? "OnUpdate" : "OnDelete";
@@ -1895,6 +1939,35 @@ const readsName = (value: unknown, names: ReadonlySet<string>): boolean =>
     );
   });
 
+const fullTextModules: ReadonlySet<string> = new Set(["fts3", "fts4", "fts5"]);
+
+/**
+ * Whether an insert into a full-text table is a command, which writes no row: it gives the column
+ * named as the table a value that is not NULL (ADR 0077 Decision 7). `unknown` when that value is
+ * not a literal; `undefined` for an ordinary insert.
+ */
+const fullTextCommand = (
+  statement: Insert,
+  relation: ReturnType<Catalog["relation"]>,
+): "command" | "unknown" | undefined => {
+  if (relation?.kind !== "virtual" || !fullTextModules.has(relation.module)) {
+    return undefined;
+  }
+  const index = statement.columns?.map(foldIdentifier).indexOf(foldIdentifier(statement.name));
+  const { query } = statement;
+  if (index === undefined || index < 0 || query === undefined) {
+    return undefined;
+  }
+  if (statement.with !== undefined || query.with !== undefined || query._tag !== "ValuesQuery") {
+    return "unknown";
+  }
+  const values = query.rows.map((row) => literal(row[index]!)?._tag);
+  if (values.every((tag) => tag === "Null")) {
+    return undefined;
+  }
+  return values.every((tag) => tag === "Literal") ? "command" : "unknown";
+};
+
 /** The flow of a data statement that is not a generated form. */
 const ordinaryFlow = (statement: DataStatement, at: StatementStructure): Flow => {
   const { access, failures, readsOf } = resolveDataStatement(
@@ -1919,7 +1992,9 @@ const ordinaryFlow = (statement: DataStatement, at: StatementStructure): Flow =>
     reads: unresolved ? ("every table" as const) : every,
     sideWrites: fired?.tables ?? [],
   };
-  const own = target && at.table(target.catalog!, target.name);
+  // A known module's table is written as a table, with no constraint but those of an R*Tree.
+  const own =
+    target && (at.table(target.catalog!, target.name) ?? at.virtual(target.catalog!, target.name));
   const domains = (write: DataFlow["write"]) =>
     own ? { domains: flowDomains(own, write, every, at) } : {};
   // Nothing of an unresolved statement is modeled.
@@ -1944,10 +2019,12 @@ const ordinaryFlow = (statement: DataStatement, at: StatementStructure): Flow =>
     where !== undefined && feeds
       ? { _tag: "Filtered", condition: { _tag: "OpaqueCondition", reads: every } }
       : filtered(where, reads, modeled);
-  const kindOf = ({ catalog, name }: TableIdentity) => at.catalog.relation(name, catalog)?.kind;
+  const relation = target && at.catalog.relation(target.name, target.catalog);
   // Nothing tells which rows of a table with unknown columns a statement writes.
-  const kind = target && kindOf(target);
-  const hidden = kind === "opaque" || kind === "virtual" || kind === "shadow";
+  const hidden =
+    relation?.kind === "opaque" ||
+    relation?.kind === "shadow" ||
+    (relation?.kind === "virtual" && relation.columns === undefined);
   const shaped = (rows: DataFlow["rows"]): DataFlow["rows"] =>
     unresolved || hidden ? { ...rows, shape: { _tag: "Opaque" } } : rows;
   switch (statement._tag) {
@@ -1986,7 +2063,7 @@ const ordinaryFlow = (statement: DataStatement, at: StatementStructure): Flow =>
         }
         const side =
           modeled && (sameRow || value._tag === "CastExpression")
-            ? sideOf(modeled.table, column)
+            ? writtenSide(modeled.table, column)
             : undefined;
         return side
           ? assignedValue(value, side, sameRow ? [sameRow] : [], reads)
@@ -2008,10 +2085,14 @@ const ordinaryFlow = (statement: DataStatement, at: StatementStructure): Flow =>
       return {
         ...base,
         _tag: "DataFlow",
-        assignments: columnAssignments(statement.assignments).map(({ column, value }) => ({
-          column: foldIdentifier(column),
-          value: assigned(foldIdentifier(column), value),
-        })),
+        assignments: exactAssignments(
+          own,
+          "update",
+          columnAssignments(statement.assignments).map(({ column, value }) => ({
+            column: foldIdentifier(column),
+            value: assigned(foldIdentifier(column), value),
+          })),
+        ),
         ...(own
           ? {
               defaults: columnDefaults(own),
@@ -2027,6 +2108,16 @@ const ordinaryFlow = (statement: DataStatement, at: StatementStructure): Flow =>
       };
     }
     case "Insert": {
+      const command = fullTextCommand(statement, relation);
+      if (command === "command") {
+        return {
+          ...base,
+          _tag: "DataFlow",
+          assignments: [],
+          rows: shaped({ shape: { _tag: "Total" }, sources: [] }),
+          write: "none",
+        };
+      }
       const verb = verbOf(statement);
       // A WITH before the insert makes its rows a derived source, as a WITH of the source does.
       const source =
@@ -2038,15 +2129,24 @@ const ordinaryFlow = (statement: DataStatement, at: StatementStructure): Flow =>
           ? { shape: { _tag: "Total" }, sources: [] }
           : queryRows(source, at.catalog, reads, access.readTables, at);
       // Conflicting rows are skipped, replaced or updated instead.
-      const conflicts = statement.upsert !== undefined || verb === "IGNORE" || verb === "REPLACE";
-      const assignments = insertAssignments(
-        source === statement.query ? statement : { ...statement, query: source! },
+      // A command that is not known may write a row or none.
+      const conflicts =
+        statement.upsert !== undefined ||
+        verb === "IGNORE" ||
+        verb === "REPLACE" ||
+        command === "unknown";
+      const assignments = exactAssignments(
         own,
-        access.write!.columns,
-        reads,
-        every,
-        modeled && insertedValue(source, at, reads),
-        modeled !== undefined,
+        "insert",
+        insertAssignments(
+          source === statement.query ? statement : { ...statement, query: source! },
+          own,
+          access.write!.columns,
+          reads,
+          every,
+          modeled && insertedValue(source, at, reads),
+          modeled !== undefined,
+        ),
       );
       return {
         ...base,
