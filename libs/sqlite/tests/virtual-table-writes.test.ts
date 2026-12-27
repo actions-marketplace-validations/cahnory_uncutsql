@@ -5,7 +5,8 @@ import { test } from "node:test";
 
 import { Effect, Result } from "effect";
 
-import type { DataFlow, SchemaDiffError } from "@uncutsql/core";
+import { checkDataFlows, classifyFlows } from "@uncutsql/core";
+import type { DataFlow, MigrationDecision, SchemaDiffError } from "@uncutsql/core";
 
 import { dialect } from "../src/index.ts";
 import { checked } from "./fit-verdict.ts";
@@ -99,7 +100,8 @@ test("an FTS command is a flow that writes no row", () => {
     accepted(sql);
     const found = flow(sql);
     assert.equal(found.write, "none", sql);
-    assert.equal(found.target, undefined, sql);
+    // Only a rebuild names its table.
+    assert.equal(found.target?.name, sql.includes("'rebuild'") ? "f5" : undefined, sql);
     assert.equal(found.mayAbort, true, sql);
     assert.deepEqual(found.assignments, [], sql);
   }
@@ -218,4 +220,64 @@ test("a trigger's write into a full-text table is a side write", () => {
   const sql = "INSERT INTO t (s) VALUES ('new')";
   accepted(sql);
   assert.deepEqual(flow(sql).sideWrites, [{ catalog: "main", name: "e5" }]);
+});
+
+const schemaOf = (sql: string) => Effect.runSync(dialect.toDatabaseSchema(parse(sql)));
+
+/** The checks of `migration` over `start`, the one table answered `action`. */
+const dropChecks = (start: string, migration: string, table: string, action: string) =>
+  checkDataFlows({
+    after: schemaOf(start + migration),
+    answers: [{ resolution: { action }, table: { catalog: "main", name: table } }],
+    flows: Effect.runSync(dialect.toDataFlow!(parse(start + migration))).slice(
+      Effect.runSync(dialect.toDataFlow!(parse(start))).length,
+    ),
+    schema: schemaOf(start),
+    typeChange: dialect.typeChange,
+  }).refusals.map((item) => item.code);
+
+test("a copy of a virtual table and its rowid is carried and plumbing", () => {
+  const start = "CREATE VIRTUAL TABLE docs USING fts5(a, b);\n";
+  const copy = `CREATE VIRTUAL TABLE __uncutsql_virtual USING fts5(a, b, c, tokenize='porter');
+INSERT INTO __uncutsql_virtual (rowid, a, b) SELECT rowid, a, b FROM docs;
+DROP TABLE docs;
+ALTER TABLE __uncutsql_virtual RENAME TO docs;
+`;
+  const native = new DatabaseSync(":memory:");
+  native.exec(start + copy);
+  native.close();
+  assert.deepEqual(dropChecks(start, copy, "docs", "copy"), []);
+  const flows = Effect.runSync(dialect.toDataFlow!(parse(start + copy)));
+  const [created, inserted] = flows.slice(1);
+  assert.deepEqual(
+    created?._tag === "StructureFlow" &&
+      created.steps[0]?._tag === "TableCreated" &&
+      created.steps[0].columns.map(({ column }) => column),
+    ["a", "b", "c"],
+  );
+  assert.deepEqual((inserted as DataFlow).assignments[0], {
+    column: "rowid",
+    value: { _tag: "Column", column: "rowid", table: { catalog: "main", name: "docs" } },
+  });
+  const classes = (action: string) =>
+    classifyFlows({
+      after: schemaOf(start + copy),
+      before: schemaOf(start),
+      decisions: [
+        { resolution: { action }, table: { catalog: "main", name: "docs" } },
+      ] as unknown as MigrationDecision[],
+      flows: flows.slice(1),
+      typeChange: dialect.typeChange,
+    }).map((item) => item.class);
+  assert.deepEqual(classes("copy"), ["plumbing"]);
+  assert.deepEqual(classes("drop"), ["authored"]);
+});
+
+test("a contentless table answered migrate is not carried by a read of its own columns", () => {
+  const start = "CREATE VIRTUAL TABLE c USING fts5(a, content='');\n";
+  const fill = `CREATE VIRTUAL TABLE n USING fts5(a, content='');
+INSERT INTO n (rowid, a) SELECT rowid, a FROM c;
+DROP TABLE c;
+`;
+  assert.deepEqual(dropChecks(start, fill, "c", "migrate"), ["UncarriedTable"]);
 });

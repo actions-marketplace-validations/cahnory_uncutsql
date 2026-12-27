@@ -252,8 +252,10 @@ Statements that parse but that `toDatabaseSchema` refuses, by core code
 - `ALTER TABLE` otherwise, `CREATE INDEX` and `CREATE TRIGGER` are `IncompatibleChange` with
   SQLite's messages. `ANALYZE` locks an attached schema, `REINDEX` does not (SQLite 3.54.1).
 - A name starting with `sqlite_` is refused by the codec check at the end of replay, as for a view.
-- Data flows: `CREATE`, `RENAME TO` and `DROP` are `TableCreated` (no columns), `TableRenamed` and
-  `TableDropped` steps. Reads and writes are described under
+- Data flows: `CREATE`, `RENAME TO` and `DROP` are `TableCreated` (the visible columns, `Null`; none
+  for an unknown module), `TableRenamed` and `TableDropped` steps. An `INSERT … SELECT` between
+  virtual tables lowers the rowid as a `Column`, and the `rebuild` command keeps its target. Reads and
+  writes are described under
   [Data flow lowering](#data-flow-lowering-adr-0048).
 - `fromDatabaseSchema` writes virtual tables last, because an index, view or trigger may have a
   name that the virtual table reserves. `lowerMigration` refuses a model that has one.

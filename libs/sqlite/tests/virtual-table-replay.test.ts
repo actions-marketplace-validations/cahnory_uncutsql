@@ -306,7 +306,7 @@ test("creating, renaming and dropping a virtual table are steps on a table", () 
   assert.deepEqual(
     flows.map((flow) => (flow._tag === "StructureFlow" ? flow.steps : undefined)),
     [
-      [{ _tag: "TableCreated", columns: [], table: a }],
+      [{ _tag: "TableCreated", columns: [{ column: "x", content: { _tag: "Null" } }], table: a }],
       [],
       [{ _tag: "TableRenamed", from: a, to: b }],
       [{ _tag: "TableDropped", table: b }],

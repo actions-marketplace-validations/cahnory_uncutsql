@@ -39,6 +39,7 @@ import type { CreateIndex } from "./codecs/create-index/create-index-rule.ts";
 import type { CreateTableAs } from "./codecs/create-table-as/create-table-as-rule.ts";
 import type { CreateTable } from "./codecs/create-table-statement/create-table-statement-rule.ts";
 import type { CreateTrigger } from "./codecs/create-trigger/create-trigger-rule.ts";
+import type { CreateVirtualTable } from "./codecs/create-virtual-table.ts";
 import { assignedColumns, columnAssignments } from "./codecs/data-statements.ts";
 import type { DataStatement, Insert, Update, UpsertAction } from "./codecs/data-statements.ts";
 import type { Expression } from "./codecs/expression/types.ts";
@@ -109,6 +110,8 @@ export interface StatementStructure {
   readonly catalog: Catalog;
   /** The table that CREATE TABLE … AS creates; `undefined` when its columns are not known. */
   readonly created: (statement: CreateTableAs) => DeclaredTable | undefined;
+  /** The visible columns of a virtual table to create; none for an unknown module. */
+  readonly createdColumns: (statement: CreateVirtualTable) => readonly string[];
   readonly table: (schema: string, name: string) => DeclaredTable | undefined;
   readonly tables: () => Iterable<DeclaredTable>;
   readonly triggers: () => Iterable<{
@@ -301,9 +304,18 @@ const structureSteps = (statement: Statement, at: StatementStructure): readonly 
     case "CreateVirtualTable": {
       const { name, schema } = tableIdentity({ ...statement, temporary: false });
       // IF NOT EXISTS over an existing relation has no effect, or is refused.
-      return virtual(name, schema)
-        ? []
-        : [{ _tag: "TableCreated", columns: [], table: { catalog: schema, name } }];
+      if (virtual(name, schema)) {
+        return [];
+      }
+      return [
+        {
+          _tag: "TableCreated",
+          columns: at
+            .createdColumns(statement)
+            .map((column) => ({ column, content: { _tag: "Null" } })),
+          table: { catalog: schema, name },
+        },
+      ];
     }
     case "CreateTable": {
       const { name, schema } = tableIdentity(statement);
@@ -1595,7 +1607,10 @@ const insertedValue = (query: Query | undefined, at: StatementStructure, reads: 
     return undefined;
   }
   if (query._tag === "ValuesQuery") {
-    return (index: number, into: Side): ValueExpression => {
+    return (index: number, into: Side | undefined): ValueExpression => {
+      if (!into) {
+        return opaque(columnRefs(query.rows.flatMap((row) => reads(row[index]))));
+      }
       const values = query.rows.map((row) => assignedValue(row[index]!, into, [], reads));
       const last = values.at(-1)!;
       return values.every((item) => same(item, last)) ? last : anyOfValues(values);
@@ -1610,12 +1625,17 @@ const insertedValue = (query: Query | undefined, at: StatementStructure, reads: 
   const grouped =
     query.groupBy !== undefined || query.having !== undefined || aggregated(query.columns);
   const source = grouped ? undefined : fromTable(query.from, at);
-  return (index: number, into: Side): ValueExpression => {
+  return (index: number, into: Side | undefined): ValueExpression => {
     const item = query.columns[index] as { readonly expression: Expression } | undefined;
     if (!item) {
       return opaque();
     }
-    return source || item.expression._tag === "CastExpression"
+    // A copy of the row key of a virtual table, which is none of its columns.
+    const key = source?.table.virtual && bind(item.expression, [source]);
+    if (key && !sideOf(source.table, key.name) && hiddenRowid(source.table.statement, key.name)) {
+      return { _tag: "Column", column: key.name, table: source.table.model.identity };
+    }
+    return into && (source || item.expression._tag === "CastExpression")
       ? assignedValue(item.expression, into, source ? [source] : [], reads)
       : opaque(reads(item.expression));
   };
@@ -1679,7 +1699,8 @@ const insertAssignments = (
       return table ? omittedValue(table, column) : opaque();
     }
     const into = table && writtenSide(table, column);
-    if (!values || !into) {
+    // The row key of a virtual table is none of its columns.
+    if (!values || (!into && !table?.virtual)) {
       return opaque(columnRefs(inserted(index)));
     }
     const value = values(index, into);
@@ -1968,6 +1989,18 @@ const fullTextCommand = (
   return values.every((tag) => tag === "Literal") ? "command" : "unknown";
 };
 
+/** Whether every command of a full-text insert is `rebuild`, which SQLite reads in any case. */
+const rebuildCommand = ({ columns, name, query }: Insert) => {
+  const index = columns!.map(foldIdentifier).indexOf(foldIdentifier(name));
+  return (
+    query?._tag === "ValuesQuery" &&
+    query.rows.every((row) => {
+      const value = literal(row[index]!);
+      return value?._tag === "Literal" && String(value.value).toLowerCase() === "rebuild";
+    })
+  );
+};
+
 /** The flow of a data statement that is not a generated form. */
 const ordinaryFlow = (statement: DataStatement, at: StatementStructure): Flow => {
   const { access, failures, readsOf } = resolveDataStatement(
@@ -2115,6 +2148,8 @@ const ordinaryFlow = (statement: DataStatement, at: StatementStructure): Flow =>
           _tag: "DataFlow",
           assignments: [],
           rows: shaped({ shape: { _tag: "Total" }, sources: [] }),
+          // Core explains a rebuild of the answered table from its name.
+          ...(rebuildCommand(statement) ? { target: target! } : {}),
           write: "none",
         };
       }

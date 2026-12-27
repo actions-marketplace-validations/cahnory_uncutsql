@@ -225,6 +225,10 @@ model lists; dialect canonical models refuse virtual tables.
   listed rename are accepted. `copy` and `rebuild` set `rows` on the change and the procedure;
   `drop_if_empty` and `migrate` go to `dropGuards` and `migrations`. An empty list asks nothing,
   unless there is a rename to choose, then `answers` is `["drop"]`.
+- Checks (`data-checks.ts`, `classifyFlows`): a virtual table with known columns is read as a table of
+  its visible, untyped columns. Its drop is `UncarriedTable` unless answered, guarded or carried
+  (`copy` and `rebuild` need the statement; unknown columns need a surviving write that reads it).
+  Only the `copy` statements and the `rebuild` command are plumbing.
 - Procedures: `CreateVirtualTable`, `DropVirtualTable`, `ReplaceVirtualTable { rows? }` and
   `RenameVirtualTable`. `virtualTableObjects(...models)` lists tables once by identity.
 - Down: an added table is dropped, guarded when `drop_if_empty` is offered. A removed or

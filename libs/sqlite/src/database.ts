@@ -896,6 +896,14 @@ const structureBuilder = (
       }
     };
 
+  /** The visible columns of a virtual table that is yet to be created. */
+  const createdColumns = (statement: CreateVirtualTable): readonly string[] => {
+    const model = virtualTableModel(statement, () => true, sourceColumns);
+    return isModuleRefusal(model)
+      ? []
+      : (model.columns ?? []).filter((column) => !column.hidden).map((column) => column.key);
+  };
+
   const createVirtualTable = (
     statement: CreateVirtualTable,
     at: number,
@@ -3264,6 +3272,7 @@ const structureBuilder = (
     attachments,
     catalog,
     created,
+    createdColumns,
     database,
     endDocument,
     snapshot,

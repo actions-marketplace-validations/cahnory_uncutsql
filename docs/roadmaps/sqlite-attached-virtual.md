@@ -188,7 +188,7 @@ Status 2026-12-27: done, with the milestone review's replay corrections (SQV-02-
 
 ### SQV-07 — `diff` and `generate` of virtual tables
 
-Status (2026-12-27): in progress; planner decisions A to G are in [ADR 0077, Decisions recorded at SQV-07](../adr/0077-sqlite-attached-and-virtual-tables.md#decisions-recorded-at-sqv-07). Core and CLI carry the data question (A, B, C, F; [records](../../libs/core/DEVELOPMENT.md#virtual-tables)); SQLite's hook and lowering are not implemented.
+Status (2026-12-27): in progress; planner decisions A to G are in [ADR 0077, Decisions recorded at SQV-07](../adr/0077-sqlite-attached-and-virtual-tables.md#decisions-recorded-at-sqv-07). Core and CLI carry the data question (A, B, C, F; [records](../../libs/core/DEVELOPMENT.md#virtual-tables)); Core's loss checks and flow classification cover virtual tables; SQLite's hook and migration lowering are not implemented.
 
 - [x] `diff` compares virtual tables by identity, `module` and `definition` (ADR 0077 Decision 10.1).
 - [ ] `generate` writes an added virtual table after the relations its arguments name, and a removed one with the data question of a dropped table (`TableDataLoss`) (Decision 10.2).

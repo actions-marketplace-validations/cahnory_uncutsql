@@ -2,7 +2,13 @@
  * The net flow of a file (ADR 0048 Decision 4): what each surviving column and row set holds, as
  * expressions over the schema the file starts from. It reads only flow values, never SQL text.
  */
-import { columnsRead, conditionValues, generatedColumns, statementGroups } from "./data-flow.ts";
+import {
+  columnsRead,
+  conditionValues,
+  generatedColumns,
+  relations,
+  statementGroups,
+} from "./data-flow.ts";
 import type {
   ColumnRef,
   Condition,
@@ -577,7 +583,7 @@ export const foldFlows = (
   visit?: (group: readonly StatementFlow[], tables: FoldState) => void,
 ): NetFlow => {
   const tables: Tables = new Map(
-    schema.tables.map(({ columns, identity }) => [
+    relations(schema).map(({ columns, identity }) => [
       tableKey(identity),
       {
         added: [],
