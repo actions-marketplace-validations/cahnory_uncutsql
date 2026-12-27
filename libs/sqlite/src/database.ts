@@ -903,11 +903,6 @@ const structureBuilder = (
     const { name, schema } = tableIdentity({ ...statement, temporary: false });
     const table = { catalog: schema, name };
     const identity = key(schema, name);
-    const read = virtualTableModel(
-      statement,
-      (database) => schemaNames.has(database) || attached.has(database),
-      sourceColumns,
-    );
     const kind = relationNames.get(identity);
     const own: FailedName = { kind: "relation", name, schema };
     const target = written(statement.schema, statement.name);
@@ -916,19 +911,24 @@ const structureBuilder = (
       return shadowed;
     }
     if (statement.ifNotExists && kind !== undefined) {
+      // Equality depends on the arguments only (ADR 0077 Decisions 6.1 and 6.4): no source
+      // columns, and every schema name is taken as attached.
       const existing = virtualTables.get(identity)?.model;
-      return ifNotExisting(
-        existing !== undefined && !isModuleRefusal(read) && sameModel(existing, read),
-        "CREATE VIRTUAL TABLE",
-        target,
-        kind,
-        own,
-        table,
-      );
+      const wanted = virtualTableModel(statement, () => true);
+      const equal =
+        existing !== undefined &&
+        !isModuleRefusal(wanted) &&
+        sameModel({ ...existing, columns: [] }, { ...wanted, columns: [] });
+      return ifNotExisting(equal, "CREATE VIRTUAL TABLE", target, kind, own, table);
     }
     if (kind !== undefined) {
       return refuse([own], [taken("CREATE VIRTUAL TABLE", target, kind, table)]);
     }
+    const read = virtualTableModel(
+      statement,
+      (database) => schemaNames.has(database) || attached.has(database),
+      sourceColumns,
+    );
     if (isModuleRefusal(read)) {
       return refuse(
         [own],

@@ -127,6 +127,27 @@ test("IF NOT EXISTS has no effect over an equal virtual table only", () => {
       sql,
     );
   }
+  // The source's columns and presence do not matter to equality (ADR 0077 Decisions 6.1 and 6.4).
+  const fts = "CREATE TABLE s (x); CREATE VIRTUAL TABLE t USING fts4(content=s);";
+  const again = "CREATE VIRTUAL TABLE IF NOT EXISTS t USING fts4(content=s);";
+  accepted(`${fts} ALTER TABLE s ADD COLUMN y; ${again}`);
+  accepted(
+    `${aux} CREATE VIRTUAL TABLE d USING dbstat(aux); DETACH aux; CREATE VIRTUAL TABLE IF NOT EXISTS d USING dbstat(aux);`,
+  );
+  const changed = `${fts} CREATE VIRTUAL TABLE IF NOT EXISTS t USING fts4(content=s, order=desc);`;
+  assert.equal(engine(changed), undefined, changed);
+  assert.deepEqual(
+    refusals(changed).map((item) => item.code),
+    ["IgnoredIfNotExists"],
+    changed,
+  );
+  const missing = "CREATE VIRTUAL TABLE t USING fts4(content=missing);";
+  assert.notEqual(engine(missing), undefined, missing);
+  assert.deepEqual(
+    refusals(missing).map((item) => item.message),
+    ["CREATE VIRTUAL TABLE t: no such table: main.missing"],
+    missing,
+  );
 });
 
 test("DROP TABLE drops a virtual table, DROP VIEW does not", () => {

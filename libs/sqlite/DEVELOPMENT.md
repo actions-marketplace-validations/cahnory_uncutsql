@@ -198,6 +198,8 @@ Statements that parse but that `toDatabaseSchema` refuses, by core code
 - An `fts4` table with `content=` and no column has no columns in its definition: the model's
   columns come from the source at creation (`ColumnsOf`), and `fromDatabaseSchema` output replays
   only if the source is written before the table, which holds for tables, not for views.
+- `IF NOT EXISTS` compares the name, the module and the definition, read from the arguments alone,
+  never the derived columns: a source that changed or went does not make an equal table different.
 - `fts5.ts` reads arguments as `fts5ConfigParse` does, checked on node:sqlite 3.54.1: option names
   match by prefix, without case; only spaces separate words. Canonical form: columns, then full
   option names in one order, without defaults (`detail=full`, `columnsize=1`, `content_rowid=rowid`,
