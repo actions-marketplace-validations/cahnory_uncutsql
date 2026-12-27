@@ -9,6 +9,7 @@ import type pg from "pg";
 
 import { taggedNodes } from "@uncutsql/core/utils";
 
+import { buildOptionalValues } from "../../scripts/builtin-catalog-query.ts";
 import { toDatabaseSchema } from "../../src/database.ts";
 import { runningRole } from "../../src/documents.ts";
 import { dialect } from "../../src/index.ts";
@@ -690,7 +691,19 @@ INSERT INTO p VALUES (1); INSERT INTO c VALUES (1);`;
           continue;
         }
         const values = [...enumValues!, ...(hiddenEnumValues.get(name) ?? [])];
+        // A value of a build option this server was built without: the engine refuses it.
+        const { rows } = await client.query<{ values: string[] }>(
+          "SELECT enumvals AS values FROM pg_settings WHERE name = $1",
+          [name],
+        );
+        const built = new Set(rows[0]!.values.map((value) => value.toLowerCase()));
+        const missing = (value: string) =>
+          (buildOptionalValues.get(name) ?? []).includes(value.toLowerCase()) &&
+          !built.has(value.toLowerCase());
         for (const value of new Set([...values, ...candidates, ...values.map(upper)])) {
+          if (missing(value)) {
+            continue;
+          }
           const accepted = await client.query(`SET ${name} TO ${literal(value)}`).then(
             () => true,
             () => false,

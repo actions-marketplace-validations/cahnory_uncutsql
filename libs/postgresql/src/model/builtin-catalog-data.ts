@@ -7962,7 +7962,7 @@ export const settingsRows: readonly string[] = [
   "external_pid_file\tpostmaster\tstring\t\t\t\t\t",
   "extra_float_digits\tuser\tinteger\t\t-15\t3\t\t1",
   "file_copy_method\tuser\tenum\t\t\t\tcopy,clone\tcopy",
-  "file_extend_method\tsighup\tenum\t\t\t\twrite_zeros\twrite_zeros",
+  "file_extend_method\tsighup\tenum\t\t\t\tposix_fallocate,write_zeros\t",
   "from_collapse_limit\tuser\tinteger\t\t1\t2147483647\t\t8",
   "fsync\tsighup\tbool\t\t\t\t\ton",
   "full_page_writes\tsighup\tbool\t\t\t\t\ton",
