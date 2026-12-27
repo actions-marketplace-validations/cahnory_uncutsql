@@ -253,8 +253,8 @@ Statements that parse but that `toDatabaseSchema` refuses, by core code
 - Data flows: `CREATE`, `RENAME TO` and `DROP` are `TableCreated` (no columns), `TableRenamed` and
   `TableDropped` steps. Reads and writes are described under
   [Data flow lowering](#data-flow-lowering-adr-0048).
-- `fromDatabaseSchema` writes virtual tables after tables, before indexes, views and triggers.
-  `lowerMigration` refuses a model that has one.
+- `fromDatabaseSchema` writes virtual tables last, because an index, view or trigger may have a
+  name that the virtual table reserves. `lowerMigration` refuses a model that has one.
 - SQLite passes each module argument to the module as text, unread. `ModuleArgument` is its token
   sequence, the one place where the grammar keeps tokens. `spaced` records that whitespace or
   comments preceded a token, and prints as one space: modules read the difference (`rtree` accepts
@@ -1012,8 +1012,8 @@ while the grammar is assembled from factories
 ### Virtual tables are modelled (SQV-03)
 
 - Replay applies `CREATE VIRTUAL TABLE` instead of refusing it with `NotModelledYet`.
-- `SqliteModelObject` includes `CreateVirtualTable`, which `fromDatabaseSchema` returns after
-  the tables. The data-resolution `Relation` union has `virtual` and `shadow` kinds.
+- `SqliteModelObject` includes `CreateVirtualTable`, which `fromDatabaseSchema` returns last,
+  after the tables, indexes, views and triggers. The data-resolution `Relation` union has `virtual` and `shadow` kinds.
 - The refusal "Virtual table … cannot be written" now comes from `lowerMigration` only.
 - `fts5` arguments are read (SQV-04): its `definition` is typed, its columns are known and the
   arguments SQLite refuses are refused.

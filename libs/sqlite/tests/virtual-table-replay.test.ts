@@ -506,3 +506,36 @@ test("rollback restores the reserved names", () => {
     ["RelationNameCollision"],
   );
 });
+
+test("a written model with a reserved name round-trips, virtual tables last", () => {
+  for (const sql of [
+    "CREATE TABLE q (x); CREATE INDEX t_stat ON q (x); CREATE VIRTUAL TABLE t USING fts3(a);",
+    "CREATE VIEW t_content AS SELECT 1 AS a; CREATE VIRTUAL TABLE t USING fts5(a, content='');",
+    "CREATE TABLE q (x); CREATE TRIGGER t_node AFTER INSERT ON q BEGIN SELECT 1; END; CREATE VIRTUAL TABLE t USING rtree(id, x, y);",
+    "CREATE TABLE src (a); CREATE TABLE docs_content (a); CREATE TRIGGER g AFTER INSERT ON docs_content BEGIN SELECT 1; END; CREATE VIRTUAL TABLE docs USING fts5(a, content='src');",
+  ]) {
+    accepted(sql);
+    const database = model(sql);
+    assert.deepEqual(
+      Effect.runSync(toDatabaseSchema(Effect.runSync(fromDatabaseSchema(database)))),
+      database,
+      sql,
+    );
+  }
+});
+
+test("a shadow table of an attached virtual table is gone with it", () => {
+  const created = `${aux} CREATE VIRTUAL TABLE aux.t USING rtree(id, x, y);`;
+  const codes = (sql: string) => refusals(sql).map((item) => item.code);
+  for (const setup of [
+    `${created} DROP TABLE aux.t;`,
+    `${created} ALTER TABLE aux.t RENAME TO u;`,
+  ]) {
+    for (const sql of [`${setup} SELECT * FROM aux.t_node;`, `${setup} DROP TABLE aux.t_node;`]) {
+      assert.notEqual(engine(sql), undefined, sql);
+      assert.deepEqual(codes(sql), ["UndeclaredTable"], sql);
+    }
+  }
+  accepted(`${created} ALTER TABLE aux.t RENAME TO u; SELECT * FROM aux.u_node;`);
+  accepted(`${created} BEGIN; DROP TABLE aux.t; ROLLBACK; SELECT * FROM aux.t_node;`);
+});

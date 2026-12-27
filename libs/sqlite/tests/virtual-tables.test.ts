@@ -35,17 +35,17 @@ test("lowerMigration refuses virtual tables by name", () => {
   }
 });
 
-test("fromDatabaseSchema writes virtual tables after tables, before indexes and views", () => {
+test("fromDatabaseSchema writes virtual tables last, after tables, indexes, views and triggers", () => {
   const statements = Effect.runSync(
     dialect.parse(
-      "CREATE VIEW v AS SELECT a FROM t; CREATE TABLE t (a); CREATE INDEX i ON t (a); CREATE VIRTUAL TABLE docs USING fts5(body);",
+      "CREATE VIEW v AS SELECT a FROM t; CREATE TABLE t (a); CREATE INDEX i ON t (a); CREATE TRIGGER tr AFTER INSERT ON t BEGIN SELECT 1; END; CREATE VIRTUAL TABLE docs USING fts5(body);",
     ),
   );
   const database = Effect.runSync(toDatabaseSchema(statements));
   const written = Effect.runSync(fromDatabaseSchema(database));
   assert.deepEqual(
     written.map(({ _tag }) => _tag),
-    ["CreateTable", "CreateVirtualTable", "CreateIndex", "CreateView"],
+    ["CreateTable", "CreateIndex", "CreateView", "CreateTrigger", "CreateVirtualTable"],
   );
   assert.deepEqual(Effect.runSync(toDatabaseSchema(written)), database);
 });

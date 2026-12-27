@@ -134,7 +134,7 @@ Status 2026-12-27: done, with the milestone review's replay corrections (SQV-02-
 - [x] Unknown modules: recorded as written; an opaque source with unknown columns and `opaque` reads, as table-valued functions (Decision 8.2); writes with `opaque` rows and `mayAbort: true`.
 - [x] Language service: a virtual table's outline entry and, for later known modules, its columns in completion. Status (2026-12-27): outline entry done; columns come with SQV-04.
 
-**Status (2026-12-27):** done; `diffDatabases` compares virtual tables already, for the drift checks of apply, adopt and generate (SQV-03-1).
+**Status (2026-12-27):** done; `diffDatabases` compares virtual tables already, for the drift checks of apply, adopt and generate (SQV-03-1). The review fixes (written order; shadow names gone from an attached schema) are done (SQV-03-4).
 
 **Acceptance:** the coverage report shows the `CREATE VIRTUAL TABLE` statement forms and `CREATE VIRTUAL TABLE schema.table` modelled. Replay tests for each statement and refusal, `temp`, an attached schema, rename and drop with shadow names, an unknown module read and written.
 **Depends on:** SQV-01

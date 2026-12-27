@@ -156,7 +156,7 @@ export type SqliteModelStatement<Option extends string = TableOption> = Statemen
   CreateTableStatement<TableDefinition, Expression, Option>
 >;
 
-/** What `fromDatabaseSchema` returns: tables, virtual tables, indexes, views, then triggers. */
+/** What `fromDatabaseSchema` returns: tables, indexes, views, triggers, then virtual tables. */
 export type SqliteModelObject<Option extends string = TableOption> =
   | CreateTable<TableDefinition, Option>
   | CreateVirtualTable
@@ -1426,11 +1426,16 @@ const structureBuilder = (
     attached.get(schema)?.gone.add(name);
   };
 
-  /** Remembers the shadow tables that go with a virtual table, for the references to them. */
+  /**
+   * Remembers the shadow tables that go with a virtual table, for the references to them. They are
+   * not in `relationNames`, so an attached schema also needs them marked gone.
+   */
   const releaseShadows = (identity: string) => {
     const owner = virtualTables.get(identity);
+    const [schema] = parts(identity);
     for (const item of owner ? createdShadowTables(owner.model) : []) {
-      dropped.set(key(parts(identity)[0], item.name), "a table");
+      dropped.set(key(schema, item.name), "a table");
+      attached.get(schema)?.gone.add(item.name);
     }
   };
 
@@ -3993,17 +3998,19 @@ const fromDatabaseSchemaOf = (
       );
     }
     const tables = yield* tablesFromDatabaseSchema(codecs, tableOptions, database);
+    const indexes = yield* indexesFromDatabaseSchema(database, codecs.createIndex);
+    // Virtual tables come last: they reserve names (their shadow tables), which an index, view or
+    // trigger written before them could take. Nothing checks the other way at creation.
     const virtualTables = yield* virtualTablesFromDatabaseSchema(
       database,
       codecs.createVirtualTable,
     );
-    const indexes = yield* indexesFromDatabaseSchema(database, codecs.createIndex);
     return [
       ...tables,
-      ...virtualTables,
       ...indexes,
       ...(yield* viewsFromDatabaseSchema(database, codecs.createView)),
       ...(yield* triggersFromDatabaseSchema(database, codecs.createTrigger)),
+      ...virtualTables,
     ];
   });
 
