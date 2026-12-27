@@ -292,6 +292,10 @@ answer:
 | `{ "action": "rename", "target": "new" }` | It was renamed: keep the data. `target` must be one of the listed `candidates`.                             |
 | `{ "action": "migrate" }`                 | The data moves to a new shape: you carry it in the draft. See [Migrate](#migrate-expand-fill-and-contract). |
 
+A virtual table's question lists the answers it accepts in `answers`. They can include two more:
+`{ "action": "copy" }` (the migration copies the rows into the recreated table) and
+`{ "action": "rebuild" }` (the index is rebuilt from its external content source).
+
 Enum types have questions too:
 
 - a removed type, when its namespace has added types: drop it, or rename it to one of them;

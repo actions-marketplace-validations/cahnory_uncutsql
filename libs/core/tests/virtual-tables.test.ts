@@ -99,7 +99,15 @@ test("migration procedures create, drop and replace virtual tables, and down rev
   const down = planDownMigration(plan(model(), model(docs)));
   assert.ok(typeof down !== "string");
   assert.deepEqual(down.procedures, [{ _tag: "DropVirtualTable", virtualTable: docs }]);
-  const back = planDownMigration(plan(model(docs), model(changed)));
+  // A recreation discards the rows unless it was answered `migrate` (ADR 0077, decision F).
+  assert.equal(
+    planDownMigration(plan(model(docs), model(changed))),
+    "The up migration recreated virtual table docs without its data.",
+  );
+  const back = planDownMigration({
+    ...plan(model(docs), model(changed)),
+    migrations: [{ table: identity }],
+  });
   assert.ok(typeof back !== "string");
   assert.deepEqual(back.procedures, [
     { _tag: "ReplaceVirtualTable", after: docs, before: changed },

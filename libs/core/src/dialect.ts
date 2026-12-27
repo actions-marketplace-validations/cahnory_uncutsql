@@ -10,6 +10,7 @@ import type {
   DatabaseSchema,
   DatabaseTable,
   DatabaseType,
+  DatabaseVirtualTable,
   SchemaValue,
   TableIdentity,
 } from "./model.ts";
@@ -141,6 +142,28 @@ export interface TypeChange {
   readonly typeRenames?: ReadonlyMap<string, TableIdentity>;
 }
 
+/** An answer to the data question of a virtual table (ADR 0077, Decisions recorded at SQV-07 A). */
+export type VirtualTableAnswer = "copy" | "drop" | "drop_if_empty" | "migrate" | "rebuild";
+
+/** What the dialect knows of its modules: core reads neither a `module` nor a `definition`. */
+export interface VirtualTableSupport {
+  /**
+   * The answers the question offers for a removed table, or for `before` recreated as `after`.
+   * Empty: the table holds no rows of its own, so there is no question and no guard.
+   */
+  readonly answers: (
+    before: DatabaseVirtualTable,
+    after?: DatabaseVirtualTable,
+  ) => readonly VirtualTableAnswer[];
+  /**
+   * The kept virtual tables with an equal definition that must still be dropped and created
+   * again (decision C).
+   */
+  readonly recreated: (before: DatabaseSchema, after: DatabaseSchema) => readonly TableIdentity[];
+  /** Whether the table's module supports `RENAME TO`. */
+  readonly renames: (table: DatabaseVirtualTable) => boolean;
+}
+
 /** Pure, synchronous operations that describe the dialect's value conversion. */
 export interface TypeChangeSupport {
   /** Returns undefined when there is no conversion to classify. */
@@ -170,6 +193,8 @@ export interface TypeChangeSupport {
   ) => boolean;
   /** Returns undefined when the literal fits, or the reason it is refused. */
   readonly validateFallback: (change: TypeChange, literal: TypeChangeLiteral) => string | undefined;
+  /** Absent: a virtual table is offered `drop`, `drop_if_empty` and `migrate`, and never renamed. */
+  readonly virtualTables?: VirtualTableSupport;
 }
 
 /** One authored assignment whose value may not fit its column (ADR 0049 Decision 2). */

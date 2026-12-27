@@ -3,7 +3,12 @@ import { Data, Effect, Result, Schema } from "effect";
 import type { generatedColumns } from "./data-flow.ts";
 import { decodeDatabaseSchema } from "./decode.ts";
 import type { SchemaModelError } from "./decode.ts";
-import type { TypeChange, TypeChangeLiteral, TypeChangeSupport } from "./dialect.ts";
+import type {
+  TypeChange,
+  TypeChangeLiteral,
+  TypeChangeSupport,
+  VirtualTableAnswer,
+} from "./dialect.ts";
 import {
   compareTable,
   constraintsEqual,
@@ -19,10 +24,13 @@ import {
   diffStatistics,
   diffTriggers,
   diffTypeObjects,
+  downOnlyRows,
   invertedEnumRenames,
   invertedTypeRenames,
   pairedColumns,
+  recreatedVirtualTables,
   sequenceRenames,
+  virtualTableAnswers,
 } from "./diff.ts";
 import type {
   DatabaseDiff,
@@ -35,18 +43,20 @@ import type {
   TableChange,
   TypeChangeAnswer,
   TypeObjectChange,
+  VirtualTableChange,
 } from "./diff.ts";
 import { schemaValueEqual, tableKey } from "./model.ts";
 import type {
   DatabaseColumn,
   DatabaseSchema,
   DatabaseTable,
+  DatabaseVirtualTable,
   SchemaValue,
   TableIdentity,
 } from "./model.ts";
 import { isRecord } from "./values.ts";
 
-interface DecisionQuestion {
+interface DecisionQuestion<Action extends string = "drop_if_empty" | "drop" | "migrate"> {
   /** Added names, column keys or enum labels, not guesses: none is selected automatically. */
   readonly candidates: readonly string[];
   readonly id: string;
@@ -54,11 +64,16 @@ interface DecisionQuestion {
   /** `migrate` applies to tables, columns and enum labels. */
   readonly resolution:
     | { readonly action: "pending" }
-    | { readonly action: "drop_if_empty" | "drop" | "migrate" }
+    | { readonly action: Action }
     | { readonly action: "rename"; readonly target: string };
 }
-/** A removed table, or a removed column when `column` is set. */
-export interface TableMigrationDecision extends DecisionQuestion {
+/** A removed table, a removed column when `column` is set, or a virtual table. */
+export interface TableMigrationDecision extends DecisionQuestion<VirtualTableAnswer> {
+  /**
+   * Virtual tables only: the actions this question accepts besides `rename`. `copy` and `rebuild`
+   * are never accepted without it.
+   */
+  readonly answers?: readonly VirtualTableAnswer[];
   readonly column?: string;
   readonly table: TableIdentity;
 }
@@ -147,12 +162,12 @@ const matchingCandidates = (
     (identity) =>
       identity.catalog === source.catalog && candidateName(source, identity) === candidate,
   );
-/** The identities of the tables the target schema adds. */
+const relationIdentities = (schema: DatabaseSchema) =>
+  [...schema.tables, ...(schema.virtualTables ?? [])].map((item) => item.identity);
+/** The identities of the tables and virtual tables the target schema adds. */
 const addedIdentities = (pending: MigrationDecisions) => {
-  const existing = new Set(pending.before.tables.map((item) => tableKey(item.identity)));
-  return pending.after.tables
-    .map((item) => item.identity)
-    .filter((identity) => !existing.has(tableKey(identity)));
+  const existing = new Set(relationIdentities(pending.before).map(tableKey));
+  return relationIdentities(pending.after).filter((identity) => !existing.has(tableKey(identity)));
 };
 const quoted = (value: string) => `'${JSON.stringify(value).slice(1, -1)}'`;
 const isTypeChangeKind = (kind: unknown): kind is TypeChangeDecision["kind"] =>
@@ -478,6 +493,91 @@ const splitDataLoss = (diff: DatabaseDiff, support?: TypeChangeSupport): Databas
   };
 };
 
+/** The changes the reviewer is asked about: the diff, and what it alone does not show. */
+const reviewedDiff = (
+  diff: DatabaseDiff,
+  before: DatabaseSchema,
+  after: DatabaseSchema,
+  support?: TypeChangeSupport,
+): DatabaseDiff => {
+  const split = splitDataLoss(diff, support);
+  const recreated = recreatedVirtualTables(support?.virtualTables, before, after, split.changes);
+  return recreated.length
+    ? {
+        ...split,
+        changes: [
+          ...split.changes,
+          ...recreated.map((pair) => ({ _tag: "VirtualTableChanged" as const, ...pair })),
+        ],
+      }
+    : split;
+};
+
+/** The added virtual tables a removed one may have been renamed to (decision B). */
+const virtualRenameTargets = (
+  removed: DatabaseVirtualTable,
+  diff: DatabaseDiff,
+  support?: TypeChangeSupport,
+) =>
+  support?.virtualTables?.renames(removed) === true
+    ? diff.changes.flatMap((item) =>
+        item._tag === "VirtualTableAdded" &&
+        item.virtualTable.identity.catalog === removed.identity.catalog &&
+        item.virtualTable.module === removed.module &&
+        equal(item.virtualTable.definition, removed.definition)
+          ? [item]
+          : [],
+      )
+    : [];
+
+/** A string two added tables produce names neither of them. */
+const unambiguous = (names: readonly string[]) =>
+  names.filter((name) => names.indexOf(name) === names.lastIndexOf(name));
+
+const virtualTableQuestions = (
+  change: VirtualTableChange,
+  diff: DatabaseDiff,
+  support?: TypeChangeSupport,
+): TableMigrationDecision[] => {
+  if (change._tag === "VirtualTableAdded" || change._tag === "VirtualTableRenamed") {
+    return [];
+  }
+  const removal = "virtualTable" in change;
+  const before = "virtualTable" in change ? change.virtualTable : change.before;
+  const offered = virtualTableAnswers(
+    support?.virtualTables,
+    before,
+    "virtualTable" in change ? undefined : change.after,
+  );
+  const table = before.identity;
+  const candidates = removal
+    ? unambiguous(
+        virtualRenameTargets(before, diff, support).map((item) =>
+          candidateName(table, item.virtualTable.identity),
+        ),
+      )
+    : [];
+  if (offered.length === 0 && candidates.length === 0) {
+    return [];
+  }
+  const name = tableKey(table);
+  return [
+    {
+      // A table with no rows of its own is still dropped when it is not renamed.
+      answers: offered.length ? offered : ["drop"],
+      candidates,
+      id: idFor(table),
+      question: candidates.length
+        ? `Drop virtual table ${name}, or rename it to an added virtual table?`
+        : removal
+          ? `Drop virtual table ${name} and its data?`
+          : `Recreate virtual table ${name}? It is dropped with its data and created again.`,
+      resolution: { action: "pending" },
+      table,
+    },
+  ];
+};
+
 const questions = (
   diff: DatabaseDiff,
   parent?: GeneratedParent,
@@ -500,6 +600,14 @@ const questions = (
     ) {
       return enumQuestions(change, diff);
     }
+    if (
+      change._tag === "VirtualTableAdded" ||
+      change._tag === "VirtualTableRemoved" ||
+      change._tag === "VirtualTableChanged" ||
+      change._tag === "VirtualTableRenamed"
+    ) {
+      return virtualTableQuestions(change, diff, support);
+    }
     if (change._tag === "TableRemoved") {
       const holdsNoData = (table: DatabaseTable) => support?.holdsNoData?.(table) === true;
       // A table that holds data is never renamed to one that holds none, nor the reverse.
@@ -510,8 +618,7 @@ const questions = (
           ? [candidateName(change.table, item.table)]
           : [],
       );
-      // A string two added tables produce names neither of them.
-      const candidates = names.filter((name) => names.indexOf(name) === names.lastIndexOf(name));
+      const candidates = unambiguous(names);
       // A table with no data of its own has nothing to lose: no rename to choose, no question.
       if (candidates.length === 0 && holdsNoData(change.definition)) {
         return [];
@@ -595,7 +702,13 @@ export function prepareMigrationDecisions(
   return Effect.map(
     diffDatabases(before, after),
     (diff) =>
-      rootReview(splitDataLoss(diff, typeChange), before, after, typeChange, generated).document,
+      rootReview(
+        reviewedDiff(diff, before, after, typeChange),
+        before,
+        after,
+        typeChange,
+        generated,
+      ).document,
   );
 }
 
@@ -726,16 +839,21 @@ const readAnswers = (
         }
         return yield* refuse(input.id, `Invalid resolution for ${question.question}`);
       }
-      if (
-        (resolution.action === "drop" ||
+      // A virtual table accepts the actions its question lists, any other subject a fixed set.
+      const virtual = "answers" in question ? question.answers : undefined;
+      const accepted = virtual
+        ? virtual.some((action) => action === resolution.action)
+        : resolution.action === "drop" ||
           (resolution.action === "drop_if_empty" && !("enum" in question || "type" in question)) ||
           // An enum or composite type holds no data to carry; its labels are held by rows.
           (resolution.action === "migrate" &&
             !("type" in question) &&
-            (!("enum" in question) || question.value !== undefined))) &&
-        Object.keys(resolution).length === 1
-      ) {
-        answers.set(input.id, { ...question, resolution: { action: resolution.action } });
+            (!("enum" in question) || question.value !== undefined));
+      if (accepted && Object.keys(resolution).length === 1) {
+        answers.set(input.id, {
+          ...question,
+          resolution: { action: resolution.action },
+        } as MigrationDecision);
       } else if (
         resolution.action === "rename" &&
         Object.keys(resolution).length === 2 &&
@@ -815,7 +933,7 @@ const expandRenames = (
       item._tag === "TypeAdded" ? [[tableKey(item.type.identity), item] as const] : [],
     ),
   );
-  const renames: (TableChange | EnumChange | TypeObjectChange)[] = [];
+  const renames: (TableChange | EnumChange | TypeObjectChange | VirtualTableChange)[] = [];
   const consumed = new Set<DatabaseDiff["changes"][number]>();
   for (const source of diff.changes) {
     if (source._tag === "TableRemoved") {
@@ -839,6 +957,20 @@ const expandRenames = (
         changes: compareTable(source.definition, target.definition),
         table: source.table,
       });
+    } else if (source._tag === "VirtualTableRemoved") {
+      const before = source.virtualTable;
+      const choice = answers.get(idFor(before.identity))?.resolution;
+      if (choice?.action !== "rename") {
+        continue;
+      }
+      const target = virtualRenameTargets(before, diff, support).find(
+        (item) => candidateName(before.identity, item.virtualTable.identity) === choice.target,
+      );
+      if (!target) {
+        continue;
+      }
+      consumed.add(source).add(target);
+      renames.push({ _tag: "VirtualTableRenamed", after: target.virtualTable, before });
     } else if (source._tag === "EnumRemoved") {
       const identity = source.enum.identity;
       const choice = answers.get(enumId(identity))?.resolution;
@@ -1225,7 +1357,12 @@ export function mergeMigrationDecisions(
     }
     const before = yield* decodeDatabaseSchema(previous.before);
     const after = yield* decodeDatabaseSchema(previous.after);
-    const originalDiff = splitDataLoss(yield* diffDatabases(before, after), typeChange);
+    const originalDiff = reviewedDiff(
+      yield* diffDatabases(before, after),
+      before,
+      after,
+      typeChange,
+    );
     const original = rootReview(originalDiff, before, after, typeChange).document;
     const { answers } = yield* reviewAnswers(
       original,
@@ -1258,12 +1395,21 @@ export function mergeMigrationDecisions(
         return question;
       }
       const resolution = answer.resolution;
-      if (resolution.action === "rename" && !question.candidates.includes(resolution.target)) {
-        return question;
-      }
-      return { ...question, resolution };
+      const virtual = "answers" in question ? question.answers : undefined;
+      const offered =
+        resolution.action === "rename"
+          ? question.candidates.includes(resolution.target)
+          : virtual
+            ? virtual.some((action) => action === resolution.action)
+            : resolution.action !== "copy" && resolution.action !== "rebuild";
+      return offered ? ({ ...question, resolution } as MigrationDecision) : question;
     };
-    const freshDiff = splitDataLoss(yield* diffDatabases(fresh.before, fresh.after), typeChange);
+    const freshDiff = reviewedDiff(
+      yield* diffDatabases(fresh.before, fresh.after),
+      fresh.before,
+      fresh.after,
+      typeChange,
+    );
     const roots = rootReview(
       freshDiff,
       fresh.before,
@@ -1336,7 +1482,7 @@ export const resolveMigrationDecisions = (
   typeChange?: TypeChangeSupport,
 ) =>
   Effect.gen(function* () {
-    const diff = splitDataLoss(yield* diffDatabases(before, after), typeChange);
+    const diff = reviewedDiff(yield* diffDatabases(before, after), before, after, typeChange);
     const { document: pending, typeChanges: roots } = rootReview(diff, before, after, typeChange);
     const fail = (message: string) => Effect.fail(new MigrationDecisionError({ message, pending }));
     if (supplied === undefined) {
@@ -1374,6 +1520,12 @@ export const resolveMigrationDecisions = (
     for (const change of reviewed.diff.changes) {
       if (change._tag === "TableRemoved") {
         recordRemoval(idFor(change.table), { table: change.table });
+      } else if (change._tag === "VirtualTableRemoved") {
+        const table = change.virtualTable.identity;
+        recordRemoval(idFor(table), { table });
+      } else if (change._tag === "VirtualTableChanged") {
+        const table = change.before.identity;
+        recordRemoval(idFor(table), { table });
       }
       if (!("changes" in change)) {
         continue;
@@ -1396,7 +1548,13 @@ export const resolveMigrationDecisions = (
         migrations.push({ enum: answer.enum, value: answer.value });
       }
     }
-    const { changes } = reviewed.paired;
+    const changes = reviewed.paired.changes.map((change) => {
+      if (change._tag !== "VirtualTableChanged") {
+        return change;
+      }
+      const action = answers.get(idFor(change.before.identity))?.resolution.action;
+      return action === "copy" || action === "rebuild" ? { ...change, rows: action } : change;
+    });
     // Enum, trigger, sequence and comment changes depend on the renames the reviewer just decided.
     const renames = sequenceRenames(changes);
     const kept = changes.filter(
@@ -1489,6 +1647,14 @@ const invertDiff = (diff: DatabaseDiff): DatabaseDiff => ({
             values: change.values.map((label) => ({ after: label.before, before: label.after })),
           },
         ];
+      case "VirtualTableAdded":
+        return [{ ...change, _tag: "VirtualTableRemoved" }];
+      case "VirtualTableRemoved":
+        return [{ ...change, _tag: "VirtualTableAdded" }];
+      case "VirtualTableChanged":
+      case "VirtualTableRenamed":
+        // Up's `rows` is not down's answer.
+        return [{ _tag: change._tag, after: change.before, before: change.after }];
       case "TypeAdded":
         return [{ ...change, _tag: "TypeRemoved" }];
       case "TypeRemoved":
@@ -1577,6 +1743,33 @@ const downTypeQuestions = (
 };
 
 /**
+ * Down's pre-filled answer about a virtual table (decision F): up's `copy` or `rebuild` reversed,
+ * the guard when offered, `drop` otherwise. `up` is up's resolved diff.
+ */
+const virtualDefault = (question: TableMigrationDecision, up: DatabaseDiff) => {
+  const offered = question.answers ?? [];
+  const change = up.changes.find((item) => {
+    if (item._tag === "VirtualTableAdded" || item._tag === "VirtualTableRemoved") {
+      return equal(item.virtualTable.identity, question.table);
+    }
+    return (
+      (item._tag === "VirtualTableChanged" || item._tag === "VirtualTableRenamed") &&
+      equal(item.before.identity, question.table)
+    );
+  });
+  // No change of up's names a table that only down recreates.
+  const rows =
+    change === undefined
+      ? downOnlyRows(offered)
+      : change._tag === "VirtualTableChanged"
+        ? change.rows
+        : undefined;
+  return rows && offered.includes(rows)
+    ? rows
+    : (["drop_if_empty", "drop"] as const).find((action) => offered.includes(action));
+};
+
+/**
  * Resolves up, then asks about its diff inverted (ADR 0047 Decision 6). `defaults` holds the entries
  * `generate` pre-fills.
  */
@@ -1589,7 +1782,7 @@ const reviewDown = (
   Effect.map(
     resolveMigrationDecisions(before, after, up, typeChange),
     ({ decisions: resolved, diff }) => {
-      const inverted = splitDataLoss(invertDiff(diff), typeChange);
+      const inverted = reviewedDiff(invertDiff(diff), after, before, typeChange);
       const schemas = { after: before, before: after };
       const enumPart = invertedEnumRenames(
         diff.changes.flatMap((change) =>
@@ -1615,18 +1808,22 @@ const reviewDown = (
               : [question],
       );
       const reviews = typeChangeReviews(inverted, schemas, typeChange, "all", renames);
-      const defaults: DownDecision[] = removals.flatMap((question) =>
-        "enum" in question || "type" in question
-          ? []
-          : [
+      const defaults: DownDecision[] = removals.flatMap((question): DownDecision[] => {
+        if ("enum" in question || "type" in question) {
+          return [];
+        }
+        const action = question.answers ? virtualDefault(question, diff) : "drop_if_empty";
+        return action
+          ? [
               {
                 ...(question.column === undefined ? {} : { column: question.column }),
                 id: question.id,
-                resolution: { action: "drop_if_empty" },
+                resolution: { action },
                 table: question.table,
               },
-            ],
-      );
+            ]
+          : [];
+      });
       for (const { change, questions: asked } of reviews) {
         // `change.after` is the parent's column, which up's answer names.
         const migrated = diff.typeChanges?.some(
@@ -1775,7 +1972,11 @@ export const resolveDownDecisions = (
       true,
     );
     return [...answers.values()].map((answer): DownDecision => {
-      const { candidates: _, question: __, ...entry } = answer;
-      return entry;
+      const { candidates: _, question: __, ...rest } = answer;
+      if ("answers" in rest) {
+        const { answers: ___, ...entry } = rest;
+        return entry;
+      }
+      return rest;
     });
   });

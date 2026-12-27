@@ -1,5 +1,11 @@
 import type { TypeChangeSupport } from "./dialect.ts";
-import { invertedEnumRenames, pairedColumns } from "./diff.ts";
+import {
+  downOnlyRows,
+  invertedEnumRenames,
+  pairedColumns,
+  recreatedVirtualTables,
+  virtualTableAnswers,
+} from "./diff.ts";
 import type {
   DatabaseDiff,
   DropGuard,
@@ -301,6 +307,13 @@ export type MigrationProcedure =
     }
   | {
       readonly _tag: "ReplaceVirtualTable";
+      readonly after: DatabaseVirtualTable;
+      readonly before: DatabaseVirtualTable;
+      /** How the new table gets the rows; absent: it is created empty. */
+      readonly rows?: "copy" | "rebuild";
+    }
+  | {
+      readonly _tag: "RenameVirtualTable";
       readonly after: DatabaseVirtualTable;
       readonly before: DatabaseVirtualTable;
     }
@@ -645,8 +658,12 @@ export const planDatabaseMigration = (diff: DatabaseDiff): DatabaseMigration => 
           _tag: change._tag === "VirtualTableAdded" ? "CreateVirtualTable" : "DropVirtualTable",
           virtualTable: change.virtualTable,
         };
-      case "VirtualTableChanged":
-        return { _tag: "ReplaceVirtualTable", after: change.after, before: change.before };
+      case "VirtualTableChanged": {
+        const { _tag, ...replaced } = change;
+        return { _tag: "ReplaceVirtualTable", ...replaced };
+      }
+      case "VirtualTableRenamed":
+        return { _tag: "RenameVirtualTable", after: change.after, before: change.before };
       case "TableAdded":
         return { _tag: "CreateTable", table: change.definition };
       case "TableRemoved":
@@ -809,6 +826,7 @@ export const planDownMigration = (
   const procedures: MigrationProcedure[] = [];
   const dropGuards: DropGuard[] = [];
   const downTarget = targetBeforeRenames(up);
+  const virtual = conversions?.typeChange.virtualTables;
   const memberBeforeRenames = (member: DatabasePublicationMember): DatabasePublicationMember => {
     const target = downTarget({ identity: member.table, kind: "table" });
     return "identity" in target ? { ...member, table: target.identity } : member;
@@ -1127,12 +1145,44 @@ export const planDownMigration = (
         procedures.push({ ...step, _tag: step._tag === "CreateView" ? "DropView" : "CreateView" });
         break;
       case "CreateVirtualTable":
-      case "DropVirtualTable":
-        procedures.push({
-          ...step,
-          _tag: step._tag === "CreateVirtualTable" ? "DropVirtualTable" : "CreateVirtualTable",
-        });
+        if (virtualTableAnswers(virtual, step.virtualTable).includes("drop_if_empty")) {
+          dropGuards.push({ table: step.virtualTable.identity });
+        }
+        procedures.push({ ...step, _tag: "DropVirtualTable" });
         break;
+      case "DropVirtualTable":
+        if (
+          !removed.has(tableKey(step.virtualTable.identity)) &&
+          virtualTableAnswers(virtual, step.virtualTable).length
+        ) {
+          return `The up migration removed virtual table ${step.virtualTable.name}.`;
+        }
+        procedures.push({ ...step, _tag: "CreateVirtualTable" });
+        break;
+      case "RenameVirtualTable":
+        procedures.push(swap(step));
+        break;
+      case "ReplaceVirtualTable": {
+        const { after, before, rows } = step;
+        const offered = virtualTableAnswers(virtual, after, before);
+        if (rows) {
+          if (!offered.includes(rows)) {
+            return `The up migration recreated virtual table ${before.name}, whose rows down cannot ${rows === "copy" ? "copy back" : "rebuild"}.`;
+          }
+        } else {
+          if (
+            !removed.has(tableKey(before.identity)) &&
+            virtualTableAnswers(virtual, before, after).length
+          ) {
+            return `The up migration recreated virtual table ${before.name} without its data.`;
+          }
+          if (offered.includes("drop_if_empty")) {
+            dropGuards.push({ table: after.identity });
+          }
+        }
+        procedures.push(swap(step));
+        break;
+      }
       case "CreateNamespace":
       case "DropNamespace":
         procedures.push({
@@ -1142,7 +1192,6 @@ export const planDownMigration = (
         break;
       case "AlterNamespace":
       case "ReplaceView":
-      case "ReplaceVirtualTable":
       case "ReplaceTrigger":
       case "ReplaceRule":
       case "AlterPolicy":
@@ -1189,6 +1238,23 @@ export const planDownMigration = (
         }
         procedures.push({ ...swap(step), changes });
       }
+    }
+  }
+  // Down also recreates what only its own direction requires (decision F).
+  if (conversions) {
+    const own = recreatedVirtualTables(
+      virtual,
+      conversions.after,
+      conversions.before,
+      up.procedures,
+    );
+    for (const { after, before } of own) {
+      const offered = virtualTableAnswers(virtual, before, after);
+      const rows = downOnlyRows(offered);
+      if (!rows && offered.length) {
+        return `Down must recreate virtual table ${before.name}, whose rows it cannot keep.`;
+      }
+      procedures.push({ _tag: "ReplaceVirtualTable", after, before, ...(rows && { rows }) });
     }
   }
   const typeChanges = downTypeChanges(up, retyped, conversions);

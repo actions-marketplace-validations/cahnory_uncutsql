@@ -301,7 +301,8 @@ export const otherChange = ({ changes }: DatabaseDiff, { column, table }: Conver
       case "VirtualTableRemoved": {
         return tableLabel(change.virtualTable.identity);
       }
-      case "VirtualTableChanged": {
+      case "VirtualTableChanged":
+      case "VirtualTableRenamed": {
         return tableLabel(change.after.identity);
       }
       case "TriggerAdded":

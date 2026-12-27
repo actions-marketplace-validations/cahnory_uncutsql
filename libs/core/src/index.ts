@@ -238,6 +238,8 @@ export type {
   TypeChangeClassification,
   TypeChangeLiteral,
   TypeChangeSupport,
+  VirtualTableAnswer,
+  VirtualTableSupport,
 } from "./dialect.ts";
 export { changedExternals, diffStructures } from "./structure.ts";
 export type { ExternalChange } from "./structure.ts";
