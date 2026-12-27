@@ -32,7 +32,8 @@ scripts are written by hand there, since `generate` does not write virtual table
 
 [ADR 0077 Decision 11](../../docs/adr/0077-sqlite-attached-and-virtual-tables.md#decision-11--driver).
 
-**Inspection** (`listObjects` in `src/index.ts`, so every profile has it): a table is left out when
+**Inspection** (`withoutShadows` in `src/inspection.ts`, used by `listObjects` and compaction, so
+every profile has it): a table is left out when
 `pragma_table_list` calls it `shadow` and `createdShadowTables` of `@uncutsql/sqlite` names it for a
 virtual table of the same schema. The virtual tables are first read with the other tables, without
 any `shadow` one. Ordinary tables are read before virtual tables (in creation order), so that a user
@@ -42,6 +43,39 @@ follow. An index on a shadow table is read and fails with replay's `NotModelledY
 Known limit: `_stat` of an `fts3` table exists only after an `automerge` command, which
 `createdShadowTables` does not list, so it is inspected as a user table and the migration that runs
 the command fails verification. `fts4` is not affected.
+
+**Compaction** (`src/compact.ts`) writes, in order: ordinary tables, virtual tables, rows of
+ordinary tables, rows of virtual tables, `'rebuild'` commands, settings, then the other objects. No
+shadow table is created or copied. Tests: `tests/compact-virtual.test.ts` (SQLite 3.54.1).
+
+| Virtual table             | Rows in the baseline                                                               |
+| ------------------------- | ---------------------------------------------------------------------------------- |
+| `dbstat`, `fts3tokenize`, |                                                                                    |
+| `fts4aux`, `fts5vocab`    | none                                                                               |
+| ordinary `fts3/4/5`       | rowid and visible columns; `fts4` also its `languageid` column                     |
+| `fts5` with `locale=1`    | as above, with `fts5_locale(…)` read from `_content`, which alone holds the locale |
+| external content          | none; `'rebuild'`                                                                  |
+| contentless               | refused if it holds rows                                                           |
+| `rtree`, `rtree_i32`      | every column, the first being the rowid                                            |
+| `geopoly`                 | rowid, `_shape` and every auxiliary column, `HIDDEN` ones included                 |
+
+A view that is an external content is needed by `'rebuild'`: the views are then created before the
+rows, with the virtual tables, in `sqlite_schema` order. Virtual rows are read `ORDER BY` rowid,
+since a module's scan order can change when its index is rebuilt.
+
+A contentless table holds rows when: `fts5`, a rowid scan returns one; with `columnsize=0` (no
+scan), the row count that starts `_data` record 1 is not zero; `fts4`, the count that starts `_stat`
+row 0 is not zero.
+
+**Stored settings** (planner decision, SQV-06-2): compaction promises the same database, and its
+restore check compares only what the dump reads, so settings stored through FTS commands are
+written back with those commands after the rows: the `fts5` `_config` rows other than `version`,
+and the `fts4` `automerge` value (`_stat` row 2). A setting with no command that writes it (only
+possible through a write to a shadow table, which `node:sqlite` refuses) fails the compaction,
+naming the table and the setting.
+
+Known limit: an `fts4` table without declared columns whose external content is a view is refused
+by inspection and compaction (`no such table`), because views are not read with the tables.
 
 **Apply**: the modules run their own statements under the authorizer. On SQLite 3.54.1, creating,
 writing, searching, renaming and dropping a table of each of the ten modules needs two pragmas

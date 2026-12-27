@@ -33,6 +33,9 @@ const known = {
 export const knownModule = (module: string) =>
   Object.hasOwn(known, module) ? known[module] : undefined;
 
+/** Whether SQLite refuses every write to a table of the module. */
+export const isReadOnlyModule = (module: string) => knownModule(module)?.readOnly === true;
+
 /** The ten modules of SQLite's build, which all support `ALTER TABLE … RENAME TO`. */
 export const shippedModules: ReadonlySet<string> = new Set([
   "dbstat",

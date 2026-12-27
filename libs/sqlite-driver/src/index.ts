@@ -12,10 +12,10 @@ import type {
   MigrationSource,
 } from "@uncutsql/core";
 import { lowercaseAscii } from "@uncutsql/core/utils";
-import { createdShadowTables } from "@uncutsql/sqlite";
 
 import { compactWithProfile } from "./compact.ts";
 import { labelled, library, SqliteExecutionError } from "./error.ts";
+import { readSchema, withoutShadows } from "./inspection.ts";
 import { invalidMigrationMessage } from "./migration-validation.ts";
 import { closeOnFailure, nodeSqliteProfile, openConnection } from "./profile.ts";
 import type { SqliteConnection, SqliteProfile } from "./profile.ts";
@@ -53,24 +53,9 @@ export const sqliteExecutor = <C extends SqliteConnection, Ast>(
     openConnection(profile, target, access).pipe(labelled(label));
   const close = (label: string) => (database: C) => native(label, () => database.close());
 
-  /** The model of the `sqlite_schema` texts, read in the order given. */
-  const readSchema = (objects: readonly { readonly sql: unknown }[]) =>
-    dialect.parse(objects.map((object) => String(object.sql)).join(";\n")).pipe(
-      Effect.mapError(
-        (error) =>
-          new SqliteExecutionError({ message: `Unsupported live schema syntax: ${error.message}` }),
-      ),
-      Effect.flatMap((ast) =>
-        dialect
-          .toDatabaseSchema(ast)
-          .pipe(Effect.mapError((error) => new SqliteExecutionError({ message: error.message }))),
-      ),
-    );
-
   /**
    * The objects of a schema without the internal ones and the shadow tables. Ordinary tables come
-   * before virtual tables: replay refuses a table that takes a reserved name after the virtual
-   * table, while a user table may hold a reserved name that the module does not create.
+   * before virtual tables (see `withoutShadows`).
    */
   const listObjects = (database: C, schemaName: "main" | "temp") =>
     Effect.gen(function* () {
@@ -92,27 +77,7 @@ export const sqliteExecutor = <C extends SqliteConnection, Ast>(
           (object) => !profile.internalObjects(object, { historyName, objects: all }),
         );
       });
-      if (!objects.some((object) => object.virtual)) {
-        return objects;
-      }
-      // SQLite calls a table `shadow` by its name, also a user's table that the module did not
-      // create; the dialect tells which ones it did.
-      const listed = yield* native(label, () =>
-        database.all(
-          "SELECT name FROM pragma_table_list WHERE schema = ? AND type = 'shadow'",
-          schemaName,
-        ),
-      );
-      const shadows = new Set(listed.map((row) => String(row.name)));
-      const { virtualTables = [] } = yield* readSchema(
-        objects.filter((object) => object.type === "table" && !shadows.has(object.name)),
-      );
-      const created = new Set(
-        virtualTables.flatMap((table) => createdShadowTables(table).map((item) => item.name)),
-      );
-      return objects.filter(
-        (object) => !(shadows.has(object.name) && created.has(lowercaseAscii(object.name))),
-      );
+      return (yield* withoutShadows(database, dialect, schemaName, objects, label)).objects;
     });
 
   const inspectDatabase = (database: C) =>
@@ -138,7 +103,7 @@ export const sqliteExecutor = <C extends SqliteConnection, Ast>(
           new SqliteExecutionError({ message: "Migration left temporary schema objects behind" }),
         );
       }
-      return yield* readSchema(objects);
+      return yield* readSchema(dialect, objects);
     });
 
   const readHistory = (database: C, down: boolean, initialize = true) =>

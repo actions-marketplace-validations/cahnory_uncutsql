@@ -68,6 +68,9 @@ it in place.
   is reported as not supported yet. A migration that runs `automerge` on an FTS3 table is refused.
   `PRAGMA page_size` and `PRAGMA data_version` without a value are accepted, because the modules
   read them.
+- `compact` keeps the rows and stored FTS settings of virtual tables, and rebuilds the index of an
+  external-content FTS table from its source. It refuses a contentless FTS table that holds rows,
+  naming it: the baseline cannot reproduce them.
 - Attached databases are checked but not run. `uncutsql check`, `generate` and `verify` accept a
   migration with `ATTACH` or `DETACH`; the commands that run it on SQLite (`apply`, `up`, `down`,
   `adopt`, `compact`) refuse it before any of its statements runs, with the statement's number:
