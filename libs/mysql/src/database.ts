@@ -18,6 +18,7 @@ import {
   tableKey,
   textSearchLabel,
   validateDatabase,
+  virtualTableObjects,
 } from "@uncutsql/core";
 import type {
   DatabaseNamespace,
@@ -55,6 +56,7 @@ import type { ModelProfile, ModelRules } from "./model/profile.ts";
 import { renameReferences, renameTableModel } from "./model/renames.ts";
 import { tableModel, tableSyntax } from "./model/tables.ts";
 import { queryRelations, viewModel, viewsInDependencyOrder, viewSyntax } from "./model/views.ts";
+import { virtualTablesUnsupported } from "./model/virtual-tables.ts";
 
 type Side = DiffDiagnostic["side"];
 
@@ -951,6 +953,10 @@ const fromSchema = (
     }
     if (!Array.isArray(model.tables)) {
       return yield* refuse("Database model contains malformed tables");
+    }
+    const virtualTables = virtualTableObjects(model);
+    if (virtualTables.length) {
+      return yield* refuse(virtualTablesUnsupported(virtualTables, rules.subsetName));
     }
     // ADR 0022: sequences are refused by name, never written without them.
     if (model.sequences?.length) {

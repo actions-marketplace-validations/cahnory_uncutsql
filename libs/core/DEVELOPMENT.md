@@ -200,6 +200,27 @@ optional (see Comments).
 - Breaking: `DatabaseDiff["changes"]` and `MigrationProcedure` gain the variants above, and the
   decoder accepts the `eventTriggers` key. Breaking for exhaustive consumers.
 
+### Virtual tables
+
+[ADR 0077](../../docs/adr/0077-sqlite-attached-and-virtual-tables.md) Decision 6.1.
+`DatabaseSchema.virtualTables` holds `DatabaseVirtualTable { columns?, definition, identity, module,
+name }`. Absent and `[]` are the same value. Core knows no module: `definition` is
+dialect-normalized, and `columns` (`key`, `name`, `hidden?`) is derived from it by the dialect,
+absent for a module it does not know, and never compared. A virtual table has no constraints,
+indexes, triggers or comment, and is created and dropped whole. Core has no canonical order for
+model lists; dialect canonical models refuse virtual tables.
+
+- `validateDatabase`: `RelationNameCollision` (an identity shared with a table, view or virtual
+  table), `UndeclaredNamespace`. A trigger on one is `UnknownTriggerTarget`.
+- `diffDatabases` pairs by identity and compares `module` and `definition`: `VirtualTableAdded`,
+  `VirtualTableRemoved` and `VirtualTableChanged`. There is no migration question yet (SQV-07).
+- Procedures: `CreateVirtualTable`, `DropVirtualTable` and `ReplaceVirtualTable`;
+  `planDownMigration` swaps them. `virtualTableObjects(...models)` lists them once by identity.
+- SQLite (and so D1 and libSQL), PostgreSQL, MySQL, MariaDB and DuckDB refuse the list by name with
+  an `EncodeError` in `fromDatabaseSchema`, lowering and canonical models.
+- Breaking: `DatabaseDiff["changes"]` and `MigrationProcedure` gain the variants above, and the
+  decoder accepts the `virtualTables` key. Breaking for exhaustive consumers.
+
 ### Languages
 
 [ADR 0073](../../docs/adr/0073-postgresql-catalog-objects.md) Decision 2.1.

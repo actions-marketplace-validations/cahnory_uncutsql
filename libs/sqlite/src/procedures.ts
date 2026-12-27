@@ -74,6 +74,7 @@ export const resolveProcedures = (
         "collation" in procedure ||
         "extension" in procedure ||
         "eventTrigger" in procedure ||
+        "virtualTable" in procedure ||
         procedure._tag === "AlterEventTrigger" ||
         "language" in procedure ||
         procedure._tag === "AlterLanguage" ||

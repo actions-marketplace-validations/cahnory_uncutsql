@@ -16,6 +16,7 @@ import {
   textSearchKey,
   triggerKey,
   validateDatabase,
+  virtualTableObjects,
 } from "@uncutsql/core";
 import type {
   Constraint,
@@ -1061,6 +1062,7 @@ import {
   writingTags,
 } from "./model/views.ts";
 import type { ViewColumn } from "./model/views.ts";
+import { virtualTablesUnsupported } from "./model/virtual-tables.ts";
 
 type Side = DiffDiagnostic["side"];
 
@@ -15877,6 +15879,10 @@ export const fromDatabaseSchema = (
     const model = withoutDefaultComments(input);
     if (!Array.isArray(model.namespaces)) {
       return yield* refuse("A PostgreSQL database model declares its namespaces");
+    }
+    const virtualTables = virtualTableObjects(model);
+    if (virtualTables.length) {
+      return yield* refuse(virtualTablesUnsupported(virtualTables));
     }
     const privilegeWritten = privilegeStatements(model);
     if (privilegeWritten instanceof EncodeError) {

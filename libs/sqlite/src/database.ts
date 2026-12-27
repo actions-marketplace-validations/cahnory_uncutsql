@@ -20,6 +20,7 @@ import {
   textSearchLabel,
   UnmatchedTransaction,
   validateDatabase,
+  virtualTableObjects,
 } from "@uncutsql/core";
 import type {
   Constraint,
@@ -27,6 +28,7 @@ import type {
   DatabaseTable,
   DatabaseTrigger,
   DatabaseView,
+  DatabaseVirtualTable,
   DataStatementSet,
   DataStatementUse,
   DiffDiagnostic,
@@ -341,6 +343,15 @@ interface TableEntry extends Entry<DatabaseTable, CreateTable> {
 
 const hasRowid = (statement: CreateTable): boolean =>
   !(statement.options as readonly string[] | undefined)?.includes("WITHOUT ROWID");
+
+/** The refusal of a model with virtual tables, also given by the lowering. */
+export const virtualTablesUnsupported = (items: readonly DatabaseVirtualTable[]): string =>
+  items
+    .map(
+      (item) =>
+        `Virtual table ${item.name} cannot be written: virtual tables are not supported in SQLite yet`,
+    )
+    .join("; ");
 
 /** The schemas that exist without ATTACH. */
 export const schemaNames: ReadonlySet<string> = new Set(["main", "temp"]);
@@ -3116,6 +3127,13 @@ const fromDatabaseSchemaOf = (
             )
             .join("; "),
         }),
+      );
+    }
+    // ADR 0077 Decision 6.1: virtual tables are refused by name until the dialect models them.
+    const virtualTables = virtualTableObjects(database);
+    if (virtualTables.length) {
+      return yield* Effect.fail(
+        new EncodeError({ message: virtualTablesUnsupported(virtualTables) }),
       );
     }
     // ADR 0061 Decision 2.1: event triggers are refused by name, never written without them.

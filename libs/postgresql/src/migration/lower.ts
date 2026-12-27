@@ -12,6 +12,7 @@ import {
   tableKey,
   textSearchKey,
   triggerKey,
+  virtualTableObjects,
 } from "@uncutsql/core";
 import type {
   Constraint,
@@ -154,6 +155,7 @@ import {
   viewDefaultStatements,
   viewSyntax,
 } from "../model/views.ts";
+import { virtualTablesUnsupported } from "../model/virtual-tables.ts";
 import { accessMethodOperations, splitMethodSettings } from "./access-methods.ts";
 import {
   applyRenames,
@@ -1599,6 +1601,12 @@ export const lowerMigration = (
   givenAfter: DatabaseSchema,
 ): Effect.Effect<MigrationPlan, EncodeError | MigrationPlanError | SchemaDiffError> =>
   Effect.gen(function* () {
+    const virtualTables = virtualTableObjects(givenBefore, givenAfter);
+    if (virtualTables.length) {
+      return yield* Effect.fail(
+        new EncodeError({ message: virtualTablesUnsupported(virtualTables) }),
+      );
+    }
     // ADR 0061 Decision 13.3: membership is written by `ALTER EXTENSION`, apart from the objects.
     const members = yield* planMembers(givenMigration, givenBefore, givenAfter);
     const declaredMigration = members.migration;

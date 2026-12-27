@@ -46,6 +46,7 @@ export {
   textSearchTargetKind,
   transformObjects,
   triggerKey,
+  virtualTableObjects,
 } from "./model.ts";
 export { NotModelledYet, OpaqueStatement, UnmatchedTransaction } from "./statement-outcomes.ts";
 export type { StatementOutcomeCode } from "./statement-outcomes.ts";
@@ -92,6 +93,7 @@ export type {
   DatabaseTrigger,
   DatabaseType,
   DatabaseView,
+  DatabaseVirtualTable,
   EnumObject,
   EnvironmentChange,
   EnvironmentObject,
@@ -147,6 +149,7 @@ export type {
   TypeChangeAnswer,
   TypeObjectChange,
   ViewChange,
+  VirtualTableChange,
 } from "./diff.ts";
 export { planDatabaseMigration, planDownMigration, procedureMembers } from "./migration.ts";
 export type { DatabaseMigration, DownConversions, MigrationProcedure } from "./migration.ts";

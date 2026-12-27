@@ -34,6 +34,7 @@ import {
   textSearchLabel,
   textSearchObjects,
   transformObjects,
+  virtualTableObjects,
 } from "@uncutsql/core";
 import type { DatabaseMigration, DatabaseSchema, SchemaDiffError } from "@uncutsql/core";
 
@@ -44,7 +45,7 @@ import type { CreateTable } from "./codecs/create-table-statement/create-table-s
 import type { CreateTrigger } from "./codecs/create-trigger/create-trigger-rule.ts";
 import type { CreateView } from "./codecs/create-view/create-view-rule.ts";
 import type { TableOption } from "./codecs/table-options.ts";
-import { sqliteModel } from "./database.ts";
+import { sqliteModel, virtualTablesUnsupported } from "./database.ts";
 import type { SqliteModel, SqliteModelObject } from "./database.ts";
 import {
   expandTable,
@@ -444,6 +445,12 @@ const lowerMigrationOf = (
   next: DatabaseSchema,
 ): Effect.Effect<MigrationPlan, SchemaDiffError | EncodeError | MigrationPlanError> =>
   Effect.gen(function* () {
+    const virtualTables = virtualTableObjects(previous, next);
+    if (virtualTables.length) {
+      return yield* Effect.fail(
+        new EncodeError({ message: virtualTablesUnsupported(virtualTables) }),
+      );
+    }
     // ADR 0074: privileges are refused, in the models and in `SetPrivileges` procedures.
     const privileged = privilegeObjects(
       [previous, next],
@@ -1172,6 +1179,7 @@ const lowerMigrationOf = (
         "collation" in procedure ||
         "extension" in procedure ||
         "eventTrigger" in procedure ||
+        "virtualTable" in procedure ||
         procedure._tag === "AlterEventTrigger" ||
         "language" in procedure ||
         procedure._tag === "AlterLanguage" ||

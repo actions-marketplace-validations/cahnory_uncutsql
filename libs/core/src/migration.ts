@@ -43,6 +43,7 @@ import type {
   DatabaseTrigger,
   DatabaseType,
   DatabaseView,
+  DatabaseVirtualTable,
   TableIdentity,
 } from "./model.ts";
 
@@ -294,6 +295,15 @@ export type MigrationProcedure =
       readonly before: DatabaseTrigger;
     }
   | { readonly _tag: "CreateView" | "DropView"; readonly view: DatabaseView }
+  | {
+      readonly _tag: "CreateVirtualTable" | "DropVirtualTable";
+      readonly virtualTable: DatabaseVirtualTable;
+    }
+  | {
+      readonly _tag: "ReplaceVirtualTable";
+      readonly after: DatabaseVirtualTable;
+      readonly before: DatabaseVirtualTable;
+    }
   | { readonly _tag: "ReplaceView"; readonly after: DatabaseView; readonly before: DatabaseView }
   | { readonly _tag: "CreateTable"; readonly table: DatabaseTable }
   | { readonly _tag: "DropTable"; readonly table: DatabaseTable }
@@ -629,6 +639,14 @@ export const planDatabaseMigration = (diff: DatabaseDiff): DatabaseMigration => 
         return { _tag: change._tag === "ViewAdded" ? "CreateView" : "DropView", view: change.view };
       case "ViewChanged":
         return { _tag: "ReplaceView", after: change.after, before: change.before };
+      case "VirtualTableAdded":
+      case "VirtualTableRemoved":
+        return {
+          _tag: change._tag === "VirtualTableAdded" ? "CreateVirtualTable" : "DropVirtualTable",
+          virtualTable: change.virtualTable,
+        };
+      case "VirtualTableChanged":
+        return { _tag: "ReplaceVirtualTable", after: change.after, before: change.before };
       case "TableAdded":
         return { _tag: "CreateTable", table: change.definition };
       case "TableRemoved":
@@ -1108,6 +1126,13 @@ export const planDownMigration = (
       case "DropView":
         procedures.push({ ...step, _tag: step._tag === "CreateView" ? "DropView" : "CreateView" });
         break;
+      case "CreateVirtualTable":
+      case "DropVirtualTable":
+        procedures.push({
+          ...step,
+          _tag: step._tag === "CreateVirtualTable" ? "DropVirtualTable" : "CreateVirtualTable",
+        });
+        break;
       case "CreateNamespace":
       case "DropNamespace":
         procedures.push({
@@ -1117,6 +1142,7 @@ export const planDownMigration = (
         break;
       case "AlterNamespace":
       case "ReplaceView":
+      case "ReplaceVirtualTable":
       case "ReplaceTrigger":
       case "ReplaceRule":
       case "AlterPolicy":

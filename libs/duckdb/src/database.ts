@@ -18,6 +18,7 @@ import {
   tableKey,
   textSearchLabel,
   validateDatabase,
+  virtualTableObjects,
 } from "@uncutsql/core";
 import type {
   DatabaseColumn,
@@ -25,6 +26,7 @@ import type {
   DatabaseSchema,
   DatabaseTable,
   DatabaseView,
+  DatabaseVirtualTable,
   DataStatementUse,
   DiffDiagnostic,
   SchemaValue,
@@ -987,6 +989,15 @@ export const toDatabaseSchema = (
 
 const refuse = (message: string) => Effect.fail(new EncodeError({ message }));
 
+/** The refusal of a model with virtual tables (ADR 0077 Decision 6.1), also given by the lowering. */
+export const virtualTablesUnsupported = (items: readonly DatabaseVirtualTable[]): string =>
+  items
+    .map(
+      (item) =>
+        `Virtual table ${item.name} cannot be written: the DuckDB subset has no virtual tables`,
+    )
+    .join("; ");
+
 /**
  * Whether two models are equal, namespaces as a set, tables in order and views by identity, since
  * they are written in dependency order.
@@ -1050,6 +1061,10 @@ export const fromDatabaseSchema = (
     }
     if (model.views !== undefined && !Array.isArray(model.views)) {
       return yield* refuse("Database model contains malformed views");
+    }
+    const virtualTables = virtualTableObjects(model);
+    if (virtualTables.length) {
+      return yield* refuse(virtualTablesUnsupported(virtualTables));
     }
     // ADR 0022: sequences are refused by name, never written without them.
     if (model.sequences?.length) {

@@ -34,6 +34,7 @@ import {
   textSearchLabel,
   textSearchObjects,
   transformObjects,
+  virtualTableObjects,
 } from "@uncutsql/core";
 import type {
   Constraint,
@@ -71,6 +72,7 @@ import { foldKey, isSystemDatabase, systemDatabases } from "../model/names.ts";
 import { namespaceStatement } from "../model/namespaces.ts";
 import { optionsPair, tableSyntax } from "../model/tables.ts";
 import { queryRelations, viewsInDependencyOrder, viewSyntax } from "../model/views.ts";
+import { virtualTablesUnsupported } from "../model/virtual-tables.ts";
 import {
   alterActions,
   alterationDiagnostics,
@@ -541,6 +543,14 @@ export const lowerMigrationOf = (
     const fail = (diagnostics: readonly MigrationDiagnostic[]) =>
       Effect.fail(new MigrationPlanError({ diagnostics }));
     const procedures = migration.procedures;
+    const virtualTables = virtualTableObjects(before, after);
+    if (virtualTables.length) {
+      return yield* Effect.fail(
+        new EncodeError({
+          message: virtualTablesUnsupported(virtualTables, rules.model.subsetName),
+        }),
+      );
+    }
     // ADR 0074: privileges are refused, in the models and in `SetPrivileges` procedures.
     const privileged = privilegeObjects(
       [before, after],
