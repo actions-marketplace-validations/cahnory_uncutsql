@@ -150,7 +150,7 @@ Status 2026-12-27: done, with the milestone review's replay corrections (SQV-02-
 - [x] Read-only modules (`fts5vocab`, `fts4aux`, `fts3tokenize`, `dbstat`) refuse writes ("may not be modified").
 - [x] A native test per module: `pragma_table_xinfo` after `CREATE VIRTUAL TABLE` matches the columns and hidden flags replay derives.
 
-Status (2026-12-27): SQV-04 done; `IF NOT EXISTS` over an equal `fts4(content=)` table compares arguments only, not derived columns.
+`IF NOT EXISTS` over an equal `fts4(content=)` table compares arguments only.
 
 **Acceptance:** the coverage report shows the module forms of `Virtual tables` covered and modelled. The native column test passes for every module SQLite ships.
 **Depends on:** SQV-03
