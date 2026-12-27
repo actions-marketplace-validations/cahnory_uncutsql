@@ -174,11 +174,11 @@ and generated-column dependencies remain SQLite's responsibility.
 Statements that parse but that `toDatabaseSchema` refuses, by core code
 ([`@uncutsql/core`](../core/DEVELOPMENT.md#replay)):
 
-| Code                   | Statements                                                                                                                            |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `NotModelledYet`       | `CREATE VIRTUAL TABLE`, `PRAGMA legacy_alter_table` turned on; `CREATE TABLE … AS` whose column name or type needs the engine (below) |
-| `OpaqueStatement`      | `PRAGMA writable_schema`                                                                                                              |
-| `UnmatchedTransaction` | `COMMIT`, `END`, `ROLLBACK`, `RELEASE` and `ROLLBACK TO` without a match; `BEGIN` inside a transaction                                |
+| Code                   | Statements                                                                                                                                                                                            |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `NotModelledYet`       | `CREATE VIRTUAL TABLE`, `PRAGMA legacy_alter_table` turned on; `CREATE TABLE … AS` whose column name or type needs the engine (below); an unqualified name found nowhere while a database is attached |
+| `OpaqueStatement`      | `PRAGMA writable_schema`                                                                                                                                                                              |
+| `UnmatchedTransaction` | `COMMIT`, `END`, `ROLLBACK`, `RELEASE` and `ROLLBACK TO` without a match; `BEGIN` inside a transaction                                                                                                |
 
 ### Virtual tables (ADR 0053 Decision 3)
 
@@ -397,7 +397,8 @@ refuses what no longer resolves or is ambiguous. What cannot be mirrored is `Dep
       query is resolved even when nothing reads it.
 - [ ] Looser than SQLite: `INDEXED BY` accepts any index of the table's schema, not only its own.
 
-Tests: `tests/data-statements.test.ts`.
+Tests: `tests/data-statements.test.ts`. A relation of an attached schema that the script did not create
+resolves any column ([attached databases](#attached-databases-adr-0077-decisions-4-and-5)).
 
 **Statements that cannot run in the transaction (ADR 0045 Decision 4.3, DMG-02-3).** In a document
 that has a `BEGIN … COMMIT` envelope, `toDatabaseSchema` reports, located at the statement:
@@ -530,7 +531,17 @@ compares names case-insensitively and ignores the schema.
 ### Attached databases (ADR 0077 Decisions 4 and 5)
 
 Checked on SQLite 3.54.1 (`node:sqlite`). Tests: `tests/attached-databases.test.ts`. An attached
-schema holds only the objects the document creates; any other name of it is `UndeclaredTable`.
+schema has a known part, the objects the document creates, and an unknown part.
+
+- A qualified name the document neither created nor dropped is an opaque relation (`Relation` kind
+  `opaque`: any column and `rowid` resolve). `DROP` of it is accepted and the name is then dropped;
+  `RENAME TO` makes the new name a known opaque relation; other `ALTER TABLE` actions, `CREATE INDEX`
+  and `CREATE TRIGGER` on it are accepted, the last two making the target known. `CREATE TABLE … AS`
+  that needs one of its column names or types is `NotModelledYet`. Names starting with `sqlite_` take
+  no DDL.
+- An unqualified name found nowhere while a database is attached is `NotModelledYet` (data
+  statements, `DROP` with or without `IF EXISTS`, `ALTER`, index and trigger targets, `ANALYZE`,
+  `REINDEX`).
 
 - `ATTACH` checks its expression with no relation in scope; a bare identifier is a string.
   Refusals: `DuplicateNamespace` (`main`, `temp`, an attached name), `IncompatibleChange` (an
@@ -1394,6 +1405,10 @@ structure before it (`src/data-flow.ts`). `sqliteModel` provides it, so libSQL a
   other than `NO ACTION` and `RESTRICT`, followed through what those writes fire. An upsert also
   updates; `OR REPLACE`, `REPLACE` and `ON CONFLICT REPLACE` also delete. A trigger body writing a
   view or a name not declared at the statement gives `every table`.
+- An opaque relation of an attached schema: its reads are `Opaque` values and rows, and it is named
+  in `sources` and `reads`; a write is a flow on it with `Opaque` rows, `mayAbort` and no domains. A
+  trigger that writes it lists it in `sideWrites`. Known attached tables lower as others; their
+  domains carry the `sqlite:attached` option, under which the fit guard asks nothing.
 - `REPLACE INTO` lowers as `INSERT OR REPLACE INTO`. An alias, `INDEXED BY` and `RETURNING` change
   nothing written (`RETURNING` adds reads).
 - `UPDATE OR IGNORE` and `OR REPLACE` rows are `Opaque`; an `UPDATE`'s `OR` verb also governs its

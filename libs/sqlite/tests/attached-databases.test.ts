@@ -8,6 +8,7 @@ import { Effect, Result } from "effect";
 import type { SchemaDiffError } from "@uncutsql/core";
 
 import { dialect, languageService, sqliteModel, toDatabaseSchema } from "../src/index.ts";
+import { checked } from "./fit-verdict.ts";
 
 const parse = (sql: string) => Effect.runSync(dialect.parse(sql));
 const combined = (documents: readonly string[]) => dialect.combineSchemas!(documents.map(parse));
@@ -120,22 +121,16 @@ test("an unqualified name resolves in temp, main, then the attached schemas in a
     `${tables} CREATE TEMP TRIGGER g AFTER INSERT ON n BEGIN SELECT new.a; END; DROP TRIGGER g;`,
   );
   accepted(`${two} REINDEX aux.sqlite_schema;`);
-  assert.deepEqual(codes(`${aux} REINDEX aux;`), ["UndeclaredTable"]);
+  assert.deepEqual(codes(`${aux} REINDEX aux;`), ["NotModelledYet"]);
   assert.equal(engine(`${aux} REINDEX aux;`), "unable to identify the object to be reindexed");
 });
 
 test("an index and a trigger target are in the schema of their name", () => {
   refused(`${setup} CREATE INDEX i ON x (a);`, "UndeclaredTable", "no such table: main.x");
-  refused(`${setup} CREATE INDEX aux.i ON t (a);`, "UndeclaredTable", "no such table: aux.t");
   refused(
     `${setup} CREATE TRIGGER g AFTER INSERT ON x BEGIN SELECT 1; END;`,
     "UndeclaredTable",
     "no such table: main.x",
-  );
-  refused(
-    `${setup} CREATE TRIGGER aux.g AFTER INSERT ON t BEGIN SELECT 1; END;`,
-    "UndeclaredTable",
-    "no such table: aux.t",
   );
 });
 
@@ -190,7 +185,7 @@ test("DETACH refuses a database that the open transaction read or wrote", () => 
     "BEGIN; INSERT INTO aux.x VALUES (1);",
     "BEGIN; CREATE TABLE aux.y (a);",
     "BEGIN; CREATE TABLE IF NOT EXISTS aux.x (a);",
-    "BEGIN; DROP TABLE IF EXISTS nope;",
+    "BEGIN; DROP TABLE IF EXISTS aux.nope;",
     "BEGIN; ANALYZE;",
     "BEGIN; PRAGMA aux.user_version;",
     "BEGIN; PRAGMA table_info(t);",
@@ -317,4 +312,182 @@ test("the language service reads ANALYZE of an attached database as no table", (
   const { diagnostics, occurrences } = languageService.analyze(source);
   assert.deepEqual(diagnostics, []);
   assert.deepEqual(occurrences ?? [], []);
+});
+
+// The attached file has objects replay cannot see (ADR 0077 Decisions 4.2 and 4.4).
+const open = "CREATE TABLE t (a, b); ATTACH ':memory:' AS aux;";
+
+test("statements on an unseen object of an attached schema are accepted", () => {
+  for (const script of [
+    "SELECT * FROM aux.x; SELECT c, rowid FROM aux.x WHERE d = 1;",
+    "INSERT INTO aux.x VALUES (1); INSERT INTO aux.x (c) SELECT a FROM t RETURNING *;",
+    "UPDATE aux.x SET c = 1 WHERE d; DELETE FROM aux.x WHERE rowid = 1;",
+    "CREATE TEMP VIEW v AS SELECT c FROM aux.x; SELECT * FROM v; DROP VIEW v;",
+    "INSERT INTO t SELECT c, d FROM aux.x;",
+    "CREATE TABLE y AS SELECT 1 AS n FROM aux.x;",
+    "SELECT * FROM aux.sqlite_sequence; ANALYZE aux.x; REINDEX aux.x;",
+    "DROP TABLE aux.x; DROP VIEW aux.v; DROP INDEX aux.i; DROP TRIGGER aux.g;",
+    "DROP TABLE IF EXISTS aux.x; CREATE TABLE aux.x (z); SELECT z FROM aux.x;",
+    "ALTER TABLE aux.x ADD COLUMN c; ALTER TABLE aux.x DROP COLUMN d; ALTER TABLE aux.x RENAME COLUMN e TO f; ALTER TABLE aux.x ALTER COLUMN c SET NOT NULL; SELECT anything FROM aux.x;",
+    "CREATE INDEX aux.i ON x (c); SELECT c FROM x INDEXED BY i; DROP INDEX aux.i; DROP TABLE x;",
+    "CREATE INDEX aux.i ON x (c); CREATE INDEX IF NOT EXISTS aux.i ON x (c);",
+    "CREATE TRIGGER aux.g AFTER INSERT ON x BEGIN DELETE FROM y; END; INSERT INTO x VALUES (1); DROP TRIGGER aux.g;",
+    "CREATE TRIGGER aux.g INSTEAD OF INSERT ON w BEGIN SELECT 1; END; SELECT * FROM w; DROP VIEW w;",
+    "CREATE TEMP TRIGGER g AFTER INSERT ON aux.x BEGIN SELECT new.c; END; DROP TRIGGER g;",
+  ]) {
+    assert.deepEqual(refusals(`${open} ${script}`), [], script);
+  }
+});
+
+test("a dropped or renamed unseen name is followed", () => {
+  for (const script of [
+    "DROP TABLE aux.x; SELECT * FROM aux.x;",
+    "DROP VIEW aux.x; INSERT INTO aux.x VALUES (1);",
+    "DROP INDEX aux.x; SELECT * FROM aux.x;",
+    "ALTER TABLE aux.x RENAME TO y; SELECT * FROM aux.x;",
+    "DROP TABLE aux.x; DROP TABLE aux.x;",
+    "DROP TRIGGER aux.g; DROP TRIGGER aux.g;",
+    "CREATE TEMP VIEW v AS SELECT * FROM aux.x; DROP TABLE aux.x;",
+  ]) {
+    assert.equal(codes(`${open} ${script}`).length, 1, script);
+  }
+  assert.deepEqual(codes(`${open} DROP TABLE aux.x; SELECT * FROM aux.x;`), ["UndeclaredTable"]);
+  const renamed = `${open} ALTER TABLE aux.x RENAME TO y;`;
+  assert.deepEqual(
+    refusals(`${renamed} SELECT c FROM y; ALTER TABLE y RENAME TO z; DROP TABLE z;`),
+    [],
+  );
+  assert.deepEqual(codes(`${renamed} CREATE TABLE aux.y (a);`), ["RelationNameCollision"]);
+  // A temp view follows the rename, as in SQLite.
+  assert.deepEqual(
+    refusals(
+      `${open} CREATE TEMP VIEW v AS SELECT * FROM aux.x; ALTER TABLE aux.x RENAME TO y; ALTER TABLE main.t RENAME TO u; DROP VIEW v;`,
+    ),
+    [],
+  );
+  assert.deepEqual(codes(`${open} CREATE TABLE y AS SELECT * FROM aux.x;`), ["NotModelledYet"]);
+  assert.deepEqual(codes(`${open} CREATE TABLE y AS SELECT c FROM aux.x;`), ["NotModelledYet"]);
+});
+
+test("an unqualified name that resolves nowhere is not modelled while a database is attached", () => {
+  for (const statement of [
+    "SELECT * FROM x",
+    "INSERT INTO x VALUES (1)",
+    "UPDATE x SET a = 1",
+    "DELETE FROM x",
+    "DROP TABLE x",
+    "DROP TABLE IF EXISTS x",
+    "DROP VIEW IF EXISTS x",
+    "DROP INDEX x",
+    "DROP TRIGGER IF EXISTS x",
+    "ALTER TABLE x ADD COLUMN c",
+    "ALTER TABLE x RENAME TO y",
+    "CREATE INDEX i ON x (a)",
+    "CREATE TRIGGER g AFTER INSERT ON x BEGIN SELECT 1; END",
+    "CREATE TEMP TRIGGER g AFTER INSERT ON x BEGIN SELECT 1; END",
+    "ANALYZE x",
+    "REINDEX x",
+  ]) {
+    const found = refusals(`${open} ${statement};`);
+    assert.deepEqual(
+      found.map(({ code }) => code),
+      ["NotModelledYet"],
+      statement,
+    );
+    assert.match(found[0]!.message, /qualify names of attached databases/, statement);
+    const alone = codes(`CREATE TABLE t (a, b); ${statement};`);
+    assert.ok(!alone.includes("NotModelledYet"), statement);
+  }
+  assert.deepEqual(codes("SELECT * FROM x;"), ["UndeclaredTable"]);
+});
+
+test("rollbacks, DETACH and the end of a document cover the unknown part", () => {
+  // Rollback brings back what was dropped or renamed, and forgets the new name.
+  accepted(`ATTACH ':memory:' AS aux; BEGIN; CREATE TABLE aux.y (a); ROLLBACK; DETACH aux;`);
+  assert.deepEqual(
+    refusals(
+      `${open} BEGIN; DROP TABLE aux.x; ALTER TABLE aux.y RENAME TO z; DROP TRIGGER aux.g; ROLLBACK; SELECT * FROM aux.x, aux.y; DROP TRIGGER aux.g; CREATE TABLE aux.z (a);`,
+    ),
+    [],
+  );
+  assert.deepEqual(refusals(`BEGIN; ${aux} DROP TABLE aux.x; ROLLBACK; SELECT * FROM aux.x;`), []);
+  // DETACH forgets the unknown part, and ends the drops.
+  assert.deepEqual(
+    refusals(`${open} DROP TABLE aux.x; DETACH aux; ${aux} SELECT * FROM aux.x;`),
+    [],
+  );
+  assert.deepEqual(codes(`${open} DETACH aux; SELECT * FROM aux.x;`), ["UndeclaredTable"]);
+  for (const statement of ["SELECT * FROM aux.x", "DROP TABLE aux.x", "ALTER TABLE aux.x ADD c"]) {
+    assert.deepEqual(
+      codes(`${open} BEGIN; ${statement}; DETACH aux;`),
+      ["IncompatibleChange"],
+      statement,
+    );
+  }
+  for (const object of [
+    "CREATE TEMP VIEW v AS SELECT * FROM aux.x",
+    "CREATE TEMP TRIGGER g AFTER INSERT ON aux.x BEGIN SELECT 1; END",
+    "CREATE TEMP TRIGGER g AFTER INSERT ON t BEGIN SELECT * FROM aux.x; END",
+  ]) {
+    assert.deepEqual(codes(`${open} ${object}; DETACH aux;`), ["UndeclaredTable"], object);
+    assert.deepEqual(codes(`${open} ${object};`), ["DependentObject"], object);
+  }
+  assert.deepEqual(codes(`${open} SELECT * FROM aux.x;`, "SELECT * FROM aux.x;"), [
+    "UndeclaredTable",
+  ]);
+  assert.deepEqual(model(`${open} CREATE INDEX aux.i ON x (c);`), model("CREATE TABLE t (a, b);"));
+});
+
+const flowsOf = (sql: string) => Effect.runSync(sqliteModel().toDataFlow(parse(sql)));
+const lastFlow = (sql: string) => {
+  const flow = flowsOf(sql).at(-1)!;
+  assert.equal(flow._tag, "DataFlow", sql);
+  return flow as Extract<typeof flow, { _tag: "DataFlow" }>;
+};
+const unseenTable = { catalog: "aux", name: "x" };
+
+test("reads and writes of an unseen table are opaque flows", () => {
+  const select = lastFlow(`${open} SELECT c FROM aux.x;`);
+  assert.deepEqual(select.reads, [{ column: "c", table: unseenTable }]);
+  assert.deepEqual(select.rows, { shape: { _tag: "Opaque" }, sources: [unseenTable] });
+  for (const statement of [
+    "INSERT INTO aux.x VALUES (1)",
+    "INSERT INTO aux.x (c) SELECT a FROM t",
+    "UPDATE aux.x SET c = 1 WHERE d = 2",
+    "DELETE FROM aux.x",
+  ]) {
+    const flow = lastFlow(`${open} ${statement};`);
+    assert.deepEqual(flow.target, unseenTable, statement);
+    assert.equal(flow.rows.shape._tag, "Opaque", statement);
+    assert.equal(flow.mayAbort, true, statement);
+    assert.equal(flow.domains, undefined, statement);
+    assert.notEqual(flow.reads, "every table", statement);
+    assert.deepEqual(flow.sideWrites, [], statement);
+  }
+  const copied = lastFlow(`${open} INSERT INTO t SELECT c, d FROM aux.x;`);
+  assert.deepEqual(
+    copied.assignments.map(({ value }) => value._tag),
+    ["Opaque", "Opaque"],
+  );
+  const fired = lastFlow(
+    `${open} CREATE TRIGGER aux.g AFTER INSERT ON w BEGIN INSERT INTO x VALUES (1); END; INSERT INTO aux.w VALUES (1);`,
+  );
+  assert.deepEqual(fired.sideWrites, [unseenTable]);
+  // The first write of a document takes the lock, a DROP of an unseen table included.
+  assert.ok(
+    flowsOf(`${aux} DROP TABLE aux.x;`)
+      .at(-1)!
+      .costs?.some((item) => item._tag === "Lock"),
+  );
+});
+
+test("core checks accept flows on attached tables, and ask no fit question about one", () => {
+  const before = "CREATE TABLE s (v TEXT);";
+  for (const migration of [
+    "ATTACH '' AS aux; INSERT INTO aux.x SELECT v FROM s; UPDATE aux.x SET c = 1; DELETE FROM aux.x;",
+    "ATTACH '' AS aux; CREATE TABLE aux.w (w INTEGER); INSERT INTO aux.w SELECT v FROM s; UPDATE aux.w SET w = 'x' || w;",
+  ]) {
+    const found = checked(before, migration, dialect.fitGuard);
+    assert.deepEqual([found.fitGuards, found.refusals], [[], []], migration);
+  }
 });

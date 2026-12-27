@@ -44,7 +44,7 @@ import type { Expression } from "./codecs/expression/types.ts";
 import type { FromClause, Query, TableSource } from "./codecs/query/types.ts";
 import { resolveDataStatement } from "./data-resolution.ts";
 import type { Catalog } from "./data-resolution.ts";
-import { statementVerbOption } from "./fit-guard.ts";
+import { attachedOption, statementVerbOption } from "./fit-guard.ts";
 import { indexModel } from "./indexes.ts";
 import { trivia } from "./operators/trivia.ts";
 import { generatedReads } from "./phases.ts";
@@ -91,6 +91,7 @@ export interface DeclaredTable {
 
 /** The replay's structure before a statement applies. Names are folded. */
 export interface StatementStructure {
+  readonly attached: (schema: string) => boolean;
   readonly catalog: Catalog;
   /** The table that CREATE TABLE … AS creates; `undefined` when its columns are not known. */
   readonly created: (statement: CreateTableAs) => DeclaredTable | undefined;
@@ -1193,7 +1194,9 @@ const flowDomains = (
       },
     ];
   }),
-  table: target.model,
+  table: at.attached(target.model.identity.catalog!)
+    ? { ...target.model, options: { ...target.model.options, [attachedOption]: true } }
+    : target.model,
   targets: resolvedColumns(target).map(({ identity, readNullable, type }) => ({
     accepts: {
       // An insert of NULL into the rowid takes the next one.
@@ -1710,7 +1713,7 @@ const sideWrites = (
         // The body of a temporary trigger searches every schema, any other its own.
         const relation = at.catalog.relation(name, own === "temp" ? undefined : own);
         // A view's own triggers write elsewhere.
-        if (relation?.kind !== "table" || relation.schema === undefined) {
+        if (!relation || relation.kind === "view" || relation.schema === undefined) {
           unresolved = true;
           continue;
         }
@@ -1877,8 +1880,10 @@ const ordinaryFlow = (statement: DataStatement, at: StatementStructure): Flow =>
     where !== undefined && feeds
       ? { _tag: "Filtered", condition: { _tag: "OpaqueCondition", reads: every } }
       : filtered(where, reads, modeled);
+  // Nothing tells which rows of a table with unknown columns a statement writes.
+  const hidden = target && at.catalog.relation(target.name, target.catalog)?.kind === "opaque";
   const shaped = (rows: DataFlow["rows"]): DataFlow["rows"] =>
-    unresolved ? { ...rows, shape: { _tag: "Opaque" } } : rows;
+    unresolved || hidden ? { ...rows, shape: { _tag: "Opaque" } } : rows;
   switch (statement._tag) {
     case "Select": {
       return {
@@ -2471,6 +2476,9 @@ const exists = (
   }
 };
 
+const attachedDrop = ({ schema }: { readonly schema?: string }, at: StatementStructure): boolean =>
+  schema !== undefined && at.attached(foldIdentifier(schema));
+
 /** Whether the statement writes to the database, and so needs its write lock. */
 const writes = (statement: Statement, at: StatementStructure): boolean => {
   switch (statement._tag) {
@@ -2503,17 +2511,18 @@ const writes = (statement: Statement, at: StatementStructure): boolean => {
     case "CreateIndex": {
       return !exists("index", statement, at);
     }
+    // A DROP of an attached schema may remove an object that replay cannot see.
     case "DropTable": {
-      return exists("table", statement, at);
+      return attachedDrop(statement, at) || exists("table", statement, at);
     }
     case "DropView": {
-      return exists("view", statement, at);
+      return attachedDrop(statement, at) || exists("view", statement, at);
     }
     case "DropTrigger": {
-      return exists("trigger", statement, at);
+      return attachedDrop(statement, at) || exists("trigger", statement, at);
     }
     case "DropIndex": {
-      return exists("index", statement, at);
+      return attachedDrop(statement, at) || exists("index", statement, at);
     }
     default: {
       return true;

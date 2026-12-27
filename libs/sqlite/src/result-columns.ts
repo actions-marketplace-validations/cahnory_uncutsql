@@ -468,6 +468,10 @@ const columnsOf = (query: Query, structure: TypingStructure) => {
       name: alias ?? folded,
       ...(alias === undefined ? { schema: found.schema } : {}),
     };
+    if (found.kind === "opaque") {
+      // Refused only when a column name or type is needed.
+      return [{ ...base, columns: () => refuse(`the columns of ${name} (not known)`) }];
+    }
     if (found.kind === "view") {
       const { view } = found;
       return [

@@ -110,12 +110,12 @@ Status 2026-12-27: done; planner decisions A to C are in [ADR 0077](../adr/0077-
 Status 2026-12-27: attached schemas replay; the `temp` view probe of `FROM schema.table` is refused by design (ADR 0077 Decisions 5.1 and 5.3).
 
 - [x] `ATTACH expression AS name`: the expression checked and recorded, the name folded; `DuplicateNamespace` for `main`, `temp` and an attached name; the `MAX_ATTACHED` refusal (ADR 0077 Decision 4.1).
-- [ ] The attached schema: its known part (objects the document creates, changes and drops there) and its unknown part, resolved as Decision 4.2 states. The `NotModelledYet` of `attachment` goes.
+- [x] The attached schema: its known part (objects the document creates, changes and drops there) and its unknown part, resolved as Decision 4.2 states. The `NotModelledYet` of `attachment` goes.
 - [x] Statements with `aux.`: `CREATE TABLE`, `INDEX`, `VIEW`, `TRIGGER`, `ALTER TABLE`, `DROP`; the cross-schema rules (an index and a trigger target in the schema of their name, `main` views and triggers cannot read an attached schema, `temp` ones can) (Decision 4.3).
-- [ ] Name resolution through `temp`, `main`, then the attached schemas in attach order (Decision 4.4).
+- [x] Name resolution through `temp`, `main`, then the attached schemas in attach order (Decision 4.4).
 - [x] `DETACH`: the schema and its known part go; `UndeclaredNamespace`, `main` and `temp`, a schema the open transaction read or wrote, or that a `BEGIN IMMEDIATE` or `BEGIN EXCLUSIVE` locks; `temp` objects that read it (Decision 4.5).
 - [x] Rollbacks keep the attachment state and restore the known parts (Decision 4.6).
-- [ ] `ANALYZE aux`, `VACUUM aux`, `PRAGMA aux.name`, and `INSERT`, `UPDATE`, `DELETE` on `aux.` tables, with their data flows (opaque for the unknown part) (Decision 4.7).
+- [x] `ANALYZE aux`, `VACUUM aux`, `PRAGMA aux.name`, and `INSERT`, `UPDATE`, `DELETE` on `aux.` tables, with their data flows (opaque for the unknown part) (Decision 4.7). Status (2026-12-27): done with the unknown part; known attached tables keep their flows and get no fit question.
 - [x] Attachments end with their document, and a `temp` object that still reads an attached schema is refused (`DependentObject`); no attached object reaches the `DatabaseSchema` result (Decisions 4.8, 5.1). Status (2026-12-27): the coverage probe `CREATE VIEW temp.v AS SELECT a FROM aux.x` is refused by design, as ADR 0077 Decision 5.3 says.
 - [x] Harness: the field that replays setup and probe as one document covers setups that leave a database attached (`oneDocument`, or `openTransaction` generalized, as ADR 0077 Decision 5.3 says); the `attached` setup sets it; the native check reads `pragma_database_list`. `pnpm coverage:syntax --check` passes; `apps/syntax-coverage/DEVELOPMENT.md` says so. Status (2026-12-27): done; `openTransaction` is renamed `oneDocument` with no alias, and the SQLite figures are unchanged.
 - [ ] Driver: the `ATTACH` and `DETACH` refusal says that UncutSQL checks the migration but does not run attached databases (Decision 11.1); a driver test per refusal.

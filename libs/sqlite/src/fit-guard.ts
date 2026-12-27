@@ -14,6 +14,9 @@ import type { Affinity } from "./type-change.ts";
 /** The table option under which the flow states the `OR` verb of an `INSERT` or `UPDATE`. */
 export const statementVerbOption = "sqlite:statement OR";
 
+/** The table option under which the flow states that the table is in an attached schema. */
+export const attachedOption = "sqlite:attached";
+
 /** The integers a REAL holds exactly: those from -2^53 to 2^53. */
 const exactReal = 2n ** 53n;
 const exactAsReal = (domain: SemanticValueDomain) =>
@@ -105,6 +108,10 @@ export const fitGuard: NonNullable<Dialect<unknown, unknown>["fitGuard"]> = ({
   source,
   target,
 }: FitGuardRequest) => {
+  // No migration runs on an attached schema, so no fit question is asked about one.
+  if (model?.options[attachedOption]) {
+    return { _tag: "NoGuardNeeded" };
+  }
   const definition = model?.columns.find((item) => item.key === column);
   if (!model || !definition) {
     return { _tag: "NoGuardPossible", coercion: "the column's declaration is not known" };

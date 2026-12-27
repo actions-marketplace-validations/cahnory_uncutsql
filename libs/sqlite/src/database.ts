@@ -350,9 +350,16 @@ const maxAttached = 10;
 
 /** An attached schema (ADR 0077 Decision 4). The object identifies one attachment of the name. */
 interface Attachment {
+  /** The relation names that the document dropped or renamed: no longer of the unknown part. */
+  readonly gone: Set<string>;
+  readonly goneTriggers: Set<string>;
   /** The open transaction read or wrote it, so SQLite refuses its DETACH. */
   locked: boolean;
 }
+
+/** An unqualified name that nothing known has, while a database is attached (Decision 4.4). */
+const unqualifiedRefusal = (what: string) =>
+  `${what} is not declared, and finding it in an attached database is not supported yet: qualify names of attached databases`;
 
 /** Pragmas that read the database of their schema, without one `main` only. */
 const schemaReads: ReadonlySet<string> = new Set([
@@ -417,8 +424,33 @@ const structureBuilder = (
   const attached = new Map<string, Attachment>();
   /** The schemas that were attached and are no longer. */
   const detached = new Set<string>();
+  /** The indexes on the opaque tables, by the table's identity. */
+  const opaqueIndexes = new Map<string, readonly CreateIndex[]>();
   const key = (schema: string, name: string) => JSON.stringify([schema, name]);
   const parts = (identity: string) => JSON.parse(identity) as [schema: string, name: string];
+  /** A relation of an attached schema that is known to exist, with unknown columns. */
+  const isOpaque = (identity: string) => {
+    const kind = relationNames.get(identity);
+    return (
+      kind !== undefined && kind !== "an index" && !tables.has(identity) && !views.has(identity)
+    );
+  };
+  const opaqueKeys = () => [...relationNames.keys()].filter(isOpaque);
+  /** Whether an attached file may have a relation of this folded name that replay cannot see. */
+  const unseen = (schema: string, name: string) => {
+    const attachment = attached.get(schema);
+    return (
+      attachment !== undefined &&
+      !attachment.gone.has(name) &&
+      !relationNames.has(key(schema, name))
+    );
+  };
+  /** A relation that a statement may change although its columns are not known. */
+  const hidden = (schema: string, name: string) =>
+    !name.startsWith("sqlite_") && (unseen(schema, name) || isOpaque(key(schema, name)));
+  /** Whether nothing known has this name, which an attached file may then have. */
+  const elsewhere = (identities: Iterable<string>, name: string) =>
+    attached.size > 0 && ![...identities].some((item) => parts(item)[1] === name);
   const touch = (schema: string | undefined) => {
     const attachment = schema === undefined ? undefined : attached.get(foldIdentifier(schema));
     if (attachment) {
@@ -523,7 +555,7 @@ const structureBuilder = (
       ...validateDatabase({ tables: existing ? [existing.model, model] : [model] }, side),
       ...temporary,
     ];
-    if (kind !== undefined && kind !== "a table") {
+    if (kind !== undefined && (kind !== "a table" || !existing)) {
       diagnostics.push(
         taken("CREATE TABLE", written(statement.schema, statement.name), kind, model.identity),
       );
@@ -642,7 +674,7 @@ const structureBuilder = (
       ...validateDatabase({ tables: [], views: existing ? [existing, model] : [model] }, side),
       ...temporary,
     ];
-    if (kind !== undefined && kind !== "a view") {
+    if (kind !== undefined && (kind !== "a view" || !existing)) {
       diagnostics.push(
         taken("CREATE VIEW", written(statement.schema, statement.name), kind, model.identity),
       );
@@ -653,6 +685,35 @@ const structureBuilder = (
     views.set(identity, { at, model, statement });
     relationNames.set(identity, "a view");
     return applied(statement, id.schema, statement);
+  };
+
+  /** Why CREATE INDEX cannot take the name of `index`, which `kind` may hold already. */
+  const indexNameDiagnostics = (
+    index: CreateIndex,
+    target: string,
+    kind: RelationKind | undefined,
+    table: DiffDiagnostic["table"],
+  ): readonly DiffDiagnostic[] => {
+    const diagnostics: DiffDiagnostic[] = [];
+    if (kind === "a view") {
+      diagnostics.push(taken("CREATE INDEX", target, kind, table));
+    } else if (kind !== undefined) {
+      diagnostics.push({
+        code: "DuplicateIndex",
+        message: `Index ${index.name} conflicts with another table or index in its schema`,
+        side,
+        table,
+      });
+    }
+    if (/^sqlite_/i.test(index.name)) {
+      diagnostics.push({
+        code: "ReservedIndexName",
+        message: "Standalone index names cannot use SQLite's reserved sqlite_ prefix",
+        side,
+        table,
+      });
+    }
+    return diagnostics;
   };
 
   const createIndex = (index: CreateIndex): readonly DiffDiagnostic[] => {
@@ -685,25 +746,40 @@ const structureBuilder = (
     }
     const requested = { catalog: index.schema ?? "main", name: index.table };
     const target = written(index.schema, index.name);
+    if (candidates.length === 0 && schema !== undefined && hidden(schema, tableName)) {
+      if (relationNames.get(key(schema, tableName)) !== "a view") {
+        return createOpaqueIndex(index, schema, tableName);
+      }
+    }
     if (candidates.length === 0) {
-      const view = (named(viewModels()) as DatabaseView[]).some(reachable);
+      const view =
+        (named(viewModels()) as DatabaseView[]).some(reachable) ||
+        (schema !== undefined && relationNames.get(key(schema, tableName)) === "a view");
       const unresolved: FailedName = {
         kind: "relation",
         name: tableName,
         ...(schema === undefined ? {} : { schema }),
       };
       const silent = isFailed(unresolved);
+      const found = search(
+        [...relationNames].filter(([, kind]) => kind !== "an index").map(([item]) => item),
+        tableName,
+        undefined,
+      );
+      const nowhere = schema === undefined && attached.size > 0 && !found.length;
       const reported = refuse(
         [own],
         [
           {
-            code: view ? "WrongObjectKind" : "UndeclaredTable",
+            code: nowhere ? NotModelledYet : view ? "WrongObjectKind" : "UndeclaredTable",
             message: `CREATE INDEX ${target}: ${
-              view
-                ? `${index.table} is a view, not a table`
-                : outside
-                  ? `no such table: ${schema ?? "main"}.${index.table}`
-                  : `table ${written(index.schema, index.table)} is not declared by an earlier statement`
+              nowhere
+                ? unqualifiedRefusal(`table ${index.table}`)
+                : view
+                  ? `${index.table} is a view, not a table`
+                  : outside
+                    ? `no such table: ${schema ?? "main"}.${index.table}`
+                    : `table ${written(index.schema, index.table)} is not declared by an earlier statement`
             }`,
             side,
             table: requested,
@@ -746,24 +822,7 @@ const structureBuilder = (
     const diagnostics: DiffDiagnostic[] = [
       ...validateDatabase({ tables: [{ ...entry.model, indexes: [indexModel(index)] }] }, side),
     ];
-    if (kind === "a view") {
-      diagnostics.push(taken("CREATE INDEX", target, kind, table));
-    } else if (kind !== undefined) {
-      diagnostics.push({
-        code: "DuplicateIndex",
-        message: `Index ${index.name} conflicts with another table or index in its schema`,
-        side,
-        table,
-      });
-    }
-    if (/^sqlite_/i.test(index.name)) {
-      diagnostics.push({
-        code: "ReservedIndexName",
-        message: "Standalone index names cannot use SQLite's reserved sqlite_ prefix",
-        side,
-        table,
-      });
-    }
+    diagnostics.push(...indexNameDiagnostics(index, target, kind, table));
     const undeclared = unresolvedIndexColumns(
       index,
       {
@@ -792,6 +851,40 @@ const structureBuilder = (
     entry.indexes.push(index);
     relationNames.set(identity, "an index");
     return applied(index, catalog, index);
+  };
+
+  /** CREATE INDEX on a table whose columns are not known, which the index shows to exist. */
+  const createOpaqueIndex = (
+    index: CreateIndex,
+    schema: string,
+    tableName: string,
+  ): readonly DiffDiagnostic[] => {
+    const name = foldIdentifier(index.name);
+    const table = { catalog: schema, name: index.table };
+    const tableKey = key(schema, tableName);
+    const identity = key(schema, name);
+    const kind = name === tableName ? "a table" : relationNames.get(identity);
+    const target = written(index.schema, index.name);
+    const existing = opaqueIndexes.get(tableKey) ?? [];
+    if (index.ifNotExists && kind !== undefined) {
+      const found = existing.find((item) => foldIdentifier(item.name) === name);
+      return ifNotExisting(
+        found !== undefined && sameModel(indexModel(found), indexModel(index)),
+        "CREATE INDEX",
+        target,
+        kind,
+        { kind: "relation", name, schema },
+        table,
+      );
+    }
+    const diagnostics = indexNameDiagnostics(index, target, kind, table);
+    if (diagnostics.length) {
+      return refuse([{ kind: "relation", name, schema }], diagnostics);
+    }
+    relationNames.set(tableKey, "a table");
+    relationNames.set(identity, "an index");
+    opaqueIndexes.set(tableKey, [...existing, index]);
+    return applied(index, schema, index);
   };
 
   const relations = (): DatabaseSchema => ({
@@ -836,14 +929,28 @@ const structureBuilder = (
         !attached.has(identity.catalog!) ||
         schema !== undefined ||
         (temporary && identity.catalog === first);
+      // A target whose columns are not known stands in as a relation without them.
+      const scope = targetSchema ?? (attached.has(holder) ? holder : undefined);
+      const stub =
+        scope !== undefined && hidden(scope, targetName)
+          ? { identity: { catalog: scope, name: targetName }, name: trigger.target.name }
+          : undefined;
+      const instead = trigger.timing === "INSTEAD OF";
       const current: DatabaseSchema = {
-        tables: Array.from(tables.values(), (entry) => entry.model).filter(reachable),
-        views: viewModels().filter(reachable),
+        tables: [
+          ...Array.from(tables.values(), (entry) => entry.model).filter(reachable),
+          ...(stub && !instead
+            ? [{ ...stub, columns: [], constraints: [], indexes: [], options: {} }]
+            : []),
+        ],
+        views: [
+          ...viewModels().filter(reachable),
+          ...(stub && instead ? [{ ...stub, query: null }] : []),
+        ],
       };
       const result = yield* Effect.result(triggerModel(trigger, current));
       if (Result.isFailure(result)) {
         // An attached schema holds the target of its own triggers.
-        const scope = targetSchema ?? (attached.has(holder) ? holder : undefined);
         const declared = [...current.tables, ...current.views!].some(
           ({ identity }) =>
             identity.name === targetName && (scope === undefined || identity.catalog === scope),
@@ -862,23 +969,30 @@ const structureBuilder = (
             [{ code: "InvalidTrigger", message: result.failure.message, side, table: requested }],
           );
         }
-        const view = trigger.timing === "INSTEAD OF";
         const unresolved: FailedName = {
           kind: "relation",
           name: targetName,
           ...(scope === undefined ? {} : { schema: scope }),
         };
         const silent = isFailed(unresolved);
-        const noun = view ? "view" : "table";
+        const noun = instead ? "view" : "table";
+        const nowhere =
+          scope === undefined &&
+          elsewhere(
+            [...relationNames].filter(([, kind]) => kind !== "an index").map(([item]) => item),
+            targetName,
+          );
         const reported = refuse(
           [own],
           [
             {
-              code: view ? "UndeclaredView" : "UndeclaredTable",
+              code: nowhere ? NotModelledYet : instead ? "UndeclaredView" : "UndeclaredTable",
               message: `CREATE TRIGGER ${written(trigger.schema, trigger.name)}: ${
-                unreachable
-                  ? `no such ${noun}: ${holder}.${trigger.target.name}`
-                  : `${noun} ${written(trigger.target.schema, trigger.target.name)} is not declared by an earlier statement`
+                nowhere
+                  ? unqualifiedRefusal(`${noun} ${trigger.target.name}`)
+                  : unreachable
+                    ? `no such ${noun}: ${holder}.${trigger.target.name}`
+                    : `${noun} ${written(trigger.target.schema, trigger.target.name)} is not declared by an earlier statement`
               }`,
               side,
               table: requested,
@@ -910,13 +1024,21 @@ const structureBuilder = (
         return refuse([{ kind: "trigger", name, schema: model.identity.catalog }], diagnostics);
       }
       triggers.set(identity, { at, model, statement: trigger });
+      if (stub) {
+        relationNames.set(key(scope!, targetName), instead ? "a view" : "a table");
+      }
       return [];
     });
 
-  /** Removes a relation from its name space, remembering it for the references to it. */
-  const release = (identity: string) => {
-    dropped.set(identity, relationNames.get(identity)!);
+  /**
+   * Removes a relation from its name space, remembering it for the references to it. `kind` is
+   * that of a relation of the unknown part, which has no name yet.
+   */
+  const release = (identity: string, kind = relationNames.get(identity)!) => {
+    const [schema, name] = parts(identity);
+    dropped.set(identity, kind);
     relationNames.delete(identity);
+    attached.get(schema)?.gone.add(name);
   };
 
   const remove = (kind: ObjectKind, identity: string) => {
@@ -926,6 +1048,14 @@ const structureBuilder = (
       return;
     }
     if (kind === "an index") {
+      for (const [table, indexes] of opaqueIndexes) {
+        if (parts(table)[0] === schema) {
+          opaqueIndexes.set(
+            table,
+            indexes.filter((index) => foldIdentifier(index.name) !== name),
+          );
+        }
+      }
       for (const { indexes, model } of tables.values()) {
         const position = indexes.findIndex((index) => foldIdentifier(index.name) === name);
         if (model.identity.catalog === schema && position >= 0) {
@@ -933,9 +1063,10 @@ const structureBuilder = (
         }
       }
     } else {
-      for (const index of tables.get(identity)?.indexes ?? []) {
+      for (const index of tables.get(identity)?.indexes ?? opaqueIndexes.get(identity) ?? []) {
         release(key(schema, foldIdentifier(index.name)));
       }
+      opaqueIndexes.delete(identity);
       tables.delete(identity);
       views.delete(identity);
       // SQLite drops the triggers on a table or view with it, `temp` triggers included.
@@ -1006,6 +1137,31 @@ const structureBuilder = (
     if (found === undefined && schema === undefined && statement.ifExists) {
       touchAll();
     }
+    // The unknown part of an attached schema may have the object (Decision 4.2).
+    const unknown = () => {
+      if (schema === undefined || found !== undefined || name.startsWith("sqlite_")) {
+        return false;
+      }
+      if (kind !== "a trigger") {
+        return unseen(schema, name);
+      }
+      const attachment = attached.get(schema);
+      return attachment !== undefined && !attachment.goneTriggers.has(name);
+    };
+    if (unknown()) {
+      if (kind === "a trigger") {
+        attached.get(schema!)!.goneTriggers.add(name);
+      } else {
+        release(key(schema!, name), kind);
+      }
+      return [];
+    }
+    if (found === undefined && schema === undefined && attached.size) {
+      return fail(
+        NotModelledYet,
+        unqualifiedRefusal(`${kind.slice(kind.indexOf(" ") + 1)} ${target}`),
+      );
+    }
     if (found !== undefined) {
       const identity = key(found, name);
       const actual = among.get(identity)!;
@@ -1013,6 +1169,9 @@ const structureBuilder = (
         return wrong(actual, found);
       }
       remove(kind, identity);
+      if (kind === "a trigger") {
+        attached.get(found)?.goneTriggers.add(name);
+      }
       return [];
     }
     // As in SQLite, IF EXISTS accepts a name that the lookup of this DROP does not find.
@@ -1028,14 +1187,21 @@ const structureBuilder = (
     return fail(code, `${kind.slice(kind.indexOf(" ") + 1)} ${target} is not declared`);
   };
 
-  /** The table that an ALTER TABLE names, or the diagnostics of a name that denotes none. */
+  /**
+   * The table that an ALTER TABLE names, or the diagnostics of a name that denotes none. A table
+   * whose columns are not known has no entry: it takes every change, with no diagnostic.
+   */
   const altered = (
     statement: AlterTableStatement,
     verb: string,
     own: readonly FailedName[],
   ):
     | { readonly diagnostics: readonly DiffDiagnostic[] }
-    | { readonly entry: TableEntry; readonly identity: string; readonly schema: string } => {
+    | {
+        readonly entry: TableEntry | undefined;
+        readonly identity: string;
+        readonly schema: string;
+      } => {
     const name = foldIdentifier(statement.name);
     const schema = statement.schema === undefined ? undefined : foldIdentifier(statement.schema);
     const source: FailedName = {
@@ -1072,17 +1238,24 @@ const structureBuilder = (
     if (found !== undefined) {
       const identity = key(found, name);
       const entry = tables.get(identity);
-      return entry
+      return entry || relationNames.get(identity) === "a table"
         ? { entry, identity, schema: found }
         : fail("WrongObjectKind", `${statement.name} is a view, not a table`, found);
     }
+    if (schema !== undefined && hidden(schema, name)) {
+      touch(schema);
+      return { entry: undefined, identity: key(schema, name), schema };
+    }
     const [index] = search(relationNames.keys(), name, schema);
-    return index === undefined
-      ? fail(
+    if (index !== undefined) {
+      return fail("WrongObjectKind", `${statement.name} is an index, not a table`, index);
+    }
+    return schema === undefined && attached.size
+      ? fail(NotModelledYet, unqualifiedRefusal(`table ${statement.name}`))
+      : fail(
           "UndeclaredTable",
           `table ${written(statement.schema, statement.name)} is not declared by an earlier statement`,
-        )
-      : fail("WrongObjectKind", `${statement.name} is an index, not a table`, index);
+        );
   };
 
   const addColumn = (statement: AlterTableAddColumn, at: number): readonly DiffDiagnostic[] => {
@@ -1093,6 +1266,9 @@ const structureBuilder = (
       return target.diagnostics;
     }
     const { entry, identity, schema } = target;
+    if (!entry) {
+      return [];
+    }
     const next: CreateTable = { ...entry.statement, columns: [...entry.statement.columns, column] };
     const model = tableModel(next, tableOptions);
     const columnKey = foldIdentifier(column.name);
@@ -1194,7 +1370,7 @@ const structureBuilder = (
         return [item, { ...entry, model, statement }] as const;
       }),
     );
-    const names = new Map(relationNames);
+    const names = new Map<string, RelationKind>(relationNames);
     names.delete(identity);
     names.set(next, "a table");
     return { names, next, tables: nextTables, triggers: nextTriggers, views: nextViews };
@@ -1231,6 +1407,7 @@ const structureBuilder = (
         // SQLite's own tables and table-valued pragmas are not declared by statements.
         return (
           !/^(?:sqlite_|pragma_)/.test(item.name) &&
+          !(scope !== undefined && unseen(scope, item.name)) &&
           ![...names].some(([identity, kind]) => {
             const [found, name] = parts(identity);
             return (
@@ -1263,7 +1440,7 @@ const structureBuilder = (
     }
     const { identity, schema } = target;
     const source: FailedName = { kind: "relation", name: foldIdentifier(statement.name), schema };
-    const table = { catalog: schema, name: target.entry.model.name };
+    const table = { catalog: schema, name: target.entry?.model.name ?? statement.name };
     const fail = (code: string, reason: string) =>
       refuse([source, { ...own, schema }], [{ code, message: `${verb}: ${reason}`, side, table }]);
     const kind = relationNames.get(key(schema, to));
@@ -1294,12 +1471,20 @@ const structureBuilder = (
       );
       return silent ? [] : reported;
     }
-    release(identity);
+    const indexes = opaqueIndexes.get(identity);
+    release(identity, "a table");
     relationNames.set(after.next, "a table");
     replace(tables, after.tables);
     replace(views, after.views);
     replace(triggers, after.triggers);
-    const renamedEntry = tables.get(after.next)!;
+    if (indexes) {
+      opaqueIndexes.delete(identity);
+      opaqueIndexes.set(after.next, indexes);
+    }
+    const renamedEntry = tables.get(after.next);
+    if (!renamedEntry) {
+      return [];
+    }
     if (autoincrement(renamedEntry.statement)) {
       sequenced.add(schema);
     }
@@ -1419,6 +1604,9 @@ const structureBuilder = (
       return target.diagnostics;
     }
     const { entry, identity, schema } = target;
+    if (!entry) {
+      return [];
+    }
     const column = foldIdentifier(statement.column);
     const name = foldIdentifier(statement.name);
     const table = { catalog: schema, name: entry.model.name };
@@ -1474,6 +1662,9 @@ const structureBuilder = (
       return target.diagnostics;
     }
     const { entry, identity, schema } = target;
+    if (!entry) {
+      return [];
+    }
     const result = alterConstraints(entry.statement, statement, schema, hasRowid(entry.statement));
     if ("refusals" in result) {
       const source: FailedName = { kind: "relation", name: foldIdentifier(statement.name), schema };
@@ -1506,6 +1697,9 @@ const structureBuilder = (
       return target.diagnostics;
     }
     const { entry, identity, schema } = target;
+    if (!entry) {
+      return [];
+    }
     const from = foldIdentifier(statement.column);
     const to = foldIdentifier(statement.newColumn);
     const name = foldIdentifier(statement.name);
@@ -1635,6 +1829,8 @@ const structureBuilder = (
         const id = `${reference.kind} ${scope} ${reference.name}`;
         if (
           gone === undefined ||
+          // A schema attached again has an unknown part again.
+          (scope !== undefined && unseen(scope, reference.name)) ||
           present.some(([, kind]) => wanted.includes(kind)) ||
           reported.has(id) ||
           isFailed({
@@ -1761,16 +1957,29 @@ const structureBuilder = (
   const catalogOf = (tableEntries: typeof tables, viewEntries: typeof views): Catalog => ({
     hasIndex: (name, schema) => relationNames.get(key(schema, name)) === "an index",
     relation: (name, schema) => {
-      const [found] = search([...tableEntries.keys(), ...viewEntries.keys()], name, schema);
+      const [found] = search(
+        [...tableEntries.keys(), ...viewEntries.keys(), ...opaqueKeys()],
+        name,
+        schema,
+      );
       if (found === undefined) {
-        return systemRelation(name, schema);
+        return (
+          systemRelation(name, schema) ??
+          (schema !== undefined && unseen(schema, name)
+            ? { columns: undefined, kind: "opaque", schema }
+            : undefined)
+        );
       }
       const identity = key(found, name);
       const view = viewEntries.get(identity);
       if (view) {
         return { kind: "view", schema: found, view: view.statement };
       }
-      const { model, statement } = tableEntries.get(identity)!;
+      const entry = tableEntries.get(identity);
+      if (!entry) {
+        return { columns: undefined, kind: "opaque", schema: found };
+      }
+      const { model, statement } = entry;
       return {
         columns: model.columns.map((column) => column.key),
         kind: "table",
@@ -1795,7 +2004,7 @@ const structureBuilder = (
     const affected = read.some((item) => isFailed({ kind: "relation", ...item }));
     const reported: DiffDiagnostic[] = [];
     const missing: FailedName[] = [];
-    for (const { code, column, message, owner, relation } of failures) {
+    for (const { code, column, message, owner, relation, unqualified } of failures) {
       const name: FailedName | undefined = relation && { kind: "relation", ...relation };
       if (name === undefined ? affected : isFailed(name)) {
         continue;
@@ -1804,9 +2013,10 @@ const structureBuilder = (
         missing.push(name);
       }
       const { name: table, schema = "main" } = relation ?? target;
+      const hiddenElsewhere = unqualified !== undefined && attached.size > 0;
       reported.push({
-        code,
-        message,
+        code: hiddenElsewhere ? NotModelledYet : code,
+        message: hiddenElsewhere ? unqualifiedRefusal(unqualified) : message,
         side,
         table: { catalog: schema, name: table },
         ...(column === undefined ? {} : { column }),
@@ -1918,7 +2128,7 @@ const structureBuilder = (
     ) {
       return fail("DuplicateNamespace", `database ${name} is already in use`);
     }
-    attached.set(schema, { locked: false });
+    attached.set(schema, { gone: new Set(), goneTriggers: new Set(), locked: false });
     detached.delete(schema);
     return [];
   };
@@ -1929,7 +2139,7 @@ const structureBuilder = (
     for (const identity of [...relationNames.keys()].filter(own)) {
       release(identity);
     }
-    for (const entries of [tables, views, triggers]) {
+    for (const entries of [tables, views, triggers, opaqueIndexes]) {
       for (const identity of [...entries.keys()].filter(own)) {
         entries.delete(identity);
       }
@@ -1944,6 +2154,21 @@ const structureBuilder = (
     purge(schema);
   };
 
+  /** The names that the `temp` views and triggers read, their targets included. */
+  const temporaryReferences = (): readonly NameReference[] => [
+    ...[...views.values()].flatMap(({ model, statement }) =>
+      model.identity.catalog === "temp" ? viewReferences(statement) : [],
+    ),
+    ...[...triggers.values()].flatMap(({ model, statement }) =>
+      model.identity.catalog === "temp"
+        ? [
+            { kind: "relation" as const, name: model.target.name, schema: model.target.catalog! },
+            ...triggerReferences(statement),
+          ]
+        : [],
+    ),
+  ];
+
   const detachStatement = ({ name }: Detach): readonly DiffDiagnostic[] => {
     const schema = foldIdentifier(name);
     const fail = (code: string, reason: string) => connectionRefusal(code, "DETACH", name, reason);
@@ -1956,6 +2181,16 @@ const structureBuilder = (
     }
     if (attachment.locked) {
       return fail("IncompatibleChange", `database ${name} is locked`);
+    }
+    // What `temp` reads of the unknown part is gone as the known objects are.
+    for (const reference of temporaryReferences()) {
+      if (
+        reference.schema === schema &&
+        !/^(?:sqlite_|pragma_)/.test(reference.name) &&
+        unseen(schema, reference.name)
+      ) {
+        dropped.set(key(schema, reference.name), "a table");
+      }
     }
     detach(schema);
     return [];
@@ -2110,12 +2345,17 @@ const structureBuilder = (
       return [];
     }
     const target = written(reference.schema, reference.name);
+    const nowhere = schema === undefined && attached.size > 0;
     return refuse(
       [{ kind: "relation", name, ...(schema === undefined ? {} : { schema }) }],
       [
         {
-          code: "UndeclaredTable",
-          message: `${verb} ${target}: table or index ${target} is not declared`,
+          code: nowhere ? NotModelledYet : "UndeclaredTable",
+          message: `${verb} ${target}: ${
+            nowhere
+              ? unqualifiedRefusal(`table or index ${target}`)
+              : `table or index ${target} is not declared`
+          }`,
           side,
           table: { catalog: reference.schema ?? "main", name: reference.name },
         },
@@ -2308,15 +2548,26 @@ const structureBuilder = (
     const saved = {
       dropped: new Map(dropped),
       failed: [...failed],
+      opaqueIndexes: new Map(opaqueIndexes),
       relationNames: new Map(relationNames),
       sequenced: [...sequenced],
       tables: copied(tables),
       triggers: new Map(triggers),
       views: new Map(views),
     };
-    const attachments = new Map(attached);
+    const attachments = new Map(
+      Array.from(attached, ([schema, attachment]) => [
+        schema,
+        {
+          attachment,
+          gone: [...attachment.gone],
+          goneTriggers: [...attachment.goneTriggers],
+        },
+      ]),
+    );
     return () => {
       replace(dropped, saved.dropped);
+      replace(opaqueIndexes, saved.opaqueIndexes);
       replace(relationNames, saved.relationNames);
       replace(tables, copied(saved.tables));
       replace(triggers, saved.triggers);
@@ -2327,9 +2578,22 @@ const structureBuilder = (
         sequenced.add(schema);
       }
       // A schema detached since does not come back with its objects.
-      for (const [schema, attachment] of attachments) {
+      for (const [schema, { attachment }] of attachments) {
         if (attached.get(schema) !== attachment) {
           purge(schema);
+        }
+      }
+      // What was dropped of an unknown part since is back, also in a schema attached since.
+      for (const [schema, attachment] of attached) {
+        const before = attachments.get(schema);
+        const known = before?.attachment === attachment ? before : undefined;
+        attachment.gone.clear();
+        attachment.goneTriggers.clear();
+        for (const name of known?.gone ?? []) {
+          attachment.gone.add(name);
+        }
+        for (const name of known?.goneTriggers ?? []) {
+          attachment.goneTriggers.add(name);
         }
       }
     };
@@ -2344,6 +2608,7 @@ const structureBuilder = (
 
   return {
     apply,
+    attached: (schema: string) => attached.has(schema),
     catalog,
     created,
     database,

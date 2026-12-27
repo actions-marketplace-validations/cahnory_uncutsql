@@ -22,6 +22,8 @@ import { foldIdentifier } from "./schema-identity.ts";
 
 /** A table, view or system relation, as a statement reads it. Names are folded. */
 export type Relation =
+  /** Its columns are not known: any column name resolves, `rowid` included. */
+  | { readonly columns: undefined; readonly kind: "opaque"; readonly schema: string }
   | {
       readonly columns: readonly string[];
       readonly kind: "table";
@@ -46,6 +48,8 @@ interface ResolutionFailure {
   readonly owner?: { readonly name: string; readonly schema?: string };
   /** Absent for a column. */
   readonly relation?: { readonly name: string; readonly schema?: string };
+  /** A relation named without a schema that no known schema has: an attached one may. */
+  readonly unqualified?: string;
 }
 
 /** What a data statement reads and writes, from the relations the resolver found. */
@@ -373,6 +377,7 @@ const resolver = (
         code: "UndeclaredTable",
         message: `${env.verb}: table ${written(schema, name)} is not declared`,
         relation: requested,
+        ...(scope === undefined ? { unqualified: `${env.verb}: table ${name}` } : {}),
       });
       return undefined;
     }
@@ -382,22 +387,13 @@ const resolver = (
     }
     return {
       ...own,
-      source:
-        found.kind === "table"
-          ? {
-              columns: found.columns,
-              name: folded,
-              rowid: found.rowid,
-              table: { name: folded, ...own },
-              ...own,
-            }
-          : {
-              columns: view(found.view, found.schema, env),
-              name: folded,
-              rowid: false,
-              table: { name: folded, ...own },
-              ...own,
-            },
+      source: {
+        columns: found.kind === "view" ? view(found.view, found.schema, env) : found.columns,
+        name: folded,
+        rowid: found.kind === "table" && found.rowid,
+        table: { name: folded, ...own },
+        ...own,
+      },
       view: found.kind === "view",
     };
   };
