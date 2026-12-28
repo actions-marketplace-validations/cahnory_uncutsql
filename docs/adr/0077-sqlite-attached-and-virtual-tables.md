@@ -188,6 +188,7 @@ The FTS5 options of the table below are accepted by SQLite 3.54.1 and by 3.50.4 
 1. **Every section of the SQLite report reads 100% parsed and 100% modelled** (refused by design included), with no defect, no probe not modelled yet and no probe blocked by setup.
 2. **Headline:** 100% parsed and 100% modelled (431 forms, 855 probes), plus this roadmap's rejection probes.
 3. **D1 and libSQL** inherit the model (Context). Their drivers keep refusing `ATTACH` and `DETACH`. A module their engine does not ship fails at apply, atomically; their READMEs list the modules they ship as a known limit, and the libSQL native tests cover one FTS5 and one R*Tree table.
+4. **Final figures** (2026-12-28, SQLite 3.54.1, [report](../syntax-coverage/sqlite.md)): 431 forms, all covered; 855 of 855 probes parse; 100% modelled (849 modelled, 6 refused by design, 0 not modelled yet, 0 blocked by setup, 0 defects); the dialect refuses 102 of 102 rejection probes. In the `ATTACH`, `DETACH` and `CREATE VIRTUAL TABLE` areas of `libs/sqlite/src`, `NotModelledYet` covers only limits of Decision 13.2: an unqualified name that resolves nowhere while a database is attached, an index on a shadow table, and a table constraint among `geopoly` arguments.
 
 ## Code this relies on
 
