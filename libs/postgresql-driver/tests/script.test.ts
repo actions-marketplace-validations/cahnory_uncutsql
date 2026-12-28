@@ -7,6 +7,7 @@ import { Effect } from "effect";
 import { scriptBody, splitScript } from "@uncutsql/postgresql-driver";
 
 import { excerpt, parseScript, transactionalStep } from "../src/script.ts";
+import { replayedModel } from "./migrations.ts";
 
 const split = (sql: string) => Effect.runSync(splitScript(sql)).map(({ sql }) => sql);
 const body = (sql: string) => Effect.runSync(scriptBody(sql));
@@ -276,7 +277,7 @@ test("the allowlist accepts the forms of Decision 3 and the guard forms of Decis
   );
 });
 
-test("the allowlist accepts types, domains and collations and refuses PREPARE (ADR 0046 Decision 2.1)", () => {
+test("the body accepts types, domains and collations (ADR 0046 Decision 2.1)", () => {
   const accepted = [
     'CREATE TYPE app.pair AS (a integer, b text COLLATE "C")',
     "CREATE TYPE app.span AS RANGE (subtype = integer)",
@@ -295,17 +296,9 @@ test("the allowlist accepts types, domains and collations and refuses PREPARE (A
     body(wrap(...accepted.map((statement) => `${statement};`))).map(({ sql }) => sql),
     accepted,
   );
-  for (const statement of [
-    "PREPARE p AS SELECT 1",
-    "PREPARE p (integer) AS INSERT INTO app.t VALUES ($1)",
-    "EXECUTE p",
-    "DEALLOCATE p",
-  ]) {
-    assert.match(failure(wrap(`${statement};`)), /not allowed in a migration/, statement);
-  }
 });
 
-test("the allowlist accepts procedures and routines, keeps BEGIN ATOMIC bodies whole and refuses CALL, DO and EXECUTE (ADR 0061 Decision 7)", () => {
+test("the allowlist accepts procedures and routines, keeps BEGIN ATOMIC bodies whole and refuses CALL and DO (ADR 0061 Decision 7)", () => {
   const accepted = [
     "CREATE PROCEDURE app.p(v integer) LANGUAGE sql AS $$ SELECT v $$",
     "CREATE OR REPLACE PROCEDURE app.p(v integer) LANGUAGE sql AS $$ SELECT v $$",
@@ -326,8 +319,8 @@ test("the allowlist accepts procedures and routines, keeps BEGIN ATOMIC bodies w
     body(wrap(...accepted.map((statement) => `${statement};`))).map(({ sql }) => sql),
     accepted,
   );
-  for (const statement of ["CALL app.p(1)", "DO $$ BEGIN NULL; END $$", "EXECUTE p"]) {
-    assert.match(failure(wrap(`${statement};`)), /not allowed in a migration/, statement);
+  for (const statement of ["CALL app.p(1)", "DO $$ BEGIN NULL; END $$"]) {
+    assert.match(failure(wrap(`${statement};`)), /write the statements directly/, statement);
   }
 });
 
@@ -420,7 +413,6 @@ test("the allowlist accepts aggregates, event triggers, rules, policies, OR REPL
     "ALTER POLICY p ON app.account RENAME TO p2",
     "DROP POLICY p2 ON app.account",
     "CREATE OR REPLACE TRIGGER t BEFORE INSERT ON app.account FOR EACH ROW EXECUTE FUNCTION app.f()",
-    "CREATE OR REPLACE CONSTRAINT TRIGGER c AFTER INSERT ON app.account FOR EACH ROW EXECUTE FUNCTION app.f()",
     "CREATE TEMPORARY SEQUENCE s",
     "CREATE TEMP SEQUENCE s START WITH 2",
     "CREATE GLOBAL TEMPORARY SEQUENCE s",
@@ -499,51 +491,200 @@ test("the allowlist takes every form family of the role, privilege and default p
   );
 });
 
-test("the allowlist refuses every other statement", () => {
+/** One statement of each form of ADR 0075 Decision 13.2 that the body runs. */
+const bodyForms = [
+  "SAVEPOINT a",
+  "RELEASE SAVEPOINT a",
+  "ROLLBACK TO SAVEPOINT a",
+  "SET CONSTRAINTS ALL DEFERRED",
+  "SET LOCAL search_path TO app, public",
+  "SET LOCAL lock_timeout = 0",
+  "SET LOCAL work_mem TO DEFAULT",
+  "SET LOCAL TIME ZONE 'UTC'",
+  "SET LOCAL transaction_timeout = '5min'",
+  "SELECT set_config('transaction_timeout', '5min', true)",
+  "SHOW work_mem",
+  "SHOW ALL",
+  "PREPARE p AS SELECT 1",
+  "PREPARE p (integer) AS INSERT INTO app.t VALUES ($1)",
+  "EXECUTE p",
+  "DEALLOCATE p",
+  "DEALLOCATE ALL",
+  "DECLARE c CURSOR FOR SELECT a FROM app.t FOR UPDATE",
+  "DECLARE c CURSOR WITHOUT HOLD FOR SELECT 1",
+  "FETCH NEXT FROM c",
+  "MOVE FORWARD 2 IN c",
+  "UPDATE app.t SET a = 1 WHERE CURRENT OF c",
+  "DELETE FROM app.t WHERE CURRENT OF c",
+  "CLOSE c",
+  "CLOSE ALL",
+  "NOTIFY channel, 'payload'",
+  "LOCK TABLE app.account",
+  "LOCK app.account",
+  "LOCK ONLY app.account IN SHARE MODE NOWAIT",
+  "EXPLAIN SELECT 1",
+  "EXPLAIN ANALYZE DELETE FROM app.t",
+  "EXPLAIN (ANALYZE, FORMAT JSON) EXECUTE p",
+  "ANALYZE",
+  "ANALYZE app.t",
+  "CLUSTER app.t",
+  "CLUSTER app.t USING i",
+  "REINDEX INDEX app.i",
+  "REINDEX (VERBOSE) TABLE app.t",
+  "REINDEX (CONCURRENTLY false) INDEX app.i",
+  "DROP SUBSCRIPTION s",
+  "DROP SUBSCRIPTION IF EXISTS s CASCADE",
+  "SELECT set_config('app.x', 'v', true)",
+  "SELECT set_config('search_path', 'app', true)",
+  "SELECT set_config('app.x', v, true) FROM app.t",
+  "PREPARE p AS SELECT set_config('app.x', 'v', true)",
+];
+
+test("the body runs every form ADR 0075 Decision 13.2 marks body", () => {
+  assert.deepEqual(
+    body(wrap(...bodyForms.map((statement) => `${statement};`))).map(({ sql }) => sql),
+    bodyForms,
+  );
+});
+
+const owned = /the driver owns the transaction/;
+const modes = /the driver runs the migration READ COMMITTED, read-write/;
+const twoPhase = /two-phase commit hands the migration's outcome to another session/;
+const session = /a session setting outlives the transaction: write SET LOCAL: /;
+const reset = /a session setting outlives the transaction: write SET LOCAL name TO DEFAULT/;
+const encoding = /the driver sends and reads UTF-8/;
+const connection = /session state of the driver's connection/;
+const copy =
+  /write INSERT \.\.\. VALUES or INSERT \.\.\. SELECT; for pg_dump output, use --inserts/;
+const role = /changes the role of the later statements, and a migration runs as one role/;
+const block = (form: string, remedy = "") =>
+  new RegExp(`: ${form.replaceAll(".", "\\.")} cannot run in a transaction block: ${remedy}`);
+const direct = /write the statements directly/;
+const large = /large objects are outside the managed schema/;
+const external = /DECLARE EXTERNAL declares an object to replay/;
+
+const refusedForms: readonly (readonly [string, RegExp])[] = [
+  ["BEGIN", owned],
+  ["BEGIN ISOLATION LEVEL SERIALIZABLE", owned],
+  ["START TRANSACTION", owned],
+  ["COMMIT WORK", owned],
+  ["END", owned],
+  ["COMMIT AND CHAIN", owned],
+  ["ROLLBACK", owned],
+  ["ABORT AND CHAIN", owned],
+  ["SET TRANSACTION READ ONLY", modes],
+  ["SET SESSION CHARACTERISTICS AS TRANSACTION READ ONLY", modes],
+  ["SET LOCAL transaction_isolation = 'serializable'", modes],
+  ["SET LOCAL default_transaction_read_only = on", modes],
+  ["SET default_transaction_read_only = on", modes],
+  ["RESET transaction_isolation", modes],
+  ["PREPARE TRANSACTION 'gid'", twoPhase],
+  ["COMMIT PREPARED 'gid'", twoPhase],
+  ["ROLLBACK PREPARED 'gid'", twoPhase],
+  ["SET work_mem = 1", session],
+  ["SET SESSION search_path = app", session],
+  ["SET transaction_timeout = '5min'", session],
+  ["RESET transaction_timeout", reset],
+  ["SET TIME ZONE 'UTC'", session],
+  ["RESET work_mem", reset],
+  ["RESET ALL", reset],
+  ["SET LOCAL NAMES 'LATIN1'", encoding],
+  ["SET LOCAL client_encoding = 'LATIN1'", encoding],
+  ["DECLARE c CURSOR WITH HOLD FOR SELECT 1", /remove WITH HOLD/],
+  ["LISTEN channel", connection],
+  ["UNLISTEN *", connection],
+  ["LOAD 'auto_explain'", connection],
+  ["DISCARD ALL", connection],
+  ["DISCARD PLANS", connection],
+  ["DISCARD SEQUENCES", connection],
+  ["DISCARD TEMP", connection],
+  ["COPY app.account FROM STDIN", copy],
+  ["COPY app.account TO '/tmp/account'", copy],
+  ["COPY (SELECT 1) TO STDOUT", copy],
+  ["COPY app.account FROM PROGRAM 'cat'", copy],
+  ["CHECKPOINT", /it acts on the whole server|acts on the whole server/],
+  ["VACUUM", block("VACUUM")],
+  ["VACUUM app.account", block("VACUUM")],
+  ["CLUSTER", block("CLUSTER without a table")],
+  ["REINDEX SCHEMA app", block("REINDEX SCHEMA")],
+  ["REINDEX DATABASE d", block("REINDEX DATABASE")],
+  ["REINDEX SYSTEM", block("REINDEX SYSTEM")],
+  ["REINDEX INDEX CONCURRENTLY app.i", block("REINDEX ... CONCURRENTLY", "write it after COMMIT")],
+  [
+    "REINDEX (CONCURRENTLY) TABLE app.t",
+    block("REINDEX ... CONCURRENTLY", "write it after COMMIT"),
+  ],
+  ["REINDEX SYSTEM CONCURRENTLY", /cannot reindex system catalogs concurrently/],
+  ["CREATE INDEX CONCURRENTLY i ON app.account (name)", block("CREATE INDEX CONCURRENTLY")],
+  ["CREATE UNIQUE INDEX CONCURRENTLY i ON app.t (a)", block("CREATE INDEX CONCURRENTLY")],
+  ["DROP INDEX CONCURRENTLY IF EXISTS app.i", block("DROP INDEX CONCURRENTLY")],
+  ["DO $$ BEGIN END $$", direct],
+  ["CALL app.proc()", direct],
+  ["IMPORT FOREIGN SCHEMA remote FROM SERVER s INTO app", /write CREATE FOREIGN TABLE/],
+  ["ALTER LARGE OBJECT 1 OWNER TO a", large],
+  ["COMMENT ON LARGE OBJECT 1 IS 'x'", large],
+  ["SECURITY LABEL ON LARGE OBJECT 1 IS 'x'", large],
+  ["DECLARE EXTERNAL ROLE r", external],
+  ["SELECT set_config('app.x', 'v', false)", session],
+  ["SELECT set_config('app.x', v, false) FROM app.t", session],
+  ["SELECT set_config('app.x', 'v', v) FROM app.t", session],
+  ["SELECT set_config('role', 'r', true)", role],
+  ["SELECT set_config('session_authorization', 'r', true)", role],
+  ["SELECT set_config('transaction_read_only', 'on', true)", modes],
+  ["SELECT set_config('default_transaction_read_only', 'on', false)", modes],
+  ["SELECT set_config('client_encoding', 'LATIN1', true)", encoding],
+  ["INSERT INTO app.t SELECT set_config('app.x', 'v', false)", session],
+  ["DECLARE c CURSOR FOR SELECT set_config('app.x', 'v', false)", session],
+];
+
+test("the body refuses every other form, naming the statement and why", () => {
+  for (const [statement, reason] of refusedForms) {
+    const message = failure(wrap("SELECT 1;", `${statement};`));
+    assert.match(message, /^Invalid migration script: statement 3 is not allowed in a migration: /);
+    assert.match(message, reason, statement);
+    assert.ok(message.endsWith(`: ${excerpt(statement)}`), message);
+  }
+});
+
+test("EXPLAIN and PREPARE have the outcome of the statement they hold", () => {
+  for (const [statement, reason] of [
+    ["EXPLAIN SELECT set_config('app.x', 'v', false)", session],
+    ["EXPLAIN ANALYZE SELECT set_config('role', 'r', true)", role],
+    ["EXPLAIN DECLARE c CURSOR WITH HOLD FOR SELECT 1", /remove WITH HOLD/],
+    [
+      "EXPLAIN ANALYZE CREATE MATERIALIZED VIEW app.v AS SELECT set_config('app.x', 'v', false)",
+      session,
+    ],
+    ["PREPARE p AS SELECT set_config('app.x', 'v', false)", session],
+    ["EXPLAIN ANALYZE CREATE TABLE app.t AS SELECT set_config('app.x', 'v', false)", session],
+  ] as const) {
+    assert.match(failure(wrap(`${statement};`)), reason, statement);
+  }
+});
+
+test("a statement the dialect cannot read is refused without the parser's message or a password", () => {
   for (const statement of [
-    "SECURITY LABEL ON LARGE OBJECT 1 IS 'x'",
-    "COMMENT ON LARGE OBJECT 1 IS 'x'",
-    "ALTER LARGE OBJECT 1 OWNER TO a",
-    "COMMENT ON FOREIGN app.t IS 'x'",
-    "COMMENT ON TEXT SEARCH app.t IS 'x'",
-    "COMMENT ON ACCESS app.t IS 'x'",
-    "COMMENT ON MATERIALIZED TABLE app.t IS 'x'",
-    "COMMENT ON EVENT app.e IS 'x'",
-    "COMMENT ON \"TABLE\" app.t IS 'x'",
-    "BEGIN",
-    "ROLLBACK",
-    "START TRANSACTION",
-    "SAVEPOINT a",
-    "RELEASE SAVEPOINT a",
-    "SET search_path = app",
-    "SET LOCAL lock_timeout = 0",
-    "RESET ALL",
-    "DO $$ BEGIN END $$",
-    "COPY app.account FROM STDIN",
-    "CALL app.proc()",
-    "CREATE INDEX CONCURRENTLY i ON app.account (name)",
-    "CREATE UNIQUE INDEX CONCURRENTLY i ON app.account (name)",
-    "DROP INDEX CONCURRENTLY app.i",
-    "PREPARE p AS SELECT 1",
-    "EXECUTE p",
-    "DEALLOCATE p",
+    "ALTER ROLE app PASSWORD 's3cret' NOT_AN_OPTION",
+    "CREATE SUBSCRIPTION",
+    "TRUNCATE",
+    "REFRESH app.v",
+  ]) {
+    assert.equal(
+      failure(wrap(`${statement};`)),
+      `Invalid migration script: statement 2 is not allowed in a migration: the PostgreSQL dialect cannot read it: ${excerpt(statement)}`,
+    );
+  }
+  assert.doesNotMatch(failure(wrap("ALTER ROLE app PASSWORD 's3cret' NOT_AN_OPTION;")), /s3cret/);
+  // Not PostgreSQL syntax, whatever their leading words.
+  for (const statement of [
     "CREATE OR REPLACE TABLE app.t (a int)",
-    "CREATE OR REPLACE EVENT TRIGGER et ON ddl_command_end EXECUTE FUNCTION app.f()",
-    "CREATE OR REPLACE POLICY p ON app.account USING (true)",
-    "CREATE OR REPLACE SEQUENCE app.s",
-    "IMPORT FOREIGN SCHEMA remote FROM SERVER s INTO app",
+    "CREATE OR REPLACE CONSTRAINT TRIGGER c AFTER INSERT ON app.t FOR EACH ROW EXECUTE FUNCTION app.f()",
     "INSERT app.account VALUES (1)",
     "DELETE app.account",
-    "DO $ BEGIN DELETE FROM app.account; END $",
-    "VACUUM app.account",
-    "LOCK app.account",
     '"CREATE" TABLE app.t (a int)',
+    "COMMENT ON FOREIGN app.t IS 'x'",
   ]) {
-    assert.match(
-      failure(wrap(`${statement};`)),
-      /statement 2 is not allowed in a migration/,
-      statement,
-    );
+    assert.match(failure(wrap(`${statement};`)), /dialect cannot read it/, statement);
   }
 });
 
@@ -567,8 +708,6 @@ test("the allowlist accepts exactly the data statements the parser reads (ADR 00
     "TRUNCATE app.account RESTRICT",
     "TRUNCATE app.account RESTART IDENTITY",
     "TRUNCATE app.account CONTINUE IDENTITY",
-    // Accepted here; finalize's parse rejects the dangling comma.
-    "TRUNCATE app.account,",
     "MERGE INTO app.account a USING app.other o ON a.id = o.id WHEN MATCHED THEN DELETE",
     "WITH d AS (DELETE FROM app.account RETURNING id) INSERT INTO app.other SELECT id FROM d",
     "WITH x AS (SELECT 1) DELETE FROM app.account",
@@ -579,7 +718,7 @@ test("the allowlist accepts exactly the data statements the parser reads (ADR 00
     body(wrap(...accepted.map((statement) => `${statement};`))).map(({ sql }) => sql),
     accepted,
   );
-  assert.match(failure(wrap("TRUNCATE;")), /statement 2 is not allowed in a migration/);
+  assert.match(failure(wrap("TRUNCATE app.account,;")), /dialect cannot read it/);
 });
 
 test("the allowlist accepts the table and index forms the parser reads (ADR 0046 Decision 2.1)", () => {
@@ -746,12 +885,11 @@ test("the statements after the first COMMIT are the steps", () => {
 });
 
 test("a step in a transaction loses its CONCURRENTLY key word only", () => {
-  const inTransaction = (step: string) =>
-    Effect.runSync(transactionalStep(parsed(`BEGIN; COMMIT; ${step};`).steps[0]!));
-  assert.equal(
-    inTransaction("CREATE INDEX CONCURRENTLY concurrently ON t (a)"),
-    "CREATE INDEX  concurrently ON t (a)",
-  );
+  const inTransaction = (step: string) => {
+    const [sql] = Effect.runSync(transactionalStep(parsed(`BEGIN; COMMIT; ${step};`).steps[0]!));
+    return sql;
+  };
+  assert.equal(inTransaction("CREATE INDEX CONCURRENTLY i ON t (a)"), "CREATE INDEX  i ON t (a)");
   assert.equal(
     inTransaction('create unique /* c */ index Concurrently "I" on app.t (a)'),
     'create unique /* c */ index  "I" on app.t (a)',
@@ -774,10 +912,89 @@ test("a step's target: unqualified names are in public, comments are decoded", (
   };
   assert.equal(comment("COMMENT ON INDEX i IS 'it''s'"), "it's");
   assert.equal(comment("COMMENT ON INDEX app.i IS NULL"), null);
-  assert.equal(comment("COMMENT ON INDEX app.i IS ''"), null);
-  // Other string forms are not decoded: the step runs again on resumption.
-  assert.equal(comment("COMMENT ON INDEX app.i IS E'a\\nb'"), undefined);
-  assert.equal(comment("COMMENT ON INDEX app.i IS $$a$$"), undefined);
+  assert.equal(comment("COMMENT ON INDEX app.i IS E'a\\nb'"), "a\nb");
+  assert.equal(comment("COMMENT ON INDEX app.i IS $$a$$"), "a");
+});
+
+test("VACUUM, ANALYZE, CLUSTER and REINDEX are steps in every form", () => {
+  const kinds: readonly (readonly [string, string])[] = [
+    ["VACUUM", "vacuum"],
+    ["VACUUM (FULL, ANALYZE) app.t, app.u", "vacuum"],
+    ["VACUUM FULL VERBOSE ANALYZE app.t (a)", "vacuum"],
+    ["ANALYSE", "vacuum"],
+    ["ANALYZE (VERBOSE) app.t (a)", "vacuum"],
+    ["CLUSTER", "cluster"],
+    ["CLUSTER (VERBOSE) app.t", "cluster"],
+    ["CLUSTER app.t USING i", "cluster"],
+    ["REINDEX INDEX app.i", "reindex"],
+    ["REINDEX (TABLESPACE s) TABLE app.t", "reindex"],
+    ["REINDEX SCHEMA app", "reindex"],
+    ["REINDEX DATABASE", "reindex"],
+    ["REINDEX SYSTEM", "reindex"],
+    ["REINDEX (CONCURRENTLY false) TABLE app.t", "reindex"],
+    ["REINDEX INDEX CONCURRENTLY app.i", "reindex"],
+    ["REINDEX (CONCURRENTLY) TABLE app.t", "reindex"],
+    ["REINDEX SCHEMA CONCURRENTLY app", "reindex"],
+    ["REINDEX DATABASE CONCURRENTLY", "reindex"],
+    ["DROP INDEX CONCURRENTLY app.i RESTRICT", "drop"],
+  ];
+  const { steps } = parsed(`BEGIN; COMMIT; ${kinds.map(([step]) => `${step};`).join("\n")}`);
+  assert.deepEqual(
+    steps.map(({ sql, target }) => [sql, target.kind]),
+    kinds,
+  );
+});
+
+test("DETACH PARTITION … CONCURRENTLY is a step that names the parent and the partition", () => {
+  const steps = parsed(`BEGIN; COMMIT;
+    ALTER TABLE app.p DETACH PARTITION app.c CONCURRENTLY;
+    ALTER TABLE IF EXISTS ONLY p DETACH PARTITION "C" CONCURRENTLY;`).steps;
+  assert.deepEqual(
+    steps.map(({ target }) => target),
+    [
+      {
+        kind: "detach",
+        parent: { name: "p", schema: "app" },
+        partition: { name: "c", schema: "app" },
+      },
+      {
+        kind: "detach",
+        parent: { name: "p", schema: "public" },
+        partition: { name: "C", schema: "public" },
+      },
+    ],
+  );
+  const inTransaction = (check?: string) =>
+    Effect.runSync(transactionalStep(steps[0]!, undefined, check));
+  assert.deepEqual(inTransaction(), ["ALTER TABLE app.p DETACH PARTITION app.c"]);
+  assert.deepEqual(inTransaction("(a > 0)"), [
+    "ALTER TABLE app.p DETACH PARTITION app.c",
+    `ALTER TABLE "app"."c" ADD CHECK ((a > 0))`,
+  ]);
+});
+
+test("a step is replaced by the statements that leave its catalog", async () => {
+  const model = await replayedModel(`CREATE SCHEMA app;
+CREATE TABLE app."T" (a integer) PARTITION BY LIST (a);
+CREATE TABLE app.c PARTITION OF app."T" FOR VALUES IN (1);
+CREATE INDEX i ON app."T" (a);`);
+  const replaced = (step: string) =>
+    Effect.runSync(transactionalStep(parsed(`BEGIN; COMMIT; ${step};`).steps[0]!, model));
+  for (const step of [
+    "VACUUM",
+    "ANALYZE app.c",
+    "CLUSTER",
+    "CLUSTER app.c",
+    "REINDEX SCHEMA app",
+  ]) {
+    assert.deepEqual(replaced(step), [], step);
+  }
+  assert.deepEqual(replaced('CLUSTER app."T" USING i'), [
+    'ALTER TABLE "app"."c" CLUSTER ON "c_a_idx"',
+  ]);
+  assert.deepEqual(replaced('REINDEX (TABLESPACE "Fast") TABLE app."T"'), [
+    'ALTER INDEX "app"."c_a_idx" SET TABLESPACE "Fast"',
+  ]);
 });
 
 test("every other statement is refused after COMMIT, by position", () => {
@@ -791,9 +1008,12 @@ test("every other statement is refused after COMMIT, by position", () => {
     "DROP INDEX CONCURRENTLY i",
     "DROP INDEX CONCURRENTLY IF EXISTS app.i",
     "DROP INDEX CONCURRENTLY app.i CASCADE",
-    "DROP INDEX CONCURRENTLY app.i RESTRICT",
     "DROP INDEX CONCURRENTLY app.i, app.j",
-    "REINDEX INDEX CONCURRENTLY app.i",
+    "REINDEX SYSTEM CONCURRENTLY",
+    "ALTER TABLE app.p DETACH PARTITION app.c FINALIZE",
+    "ALTER TABLE app.p DETACH PARTITION app.c",
+    "CHECKPOINT",
+    "DISCARD ALL",
     "COMMENT ON TABLE app.t IS 'x'",
     "CREATE TABLE app.u (a integer)",
     "ALTER TABLE app.t ADD COLUMN b integer",
@@ -809,11 +1029,30 @@ test("every other statement is refused after COMMIT, by position", () => {
   }
 });
 
+test("a refused step names its reason", () => {
+  for (const [statement, reason] of [
+    ["REINDEX SYSTEM CONCURRENTLY", /cannot reindex system catalogs concurrently: /],
+    [
+      "ALTER TABLE app.p DETACH PARTITION app.c FINALIZE",
+      /apply completes an interrupted DETACH PARTITION \.\.\. CONCURRENTLY itself: /,
+    ],
+    ["CREATE INDEX i ON app.t (a)", /only CREATE INDEX CONCURRENTLY runs after COMMIT: /],
+    [
+      "ALTER ROLE app PASSWORD 'x' NOPE",
+      /the PostgreSQL dialect cannot read it: ALTER ROLE app PASSWORD '\*\*\*' NOPE$/,
+    ],
+  ] as const) {
+    assert.match(failure(`BEGIN; COMMIT; ${statement};`), reason, statement);
+  }
+});
+
 test("reserved names are refused in steps", () => {
   for (const [statement, reason] of [
     ["DROP INDEX CONCURRENTLY public.__uncutsql_progress", /reserved identifier/],
     ["CREATE INDEX CONCURRENTLY i ON public.__uncutsql_progress (id)", /reserved identifier/],
     ["COMMENT ON INDEX public.__uncutsql_migrations IS 'x'", /applied-history table/],
+    ["VACUUM public.__uncutsql_progress", /reserved identifier/],
+    ["REINDEX TABLE public.__uncutsql_migrations", /applied-history table/],
   ] as const) {
     assert.match(failure(`BEGIN; COMMIT; ${statement};`), reason, statement);
   }
@@ -863,7 +1102,7 @@ test("INSERT … OVERRIDING … VALUE runs inside the migration transaction", ()
   }
 });
 
-test("DETACH PARTITION … CONCURRENTLY and FINALIZE are refused before anything runs (ADR 0056 Decision 5.11)", () => {
+test("DETACH PARTITION … CONCURRENTLY and FINALIZE are refused in the body", () => {
   for (const statement of [
     "ALTER TABLE app.p DETACH PARTITION app.c CONCURRENTLY",
     "ALTER TABLE IF EXISTS ONLY p DETACH PARTITION c CONCURRENTLY",
@@ -873,9 +1112,9 @@ test("DETACH PARTITION … CONCURRENTLY and FINALIZE are refused before anything
   ]) {
     assert.match(
       failure(wrap("SELECT 1;", `${statement};`)),
-      new RegExp(
-        `statement 3 is not allowed in a migration: ${statement.replaceAll(/[.*+?^${}()|[\]\\]/g, "\\$&")}`,
-      ),
+      statement.endsWith("FINALIZE")
+        ? /statement 3 is not allowed in a migration: apply completes an interrupted DETACH PARTITION \.\.\. CONCURRENTLY itself: /
+        : /statement 3 is not allowed in a migration: ALTER TABLE \.\.\. DETACH PARTITION \.\.\. CONCURRENTLY cannot run in a transaction block: write it after COMMIT: /,
       statement,
     );
   }
@@ -945,8 +1184,6 @@ test("the driver refuses the subscription forms PostgreSQL does not run in a tra
     ["ALTER SUBSCRIPTION s SET (failover = true)", /SET \(failover\)/],
     ["ALTER SUBSCRIPTION s SET (binary = true, failover = false)", /SET \(failover\)/],
     ["ALTER SUBSCRIPTION s SET (two_phase = false)", /SET \(two_phase = false\)/],
-    ["DROP SUBSCRIPTION s", /DROP SUBSCRIPTION/],
-    ["DROP SUBSCRIPTION IF EXISTS s CASCADE", /DROP SUBSCRIPTION/],
   ];
   for (const [statement, reason] of refused) {
     const message = failure(wrap(`${statement};`));
@@ -954,8 +1191,6 @@ test("the driver refuses the subscription forms PostgreSQL does not run in a tra
     assert.match(message, reason, statement);
     assert.ok(message.endsWith(excerpt(statement)), message);
   }
-  // Nothing is refused for a statement that does not parse: the parse that runs it reports it.
-  assert.doesNotThrow(() => body(wrap("CREATE SUBSCRIPTION;")));
 });
 
 // ADR 0073 Decisions 12.5 and 13, ADR 0046 Decision 2.1: the allowlist takes every catalog-object form replay models.
@@ -1106,6 +1341,7 @@ test("the allowlist takes one statement of every catalog-object form family and 
     "CREATE SUBSCRIPTION s CONNECTION 'host=h' PUBLICATION a WITH (create_slot = false, slot_name = 'x')",
     "ALTER SUBSCRIPTION s SET PUBLICATION a WITH (refresh = false)",
     "ALTER SUBSCRIPTION s ENABLE",
+    "DROP SUBSCRIPTION s",
     ...security,
     ...comments,
     ...members,
@@ -1123,7 +1359,6 @@ test("the allowlist takes one statement of every catalog-object form family and 
     "ALTER SUBSCRIPTION s DROP PUBLICATION a",
     "ALTER SUBSCRIPTION s SET (failover = true)",
     "ALTER SUBSCRIPTION s SET (two_phase = false)",
-    "DROP SUBSCRIPTION s",
     // Replay refuses it with `OpaqueStatement`; the allowlist does not take it.
     "IMPORT FOREIGN SCHEMA remote FROM SERVER s INTO app",
     // Large objects, which replay refuses with `OpaqueStatement`.
@@ -1179,9 +1414,7 @@ for (const [statement, form] of [
   ["ALTER SYSTEM RESET ALL", "ALTER SYSTEM"],
 ] as const) {
   test(`the driver refuses ${statement} before anything runs`, () => {
-    const reason = `${form} cannot run in a transaction block${
-      form === "ALTER SYSTEM" ? ", and it changes the server for every database" : ""
-    }`;
+    const reason = `${form} changes a cluster object around the managed database, which inspection does not see`;
     assert.equal(
       failure(wrap(`${statement};`)),
       `Invalid migration script: statement 2 is not allowed in a migration: ${reason}: ${excerpt(statement)}`,
@@ -1203,6 +1436,20 @@ for (const [statement, form] of [
     assert.equal(
       failure(wrap("CREATE TABLE app.t (a int);", `${statement};`)),
       `Invalid migration script: statement 3 is not allowed in a migration: ${form} changes the role of the later statements, and a migration runs as one role: ${statement}`,
+    );
+  });
+}
+
+for (const [statement, form] of [
+  ["SET role TO r", "SET ROLE"],
+  ["SET LOCAL session_authorization = r", "SET SESSION AUTHORIZATION"],
+  ["RESET role", "RESET ROLE"],
+  ["RESET session_authorization", "RESET SESSION AUTHORIZATION"],
+] as const) {
+  test(`the driver refuses the role parameter ${statement} as a role switch`, () => {
+    assert.equal(
+      failure(wrap(`${statement};`)),
+      `Invalid migration script: statement 2 is not allowed in a migration: ${form} changes the role of the later statements, and a migration runs as one role: ${statement}`,
     );
   });
 }

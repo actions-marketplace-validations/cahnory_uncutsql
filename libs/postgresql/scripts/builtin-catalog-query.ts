@@ -82,8 +82,27 @@ const queries = {
     FROM pg_operator WHERE oprnamespace = 'pg_catalog'::regnamespace`,
   roles: `
     SELECT rolname::text AS name FROM pg_authid WHERE rolname ~ '^pg_'`,
+  // Values that depend on the platform or the build are left out, so the rows are the same
+  // everywhere: the `boot_val` of compiled values, locales, paths and the parameters named here,
+  // and the `enumvals` of parameters whose list depends on the platform.
+  // The parameters of \`buildOptionalValues\` list every value of a build with lz4, zstd and
+  // posix_fallocate, whichever build the rows are read from.
   settings: `
-    SELECT name::text AS name, context::text AS context FROM pg_settings WHERE name NOT LIKE '%.%'`,
+    SELECT name::text AS name, context::text AS context, vartype::text AS vartype, unit::text AS unit,
+      min_val::text AS min, max_val::text AS max,
+      CASE WHEN name = 'default_toast_compression' THEN 'pglz,lz4'
+        WHEN name = 'wal_compression' THEN 'pglz,lz4,zstd,on,off'
+        WHEN name = 'file_extend_method' THEN 'posix_fallocate,write_zeros'
+        WHEN name NOT IN ('dynamic_shared_memory_type', 'io_method', 'recovery_init_sync_method',
+        'shared_memory_type', 'wal_sync_method') THEN array_to_string(enumvals, ',') END AS enumvals,
+      CASE WHEN context <> 'internal' AND name NOT LIKE 'lc\\_%' AND boot_val NOT LIKE '%/%'
+        AND name NOT IN ('backend_flush_after', 'bgwriter_flush_after', 'checkpoint_flush_after',
+          'dynamic_shared_memory_type', 'effective_io_concurrency', 'event_source',
+          'file_extend_method', 'huge_page_size',
+          'io_method', 'jit_provider', 'maintenance_io_concurrency', 'port', 'shared_memory_type',
+          'ssl_ciphers', 'ssl_groups', 'ssl_tls13_ciphers', 'update_process_title',
+          'wal_sync_method', 'wal_writer_flush_after') THEN boot_val END AS boot
+    FROM pg_settings WHERE name NOT LIKE '%.%'`,
   textSearchConfigurations: `
     SELECT cfgname::text AS name, (SELECT prsname::text FROM pg_ts_parser WHERE pg_ts_parser.oid = cfgparser) AS parser
     FROM pg_ts_config WHERE cfgnamespace = 'pg_catalog'::regnamespace`,
@@ -121,6 +140,17 @@ const queries = {
       typalign::text AS typalign
     FROM pg_type WHERE typnamespace = 'pg_catalog'::regnamespace`,
 } as const;
+
+/**
+ * Enum values that only some builds of PostgreSQL 18.7 take (\`--with-lz4\`, \`--with-zstd\`,
+ * \`posix_fallocate\`). The settings rows list them always; a native check skips the ones the
+ * running build lacks.
+ */
+export const buildOptionalValues: ReadonlyMap<string, readonly string[]> = new Map([
+  ["default_toast_compression", ["lz4"]],
+  ["file_extend_method", ["posix_fallocate"]],
+  ["wal_compression", ["lz4", "zstd"]],
+]);
 
 export type CatalogTable = keyof typeof queries;
 

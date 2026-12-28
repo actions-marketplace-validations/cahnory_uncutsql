@@ -1,5 +1,5 @@
 // `SET …` and `RESET …` of a setting, as PostgreSQL's `SetResetClause` and `generic_set`: read by
-// `ALTER ROLE`, `ALTER DATABASE` and `ALTER SYSTEM`.
+// `ALTER ROLE`, `ALTER DATABASE`, `ALTER SYSTEM` and the session's `SET`, `RESET` and `SHOW`.
 import { Effect } from "effect";
 
 import { encodeError } from "@uncutsql/codec";
@@ -7,9 +7,9 @@ import type { EncodeError, ParseError } from "@uncutsql/codec";
 
 import { commonOptionCodecs } from "./create-function.ts";
 import type { CommonFunctionOption, SetDefaultOption } from "./create-function.ts";
-import { peek, take } from "./create-table/clauses.ts";
+import { peek, phrase, take } from "./create-table/clauses.ts";
 import type { Reader } from "./create-table/clauses.ts";
-import { keyword } from "./lexical.ts";
+import { keyword, operator, punctuation } from "./lexical.ts";
 import type { PostgresNames } from "./lexical.ts";
 
 /** The `SET` of a setting, as the function `SET` reads and writes it. */
@@ -24,6 +24,20 @@ export type RoleSetting =
   | { readonly _tag: "ResetAll" };
 
 const words = { all: keyword("ALL"), reset: keyword("RESET"), set: keyword("SET") };
+
+/** What follows the name of a parameter in a generic `SET`. */
+const assignments = [keyword("TO"), operator("="), punctuation("."), phrase("FROM CURRENT")];
+
+/** Whether a generic `SET` of the parameter named by the word just read goes on here. */
+export const assigns = (state: Reader) =>
+  Effect.gen(function* () {
+    for (const codec of assignments) {
+      if (yield* peek(state, codec)) {
+        return true;
+      }
+    }
+    return false;
+  });
 
 /** The reader and writer of a setting clause. */
 export const settingCodecs = (names: PostgresNames) => {
@@ -61,5 +75,15 @@ export const settingCodecs = (names: PostgresNames) => {
       }
     });
 
-  return { encodeSetting, readSetting };
+  /** `name {TO | =} value [, …] | DEFAULT` or `name FROM CURRENT`, after `SET`. */
+  const decodeSet = (state: Reader) => common.decodeSet(state, true);
+
+  return {
+    decodeName: common.decodeSettingName,
+    decodeSet,
+    decodeValue: common.decodeSettingValue,
+    encodeName: common.encodeSettingName,
+    encodeSetting,
+    readSetting,
+  };
 };

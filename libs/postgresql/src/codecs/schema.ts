@@ -19,6 +19,7 @@ import type { AlterView } from "./alter-view.ts";
 import type { CreateCast, DropCast } from "./cast.ts";
 import type { CommentOn } from "./comment.ts";
 import type { AlterConversion, CreateConversion, DropConversion } from "./conversion.ts";
+import type { CopyStatement } from "./copy.ts";
 import type { CreateAggregate } from "./create-aggregate.ts";
 import type {
   AlterCollation,
@@ -37,7 +38,7 @@ import type { CreateTrigger } from "./create-trigger.ts";
 import type { AlterType, CreateType } from "./create-type.ts";
 import { createViewModifiers } from "./create-view.ts";
 import type { CreateView } from "./create-view.ts";
-import { doRefusal } from "./data-statements.ts";
+import type { CloseStatement, DeclareCursor, Fetch } from "./cursor.ts";
 import type { Delete, Truncate, Update } from "./data-statements.ts";
 import type { AlterDatabaseStatement, CreateDatabase, DropDatabase } from "./database.ts";
 import type {
@@ -65,6 +66,7 @@ import type {
 } from "./drop-objects.ts";
 import type { DropTable } from "./drop-table.ts";
 import type { AlterEventTrigger, CreateEventTrigger, DropEventTrigger } from "./event-trigger.ts";
+import type { Explain } from "./explain.ts";
 import type {
   AlterForeignDataWrapperStatement,
   AlterServerStatement,
@@ -80,6 +82,7 @@ import type { GrantPrivileges, GrantRole, RevokePrivileges, RevokeRole } from ".
 import type { ImportForeignSchema } from "./import-foreign-schema.ts";
 import type { AlterLanguage, CreateLanguage, DropLanguage } from "./language.ts";
 import type { AlterLargeObject } from "./large-object.ts";
+import type { Analyze, Checkpoint, Cluster, Reindex, Vacuum } from "./maintenance.ts";
 import type { Merge } from "./merge.ts";
 import type {
   AlterOperatorClass,
@@ -90,15 +93,16 @@ import type {
 import type { AlterOperator, CreateOperator, DropOperator } from "./operator.ts";
 import type { DropOwned, ReassignOwned } from "./owned.ts";
 import type { AlterPolicy, CreatePolicy, DropPolicy } from "./policy.ts";
+import type { DeallocateStatement, Execute } from "./prepared.ts";
 import type { AlterPublication, CreatePublication, DropPublication } from "./publication.ts";
 import type { WithClause } from "./query/types.ts";
 import type { RefreshMaterializedView } from "./refresh-materialized-view.ts";
 import type { AlterRoleStatement, CreateRole, DropRole } from "./role.ts";
+import type { Call, Do } from "./routine-calls.ts";
 import type { AlterRuleRename, CreateRule, DropRule } from "./rule.ts";
 import type { SecurityLabel } from "./security-label.ts";
+import type { Discard, Listen, Load, Notify, Unlisten } from "./session-commands.ts";
 import type {
-  Begin,
-  Commit,
   Insert,
   LockTable,
   Preparable,
@@ -106,11 +110,24 @@ import type {
   QueryStatement,
   SequencePositionCopy,
 } from "./session-data.ts";
-import type { ResetRoleStatement, SetRoleStatement } from "./session-role.ts";
+import type {
+  ResetSettingStatement,
+  SetSettingStatement,
+  ShowSettingStatement,
+} from "./session-setting.ts";
 import type { AlterStatistics, CreateStatistics, DropStatistics } from "./statistics.ts";
 import type { AlterSubscription, CreateSubscription, DropSubscription } from "./subscription.ts";
 import type { AlterTablespaceStatement, CreateTablespace, DropTablespace } from "./tablespace.ts";
 import type { AlterTextSearch, CreateTextSearch, DropTextSearch } from "./text-search.ts";
+import type {
+  Begin,
+  CommitStatement,
+  PrepareTransaction,
+  Release,
+  RollbackStatement,
+  Savepoint,
+  SetTransactionStatement,
+} from "./transaction.ts";
 import type { CreateTransform, DropTransform } from "./transform.ts";
 import { UnsupportedStatementError } from "./unsupported-statement.ts";
 
@@ -143,8 +160,28 @@ export type Statement =
   | AlterLargeObject
   | ReassignOwned
   | DropOwned
-  | SetRoleStatement
-  | ResetRoleStatement
+  | SetSettingStatement
+  | ResetSettingStatement
+  | ShowSettingStatement
+  | Execute
+  | DeallocateStatement
+  | DeclareCursor
+  | Fetch
+  | Call
+  | CloseStatement
+  | Do
+  | Explain
+  | Vacuum
+  | Analyze
+  | Cluster
+  | Reindex
+  | Checkpoint
+  | Discard
+  | Load
+  | Listen
+  | Unlisten
+  | Notify
+  | CopyStatement
   | GrantRole
   | GrantPrivileges
   | RevokePrivileges
@@ -174,7 +211,7 @@ export type Statement =
   | AlterView
   | Begin
   | CommentOn
-  | Commit
+  | CommitStatement
   | CreateTextSearch
   | CreateTransform
   | CreateType
@@ -244,6 +281,11 @@ export type Statement =
   | LockTable
   | Merge
   | Prepare
+  | PrepareTransaction
+  | Release
+  | RollbackStatement
+  | Savepoint
+  | SetTransactionStatement
   | QueryStatement
   | RefreshMaterializedView
   | SecurityLabel
@@ -351,6 +393,8 @@ export interface PostgresqlStatementMembers {
   /** Under `CONVERSION`, the key of the statements read after `CREATE [DEFAULT] CONVERSION`. */
   readonly CONVERSION: StatementMember<CreateConversion>;
   readonly DATABASE: StatementMember<CreateDatabase>;
+  /** `DECLARE … CURSOR`: every `DECLARE` but `DECLARE EXTERNAL`; `CURSOR` is no external kind. */
+  readonly DECLARE_CURSOR: StatementMember<DeclareCursor>;
   /** Under `DECLARE_DATABASE`, the key of the statements read after `DECLARE EXTERNAL DATABASE`. */
   readonly DECLARE_DATABASE: StatementMember<DeclareExternalDatabase>;
   /** Under `DECLARE_EXTENSION`, the key of the statements read after `DECLARE EXTERNAL EXTENSION`. */
@@ -459,22 +503,48 @@ export interface PostgresqlStatementMembers {
   readonly SEQUENCE: StatementMember<CreateSequence>;
   readonly SERVER: StatementMember<CreateServer>;
   /** Under `STATEMENT_<WORD>`, the key of the statements that start with that word. */
+  /** `ROLLBACK`, `ABORT`, `ROLLBACK TO` and `ROLLBACK PREPARED`. */
+  readonly STATEMENT_ABORT: StatementMember<RollbackStatement>;
+  readonly STATEMENT_ANALYSE: StatementMember<Analyze>;
+  readonly STATEMENT_ANALYZE: StatementMember<Analyze>;
   readonly STATEMENT_BEGIN: StatementMember<Begin>;
-  readonly STATEMENT_COMMIT: StatementMember<Commit>;
+  readonly STATEMENT_CALL: StatementMember<Call>;
+  readonly STATEMENT_CHECKPOINT: StatementMember<Checkpoint>;
+  readonly STATEMENT_CLOSE: StatementMember<CloseStatement>;
+  readonly STATEMENT_CLUSTER: StatementMember<Cluster>;
+  /** `COMMIT`, `END` and `COMMIT PREPARED`. */
+  readonly STATEMENT_COMMIT: StatementMember<CommitStatement>;
+  readonly STATEMENT_COPY: StatementMember<CopyStatement>;
+  readonly STATEMENT_DEALLOCATE: StatementMember<DeallocateStatement>;
   readonly STATEMENT_DELETE: StatementMember<Delete>;
+  readonly STATEMENT_DISCARD: StatementMember<Discard>;
+  readonly STATEMENT_DO: StatementMember<Do>;
+  readonly STATEMENT_END: StatementMember<CommitStatement>;
+  readonly STATEMENT_EXECUTE: StatementMember<Execute>;
+  readonly STATEMENT_EXPLAIN: StatementMember<Explain>;
+  readonly STATEMENT_FETCH: StatementMember<Fetch>;
   /** `GRANT`: role membership, or privileges `ON` a database, tablespace or parameter. */
   readonly STATEMENT_GRANT: StatementMember<GrantPrivileges | GrantRole>;
   readonly STATEMENT_IMPORT: StatementMember<ImportForeignSchema>;
   readonly STATEMENT_INSERT: StatementMember<Insert>;
+  readonly STATEMENT_LISTEN: StatementMember<Listen>;
+  readonly STATEMENT_LOAD: StatementMember<Load>;
   readonly STATEMENT_LOCK: StatementMember<LockTable>;
   readonly STATEMENT_MERGE: StatementMember<Merge>;
-  readonly STATEMENT_PREPARE: StatementMember<Prepare>;
+  readonly STATEMENT_MOVE: StatementMember<Fetch>;
+  readonly STATEMENT_NOTIFY: StatementMember<Notify>;
+  /** `PREPARE` and `PREPARE TRANSACTION`. */
+  readonly STATEMENT_PREPARE: StatementMember<Prepare | PrepareTransaction>;
   readonly STATEMENT_REASSIGN: StatementMember<ReassignOwned>;
   readonly STATEMENT_REFRESH: StatementMember<RefreshMaterializedView>;
+  readonly STATEMENT_REINDEX: StatementMember<Reindex>;
+  readonly STATEMENT_RELEASE: StatementMember<Release>;
   /** `RESET ROLE` and `RESET SESSION AUTHORIZATION`. */
-  readonly STATEMENT_RESET: StatementMember<ResetRoleStatement>;
+  readonly STATEMENT_RESET: StatementMember<ResetSettingStatement>;
   /** `REVOKE`, as `GRANT`. */
   readonly STATEMENT_REVOKE: StatementMember<RevokePrivileges | RevokeRole>;
+  readonly STATEMENT_ROLLBACK: StatementMember<RollbackStatement>;
+  readonly STATEMENT_SAVEPOINT: StatementMember<Savepoint>;
   /** `SECURITY LABEL`, read under the leading word `SECURITY`. */
   readonly STATEMENT_SECURITY: StatementMember<SecurityLabel>;
   /**
@@ -482,10 +552,14 @@ export interface PostgresqlStatementMembers {
    * position copy.
    */
   readonly STATEMENT_SELECT: StatementMember<QueryStatement | SequencePositionCopy>;
-  /** `SET ROLE` and `SET SESSION AUTHORIZATION`. */
-  readonly STATEMENT_SET: StatementMember<SetRoleStatement>;
+  /** `SET ROLE`, `SET SESSION AUTHORIZATION` and the transaction forms of `SET`. */
+  readonly STATEMENT_SET: StatementMember<SetSettingStatement | SetTransactionStatement>;
+  readonly STATEMENT_SHOW: StatementMember<ShowSettingStatement>;
+  readonly STATEMENT_START: StatementMember<Begin>;
   readonly STATEMENT_TRUNCATE: StatementMember<Truncate>;
+  readonly STATEMENT_UNLISTEN: StatementMember<Unlisten>;
   readonly STATEMENT_UPDATE: StatementMember<Update>;
+  readonly STATEMENT_VACUUM: StatementMember<Vacuum>;
   readonly STATISTICS: StatementMember<CreateStatistics>;
   readonly SUBSCRIPTION: StatementMember<CreateSubscription>;
   /** `CREATE TABLE`, `CREATE TEMPORARY TABLE` and `CREATE TABLE … AS`. */
@@ -747,9 +821,15 @@ export const postgresqlStatementMembers = (codecs: {
   readonly alterType: Codec<AlterType>;
   readonly alterUserMapping: Codec<AlterUserMapping>;
   readonly alterView: Codec<AlterView>;
+  readonly analyze: Codec<Analyze>;
   readonly begin: Codec<Begin>;
+  readonly call: Codec<Call>;
+  readonly checkpoint: Codec<Checkpoint>;
+  readonly closeCursor: Codec<CloseStatement>;
+  readonly cluster: Codec<Cluster>;
   readonly commentOn: Codec<CommentOn>;
-  readonly commit: Codec<Commit>;
+  readonly commit: Codec<CommitStatement>;
+  readonly copy: Codec<CopyStatement>;
   readonly createAccessMethod: Codec<CreateAccessMethod>;
   readonly createAggregate: Codec<CreateAggregate>;
   readonly createCast: Codec<CreateCast>;
@@ -784,6 +864,8 @@ export const postgresqlStatementMembers = (codecs: {
   readonly createType: Codec<CreateType>;
   readonly createUserMapping: Codec<CreateUserMapping>;
   readonly createView: Codec<CreateView>;
+  readonly deallocate: Codec<DeallocateStatement>;
+  readonly declareCursor: Codec<DeclareCursor>;
   readonly declareExternalDatabase: Codec<DeclareExternalDatabase>;
   readonly declareExternalExtension: Codec<DeclareExternalExtension>;
   readonly declareExternalForeignDataWrapper: Codec<DeclareExternalForeignDataWrapper>;
@@ -795,6 +877,8 @@ export const postgresqlStatementMembers = (codecs: {
   readonly declareExternalTablespace: Codec<DeclareExternalTablespace>;
   readonly declareExternalType: Codec<DeclareExternalType>;
   readonly deleteStatement: Codec<Delete>;
+  readonly discard: Codec<Discard>;
+  readonly doStatement: Codec<Do>;
   readonly dropAccessMethod: Codec<DropAccessMethod>;
   readonly dropCast: Codec<DropCast>;
   readonly dropCollation: Codec<DropCollation>;
@@ -827,27 +911,68 @@ export const postgresqlStatementMembers = (codecs: {
   readonly dropType: Codec<DropType>;
   readonly dropUserMapping: Codec<DropUserMapping>;
   readonly dropView: Codec<DropView>;
+  readonly execute: Codec<Execute>;
+  readonly explain: Codec<Explain>;
+  readonly fetch: Codec<Fetch>;
   readonly grantPrivileges: Codec<GrantPrivileges>;
   readonly grantRole: Codec<GrantRole>;
   readonly importForeignSchema: Codec<ImportForeignSchema>;
   readonly insert: Codec<Insert>;
+  readonly listen: Codec<Listen>;
+  readonly load: Codec<Load>;
   readonly lockTable: Codec<LockTable>;
   readonly merge: Codec<Merge>;
+  readonly notify: Codec<Notify>;
   readonly prepare: Codec<Prepare>;
+  readonly prepareTransaction: Codec<PrepareTransaction>;
   readonly queryStatement: Codec<QueryStatement>;
   readonly reassignOwned: Codec<ReassignOwned>;
   readonly refreshMaterializedView: Codec<RefreshMaterializedView>;
-  readonly resetRole: Codec<ResetRoleStatement>;
+  readonly reindex: Codec<Reindex>;
+  readonly release: Codec<Release>;
+  readonly resetSetting: Codec<ResetSettingStatement>;
   readonly revokePrivileges: Codec<RevokePrivileges>;
   readonly revokeRole: Codec<RevokeRole>;
+  readonly rollback: Codec<RollbackStatement>;
+  readonly savepoint: Codec<Savepoint>;
   readonly securityLabel: Codec<SecurityLabel>;
   readonly sequencePositionCopy: Codec<SequencePositionCopy>;
-  readonly setRole: Codec<SetRoleStatement>;
+  readonly setSetting: Codec<SetSettingStatement>;
+  readonly setTransaction: Codec<SetTransactionStatement>;
+  readonly showSetting: Codec<ShowSettingStatement>;
   readonly truncate: Codec<Truncate>;
+  readonly unlisten: Codec<Unlisten>;
   readonly update: Codec<Update>;
+  readonly vacuum: Codec<Vacuum>;
   readonly withClause: Codec<WithClause>;
 }): PostgresqlStatementMembers => {
   const roles = roleMembers(codecs);
+  const fetch: StatementMember<Fetch> = {
+    codec: codecs.fetch,
+    modifiers: [],
+    tags: { Fetch: true },
+  };
+  const analyze: StatementMember<Analyze> = {
+    codec: codecs.analyze,
+    modifiers: [],
+    tags: { Analyze: true },
+  };
+  // Each is the member of both words that start its statements.
+  const begin: StatementMember<Begin> = {
+    codec: codecs.begin,
+    modifiers: [],
+    tags: { Begin: true },
+  };
+  const commit: StatementMember<CommitStatement> = {
+    codec: codecs.commit,
+    modifiers: [],
+    tags: { Commit: true, CommitPrepared: true },
+  };
+  const rollback: StatementMember<RollbackStatement> = {
+    codec: codecs.rollback,
+    modifiers: [],
+    tags: { Rollback: true, RollbackPrepared: true },
+  };
   return {
     ACCESS: { codec: codecs.createAccessMethod, modifiers: [], tags: { CreateAccessMethod: true } },
     AGGREGATE: {
@@ -1128,6 +1253,7 @@ export const postgresqlStatementMembers = (codecs: {
       modifiers: [],
       tags: { CreateDatabase: true },
     },
+    DECLARE_CURSOR: { codec: codecs.declareCursor, modifiers: [], tags: { DeclareCursor: true } },
     DECLARE_DATABASE: {
       codec: codecs.declareExternalDatabase,
       modifiers: [],
@@ -1303,9 +1429,32 @@ export const postgresqlStatementMembers = (codecs: {
       tags: { CreateSequence: true },
     },
     SERVER: { codec: codecs.createServer, modifiers: [], tags: { CreateServer: true } },
-    STATEMENT_BEGIN: { codec: codecs.begin, modifiers: [], tags: { Begin: true } },
-    STATEMENT_COMMIT: { codec: codecs.commit, modifiers: [], tags: { Commit: true } },
+    STATEMENT_ABORT: rollback,
+    STATEMENT_ANALYSE: analyze,
+    STATEMENT_ANALYZE: analyze,
+    STATEMENT_BEGIN: begin,
+    STATEMENT_CALL: { codec: codecs.call, modifiers: [], tags: { Call: true } },
+    STATEMENT_CHECKPOINT: { codec: codecs.checkpoint, modifiers: [], tags: { Checkpoint: true } },
+    STATEMENT_CLOSE: {
+      codec: codecs.closeCursor,
+      modifiers: [],
+      tags: { CloseAllCursors: true, CloseCursor: true },
+    },
+    STATEMENT_CLUSTER: { codec: codecs.cluster, modifiers: [], tags: { Cluster: true } },
+    STATEMENT_COMMIT: commit,
+    STATEMENT_COPY: { codec: codecs.copy, modifiers: [], tags: { CopyFrom: true, CopyTo: true } },
+    STATEMENT_DEALLOCATE: {
+      codec: codecs.deallocate,
+      modifiers: [],
+      tags: { Deallocate: true, DeallocateAll: true },
+    },
     STATEMENT_DELETE: { codec: codecs.deleteStatement, modifiers: [], tags: { Delete: true } },
+    STATEMENT_DISCARD: { codec: codecs.discard, modifiers: [], tags: { Discard: true } },
+    STATEMENT_DO: { codec: codecs.doStatement, modifiers: [], tags: { Do: true } },
+    STATEMENT_END: commit,
+    STATEMENT_EXECUTE: { codec: codecs.execute, modifiers: [], tags: { Execute: true } },
+    STATEMENT_EXPLAIN: { codec: codecs.explain, modifiers: [], tags: { Explain: true } },
+    STATEMENT_FETCH: fetch,
     STATEMENT_GRANT: {
       codec: eitherRule(
         codecs.grantPrivileges,
@@ -1321,9 +1470,21 @@ export const postgresqlStatementMembers = (codecs: {
       tags: { ImportForeignSchema: true },
     },
     STATEMENT_INSERT: { codec: codecs.insert, modifiers: [], tags: { Insert: true } },
+    STATEMENT_LISTEN: { codec: codecs.listen, modifiers: [], tags: { Listen: true } },
+    STATEMENT_LOAD: { codec: codecs.load, modifiers: [], tags: { Load: true } },
     STATEMENT_LOCK: { codec: codecs.lockTable, modifiers: [], tags: { LockTable: true } },
     STATEMENT_MERGE: { codec: codecs.merge, modifiers: [], tags: { Merge: true } },
-    STATEMENT_PREPARE: { codec: codecs.prepare, modifiers: [], tags: { Prepare: true } },
+    STATEMENT_MOVE: fetch,
+    STATEMENT_NOTIFY: { codec: codecs.notify, modifiers: [], tags: { Notify: true } },
+    STATEMENT_PREPARE: {
+      codec: eitherRule(
+        codecs.prepareTransaction,
+        codecs.prepare,
+        (value): value is PrepareTransaction => value._tag === "PrepareTransaction",
+      ),
+      modifiers: [],
+      tags: { Prepare: true, PrepareTransaction: true },
+    },
     STATEMENT_REASSIGN: {
       codec: codecs.reassignOwned,
       modifiers: [],
@@ -1334,10 +1495,17 @@ export const postgresqlStatementMembers = (codecs: {
       modifiers: [],
       tags: { RefreshMaterializedView: true },
     },
+    STATEMENT_REINDEX: { codec: codecs.reindex, modifiers: [], tags: { Reindex: true } },
+    STATEMENT_RELEASE: { codec: codecs.release, modifiers: [], tags: { Release: true } },
     STATEMENT_RESET: {
-      codec: codecs.resetRole,
+      codec: codecs.resetSetting,
       modifiers: [],
-      tags: { ResetRole: true, ResetSessionAuthorization: true },
+      tags: {
+        ResetAllSettings: true,
+        ResetRole: true,
+        ResetSessionAuthorization: true,
+        ResetSetting: true,
+      },
     },
     STATEMENT_REVOKE: {
       codec: eitherRule(
@@ -1348,6 +1516,8 @@ export const postgresqlStatementMembers = (codecs: {
       modifiers: [],
       tags: { RevokePrivileges: true, RevokeRole: true },
     },
+    STATEMENT_ROLLBACK: rollback,
+    STATEMENT_SAVEPOINT: { codec: codecs.savepoint, modifiers: [], tags: { Savepoint: true } },
     STATEMENT_SECURITY: {
       codec: codecs.securityLabel,
       modifiers: [],
@@ -1364,12 +1534,34 @@ export const postgresqlStatementMembers = (codecs: {
       tags: { QueryStatement: true, SequencePositionCopy: true },
     },
     STATEMENT_SET: {
-      codec: codecs.setRole,
+      codec: eitherRule(
+        codecs.setTransaction,
+        codecs.setSetting,
+        (value): value is SetTransactionStatement =>
+          value._tag === "SetTransaction" ||
+          value._tag === "SetSessionCharacteristics" ||
+          value._tag === "SetConstraints",
+      ),
       modifiers: [],
-      tags: { SetRole: true, SetSessionAuthorization: true },
+      tags: {
+        SetConstraints: true,
+        SetRole: true,
+        SetSessionAuthorization: true,
+        SetSessionCharacteristics: true,
+        SetSetting: true,
+        SetTransaction: true,
+      },
     },
+    STATEMENT_SHOW: {
+      codec: codecs.showSetting,
+      modifiers: [],
+      tags: { ShowAllSettings: true, ShowSetting: true },
+    },
+    STATEMENT_START: begin,
     STATEMENT_TRUNCATE: { codec: codecs.truncate, modifiers: [], tags: { Truncate: true } },
+    STATEMENT_UNLISTEN: { codec: codecs.unlisten, modifiers: [], tags: { Unlisten: true } },
     STATEMENT_UPDATE: { codec: codecs.update, modifiers: [], tags: { Update: true } },
+    STATEMENT_VACUUM: { codec: codecs.vacuum, modifiers: [], tags: { Vacuum: true } },
     STATISTICS: {
       codec: codecs.createStatistics,
       modifiers: [],
@@ -1454,7 +1646,8 @@ interface AnyStatementMember {
 export const statementRule = (members: PostgresqlStatementMembers): Codec<Statement> => {
   const record = members as unknown as Readonly<Record<string, AnyStatementMember>>;
   // `COMMENT_ON` dispatches on `COMMENT`, `ALTER_<WORD>` keys on `ALTER <word>`,
-  // `DECLARE_<WORD>` keys on `DECLARE EXTERNAL <word>`, `DROP_<WORD>` keys on `DROP <word>` and
+  // `DECLARE_<WORD>` keys on `DECLARE EXTERNAL <word>` except `DECLARE_CURSOR` (every other
+  // `DECLARE`), `DROP_<WORD>` keys on `DROP <word>` and
   // plain keys on `CREATE <word>`.
   const commentKey = "COMMENT_ON";
   const alterPrefix = "ALTER_";
@@ -1473,7 +1666,12 @@ export const statementRule = (members: PostgresqlStatementMembers): Codec<Statem
       .filter((key) => key.startsWith(prefix))
       .map((key) => key.slice(prefix.length));
   const alterKeys = wordsAfter(alterPrefix);
-  const declareKeys = wordsAfter(declarePrefix);
+  const cursorKey = "DECLARE_CURSOR";
+  const declareKeys = wordsAfter(declarePrefix).filter(
+    (key) => `${declarePrefix}${key}` !== cursorKey,
+  );
+  // What may follow the name of a cursor; none is an external kind.
+  const cursorWords = ["asensitive", "binary", "cursor", "insensitive", "no", "scroll"];
   const writers = new Map<string, AnyStatementMember["codec"]>();
   const modifiers = new Set<string>();
   for (const key of Object.keys(record)) {
@@ -1501,18 +1699,20 @@ export const statementRule = (members: PostgresqlStatementMembers): Codec<Statem
   const expected = list(keys);
   const expectedAlter = list(alterKeys);
   const expectedDeclare = list(declareKeys);
-  /** `DECLARE EXTERNAL <kind>`; another kind is rejected by name. */
+  /**
+   * `DECLARE EXTERNAL <kind>`, another kind being rejected by name; any other `DECLARE` is a
+   * cursor, one named `external` included.
+   */
   const declaration = (start: Cursor, afterDeclare: Cursor) =>
     Effect.gen(function* () {
       const at = (yield* trivia.decode(afterDeclare)).next;
       const external = word(at);
-      if (external?.word !== "external") {
-        return yield* Effect.fail(
-          parseError(at, "EXTERNAL (other DECLARE statements are not supported)", true),
-        );
+      const kindAt =
+        external?.word === "external" ? (yield* trivia.decode(external.next)).next : undefined;
+      const kind = kindAt === undefined ? undefined : word(kindAt);
+      if (kindAt === undefined || (kind !== undefined && cursorWords.includes(kind.word))) {
+        return (yield* record[cursorKey]!.codec.decode(start)) as Read<Statement>;
       }
-      const kindAt = (yield* trivia.decode(external.next)).next;
-      const kind = word(kindAt);
       if (kind === undefined) {
         return yield* Effect.fail(parseError(kindAt, expectedDeclare, true));
       }
@@ -1590,9 +1790,6 @@ export const statementRule = (members: PostgresqlStatementMembers): Codec<Statem
           const expected = alterKeys.length > 0 ? "CREATE or ALTER" : "CREATE";
           if (create === undefined) {
             return yield* Effect.fail(parseError(start, expected));
-          }
-          if (create.word === "do") {
-            return yield* Effect.fail(parseError(create.next, doRefusal, true));
           }
           const object =
             create.word === "drop" ? word((yield* trivia.decode(create.next)).next) : undefined;

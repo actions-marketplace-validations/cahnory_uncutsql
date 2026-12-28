@@ -220,10 +220,10 @@ native("apply accepts SET FROM CURRENT as desired, on create and alter", () =>
   }),
 );
 
-native("apply still refuses CALL, DO and EXECUTE", () =>
+native("apply still refuses CALL and DO", () =>
   server.withDatabase(async (client) => {
     const url = (await server.cluster()).url(client.database!);
-    for (const statement of ["CALL p()", "DO $$ BEGIN NULL; END $$", "EXECUTE p"]) {
+    for (const statement of ["CALL p()", "DO $$ BEGIN NULL; END $$"]) {
       await assert.rejects(
         Effect.runPromise(
           applyMigrations(

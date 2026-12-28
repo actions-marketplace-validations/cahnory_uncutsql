@@ -205,7 +205,7 @@ To apply those migrations, also install
   (also `IF NOT EXISTS`, a column list, `USING`, `WITH (…)`, `WITHOUT OIDS`, `ON COMMIT`,
   `TABLESPACE`, `WITH [NO] DATA`). The table has the query's columns, nullable, with no default or
   constraint. A column whose type UncutSQL cannot infer is reported as not supported yet: add a cast,
-  such as `x::text`. `CREATE TABLE … AS EXECUTE` parses and is not supported yet.
+  such as `x::text`.
 - **`ALTER TABLE [ONLY] table ADD [CONSTRAINT name] constraint`** for `PRIMARY KEY`, `UNIQUE`,
   `FOREIGN KEY`, `CHECK` and `NOT NULL column`, as `pg_dump` writes them. `NOT VALID` on `CHECK`,
   `FOREIGN KEY` and `NOT NULL` records a constraint that existing rows may break (`CREATE TABLE`
@@ -382,7 +382,8 @@ To apply those migrations, also install
   Function bodies are not read. Argument names and modes, `IF EXISTS`, `CASCADE`, and omitting the
   argument types or `RESTRICT` are not supported yet.
 - **Session and data statements**, as generated migrations write them, are accepted with no effect
-  on the schema: `BEGIN`, `COMMIT`, `LOCK TABLE table IN ACCESS EXCLUSIVE MODE`,
+  on the schema: `BEGIN`, `COMMIT`, `LOCK [TABLE] [ONLY] name [*], … [IN mode MODE] [NOWAIT]` (tables and
+  views; the cost preview names each relation locked in `SHARE` mode or stronger),
   `CREATE [GLOBAL | LOCAL] TEMPORARY | TEMP TABLE … [ON COMMIT PRESERVE ROWS | DELETE ROWS | DROP]`,
   with the same `USING`, `WITH` and `TABLESPACE` clauses as `CREATE TABLE` (the table lasts until its
   `DROP TABLE`, the `COMMIT` for `ON COMMIT DROP`, or the end of the schema, and is never part of the
@@ -408,8 +409,11 @@ To apply those migrations, also install
     `NOT MATCHED BY SOURCE` clause the target only, and a clause after an unconditional one of its
     kind is refused. A `MERGE` with a `DELETE` action is asked about as a statement that deletes
     rows;
-  - `UPDATE` and `DELETE … WHERE CURRENT OF cursor` are read, but refused (`NotModelledYet`):
-    cursors are not supported yet;
+  - `UPDATE` and `DELETE … WHERE CURRENT OF cursor` write the current row of a cursor that the
+    same file declared and positioned with `FETCH` or `MOVE`. A cursor that is not declared is
+    refused (`UndeclaredCursor`). These are refused too (`IncompatibleChange`): a cursor that is
+    not on a row or was held from an earlier transaction, a query that cannot update the table,
+    and a view as the target;
   - `TRUNCATE [TABLE] [ONLY] t [*] [, …] [RESTART IDENTITY | CONTINUE IDENTITY]
     [CASCADE | RESTRICT]`. As in PostgreSQL, it is refused (`DependentObject`) without `CASCADE`
     when a table outside the list references a listed one.
@@ -432,7 +436,27 @@ To apply those migrations, also install
   in a SQL-standard function body, and is refused elsewhere with PostgreSQL's `there is no parameter $n`.
   Array subscripts and slices (`a[1]`, `a[1:2]`, `m[1][2]`) and composite field selection
   (`(expr).field`) are read and typed; a subscript of a type that has none or a field the composite
-  type lacks is refused with PostgreSQL's message. `PREPARE` is not run by the migration runner.
+  type lacks is refused with PostgreSQL's message.
+  `EXECUTE` and `CREATE TABLE … AS EXECUTE` of a statement prepared in the same file are read as
+  that statement, and `DEALLOCATE` removes its name. A name the file did not prepare or prepared
+  twice, wrong arguments and a changed result type are refused as PostgreSQL refuses them. A
+  migration may run these statements
+  ([What a migration may run](../postgresql-driver/README.md#what-a-migration-may-run)).
+
+- **Cursors** (`DECLARE`, `FETCH`, `MOVE`, `CLOSE`) are followed within a file. A cursor without
+  `WITH HOLD` ends with its transaction; a rollback closes the cursors declared in what it undoes.
+  Refused as PostgreSQL refuses them: a name already open (`DuplicateCursor`), a name not open
+  (`UndeclaredCursor`), a backward direction on a `NO SCROLL` cursor, the locking clauses a
+  cursor's options exclude, `DECLARE` without `WITH HOLD` outside a transaction, and `PREPARE
+  TRANSACTION` with a `WITH HOLD` cursor declared in it. A migration may run them, except
+  `DECLARE … WITH HOLD`. See [Known limits](#known-limits) for cursor positions.
+
+- **`COPY`**, every form, is read by replay, with PostgreSQL's refusals. `COPY … TO` is the query
+  it runs. `COPY … FROM` is an insert of values and rows that are not known into the table, or the
+  view with an `INSTEAD OF INSERT` trigger: listed columns get a value of their type, the others
+  their default, and no rewrite rule applies. `FREEZE` needs a table created, truncated or
+  rewritten in the current transaction or savepoint; every `ALTER COLUMN … TYPE` counts as a
+  rewrite. The migration driver refuses every `COPY`.
 
 - **Queries** (`SELECT`, with or without a select list or `FROM`; `VALUES`; `TABLE [ONLY] t`; set
   operations and parenthesized queries), in the forms of view queries below. They change nothing: the
@@ -442,10 +466,84 @@ To apply those migrations, also install
   `SELECT setval('sequence', last_value, is_called) FROM sequence`, between `BEGIN` and `COMMIT`.
   `ALTER SEQUENCE … RENAME TO` of an identity sequence is accepted in any document.
 
-- **Not supported yet**: other statements on a temporary table, its foreign keys, other lock modes,
-  other session statements (`SAVEPOINT`, `ROLLBACK`, `SET`, `BEGIN` or `COMMIT` with options),
-  and `DO` blocks, refused with "DO blocks are not supported yet: their body is PL/pgSQL, so write the
-  statements directly".
+- **Transactions**: `BEGIN`, `COMMIT`, `ROLLBACK`, `SAVEPOINT`, `RELEASE`, `ROLLBACK TO` and
+  `AND CHAIN`. What a rollback undoes leaves no trace in the schema and has no effect on data. Each
+  file has its own transaction. A statement that matches no transaction or savepoint, and a `BEGIN`
+  inside a transaction, are refused (`UnmatchedTransaction`). So are `LOCK TABLE`, `SAVEPOINT`, `RELEASE`,
+  `ROLLBACK TO` and `AND CHAIN` outside one. What PostgreSQL refuses inside a transaction block
+  (`CREATE INDEX CONCURRENTLY`, `CREATE DATABASE`, `ALTER SYSTEM` and the like) is refused there
+  (`InTransactionBlock`). After the first transaction that commits, a file holds only concurrent
+  index statements, `COMMENT ON INDEX`, `VACUUM`, `ANALYZE`, `CLUSTER`, `REINDEX` and
+  `DETACH PARTITION … CONCURRENTLY`
+  (`StatementAfterCommit`). Transaction modes are followed: `BEGIN` with modes, `SET TRANSACTION`
+  and `SET SESSION CHARACTERISTICS` (for later transactions of the file). A read-only transaction
+  refuses structural statements and writes to tables that are not temporary
+  (`ReadOnlyTransaction`). `SET TRANSACTION` after a query is refused where PostgreSQL refuses it
+  (`InTransactionBlock`). `SET CONSTRAINTS` refuses a constraint that is not declared
+  (`UndeclaredConstraint`) or, with `DEFERRED`, not deferrable. `PREPARE TRANSACTION` hides what
+  its transaction did until `COMMIT PREPARED` of the same file applies it; `ROLLBACK PREPARED`
+  drops it. A transaction that used temporary objects cannot be prepared, and a gid cannot be
+  prepared twice (`IncompatibleChange`). Some gids cannot be ended: see
+  [Known limits](#known-limits). Limit: in the editor, the names of
+  objects (temporary tables excepted) declared in a rolled back part may stay known.
+- **Session settings**: `SET`, `RESET` and `SHOW` are checked against PostgreSQL's parameters: an
+  unknown name (`UndeclaredParameter`), a value of the wrong type or out of range, and a parameter
+  that cannot be changed in a session (`IncompatibleChange`) are refused with PostgreSQL's message.
+  `SET standard_conforming_strings` off and `SET transform_null_equals` on are refused
+  (`OpaqueStatement`). `SET` lasts to the end of the file, `SET LOCAL` to the end of its
+  transaction, and a rollback undoes both. The default transaction modes are followed
+  (`default_transaction_read_only` and the like), and `SET transaction_read_only` and the like act
+  as `SET TRANSACTION`. `session_replication_role` decides which triggers, rules and foreign-key
+  actions fire in data flows and fit checks: under `replica`, only those enabled `REPLICA` or
+  `ALWAYS` do, so no foreign key with default triggers is enforced and it runs no action.
+  `row_security = off` is accepted; a statement on a table with row security may fail under it.
+  `default_tablespace` and `default_table_access_method` apply to later tables, indexes and
+  materialized views that write no clause, as PostgreSQL applies them; `SET` of them, of
+  `temp_tablespaces` and of `default_text_search_config` refuses a name that does not exist.
+  `TimeZone`, `DateStyle` and the like change how values are read and printed: see
+  [Session settings](#session-settings). A migration may run `SET LOCAL` and `SHOW`; the driver
+  refuses a session `SET` or `RESET`
+  ([What a migration may run](../postgresql-driver/README.md#what-a-migration-may-run)).
+- **`search_path`** is followed: under `SET search_path TO app, public`, names written without
+  schema (relations, types, functions, operators and every other object that lives in a schema) are
+  found, and objects created, where PostgreSQL finds and creates them. A name that no schema of the
+  path has is undeclared, even when `public` has it; a creation without an existing schema in the
+  path is refused (`UndeclaredNamespace`). The editor and the ordering of a schema directory follow
+  the path too. Functions and operators are chosen by their number of arguments or the signature
+  written; when only the argument types would choose between two schemas, the use is refused
+  (`AmbiguousFunctionCall`): write the schema. Its limits are in [Known limits](#known-limits).
+- **`set_config`** with constant arguments is `SET` or `SET LOCAL`, the role included. It is refused
+  (`OpaqueStatement`, write `SET` instead) with a computed setting name, and, for a setting replay
+  reads (the role, `search_path`, the transaction modes and the like), with a computed argument or
+  where it may not run exactly once: it must be in the output list of a `SELECT` (or of
+  `CREATE TABLE … AS`) without `FROM`, `WHERE`, grouping, `LIMIT`, `OFFSET` or set operation.
+- **Maintenance, `DISCARD`, `LOAD` and notifications** are replayed with PostgreSQL's refusals.
+  A migration runs `NOTIFY`, `ANALYZE`, `CLUSTER table` and `REINDEX INDEX | TABLE` (not
+  `CONCURRENTLY`) in its transaction, and every form of `VACUUM`, `ANALYZE`, `CLUSTER` and
+  `REINDEX` after `COMMIT` (except `REINDEX SYSTEM CONCURRENTLY`, which PostgreSQL refuses).
+  The driver refuses `CHECKPOINT`, `DISCARD`, `LOAD`, `LISTEN` and `UNLISTEN`
+  ([Statements after `COMMIT`](../postgresql-driver/README.md#statements-after-commit)).
+  - `VACUUM`, `ANALYZE` and `CHECKPOINT` change nothing. `CLUSTER … USING` sets the clustering
+    index (on each partition of a partitioned table), `CLUSTER table` needs one, and
+    `REINDEX (TABLESPACE …)` moves the indexes it rebuilds. The cost preview reports `VACUUM FULL`,
+    `CLUSTER` and `REINDEX`. The forms PostgreSQL refuses in a transaction block are refused
+    there.
+  - `DISCARD ALL` closes the cursors, removes the prepared statements, gives every setting and the
+    role their start value and drops the temporary objects; in a transaction block it is refused.
+    `DISCARD TEMP` drops the temporary objects, which a rollback brings back.
+  - `LOAD`, `LISTEN`, `NOTIFY` and `UNLISTEN` change nothing. A `NOTIFY` payload of 8000 bytes
+    or more is refused, and so is `PREPARE TRANSACTION` after `LISTEN` or `NOTIFY`, or after
+    `UNLISTEN` when the script ran a `LISTEN` before it that was not rolled back. A `pg_notify`
+    call or a rule's `NOTIFY` is not seen there.
+- `DO` and `CALL` are checked (the language of `DO`; the procedure of `CALL` and its arguments), then
+  refused with `OpaqueStatement`: replay cannot read a `DO` body or see a commit inside a procedure.
+  Write the statements directly.
+- `EXPLAIN`, with every option, is checked as PostgreSQL checks it. Without `ANALYZE` it has no
+  effect, except that the arguments of `EXPLAIN EXECUTE` run. With `ANALYZE` it has the effect of
+  its statement (`EXPLAIN ANALYZE DECLARE` runs the query and opens no cursor;
+  `REFRESH MATERIALIZED VIEW` runs nothing). A migration may run `EXPLAIN` of a statement it may
+  run.
+- **Not supported yet**: other statements on a temporary table and its foreign keys.
 - **`CREATE [UNIQUE] INDEX [CONCURRENTLY] [[IF NOT EXISTS] name] ON table [USING method] (…) [INCLUDE (…)] [NULLS [NOT] DISTINCT] [WITH (…)] [TABLESPACE name] [WHERE …]`**
   on columns or expressions, with `COLLATE`, an operator class with parameters
   (`(col opclass (param = value))`), `ASC | DESC` and `NULLS FIRST | LAST`. Without a name the
@@ -764,9 +862,9 @@ Known limit: host collations, such as the ICU and libc locales `initdb` imports 
 
 **Not supported yet** (rejected with a message naming the form): other forms of temporary tables
 (see **Session and data statements** above), access methods and operator classes that no extension of
-the list or declaration of yours provides (such as `rum` without `CREATE ACCESS METHOD`). Every other
-statement not listed above, such as `COPY` or `VACUUM`, is not supported yet. The limits of the
-object kinds above are in [Known limits](#known-limits).
+the list or declaration of yours provides (such as `rum` without `CREATE ACCESS METHOD`). The
+statements that replay refuses on purpose and the limits of the model are in
+[Known limits](#known-limits).
 
 Unquoted names are folded to lower case, as PostgreSQL does. Unqualified names belong to
 `public`.
@@ -989,7 +1087,8 @@ something or holds a privilege, `cannot drop a template database`,
 `ALTER SYSTEM`. `compact` refuses a range of migrations that holds any of these statements.
 
 **Role switches.** `SET [SESSION | LOCAL] ROLE`, `SET [SESSION | LOCAL] SESSION AUTHORIZATION` and
-their `RESET` forms are followed within each file, as PostgreSQL does: `CURRENT_USER` and
+their `RESET` forms, also written through the parameters `role` and `session_authorization`, are
+followed within each file, as PostgreSQL does: `CURRENT_USER` and
 `SESSION_USER` then name the switched role, and it owns what is created afterwards, as do the
 elements of `CREATE SCHEMA … AUTHORIZATION`. `LOCAL` lasts until `COMMIT` and has no effect outside
 `BEGIN`. The role must exist, and the current role and session user cannot be dropped or renamed.
@@ -1406,6 +1505,37 @@ replayed and generated, with the same checks as for tables. An object that a cat
 provides (such as the `btree` method or a `file_fdw` wrapper) is a member already: it takes no
 comment and cannot be altered or dropped in a schema file.
 
+### Session settings
+
+`SET`, `RESET`, `SHOW` and `set_config` are read with PostgreSQL's names, values and refusals. A
+setting lasts to the end of its file, `SET LOCAL` to the end of its transaction, and a rollback
+undoes both. In a migration the driver runs `SET LOCAL` and `SHOW` and refuses a session `SET` or
+`RESET` ([What a migration may run](../postgresql-driver/README.md#what-a-migration-may-run)).
+
+These change what replay does:
+
+- `search_path`: how unqualified names resolve and where objects are created.
+- `session_replication_role` (which triggers, rules and foreign keys fire) and `row_security`.
+- `default_tablespace`, `default_table_access_method`, `default_text_search_config` and the
+  `default_transaction_*` modes.
+- `DateStyle`, `IntervalStyle`, `TimeZone`, `extra_float_digits`, `bytea_output`, `xmloption`,
+  `lc_monetary` and `array_nulls`: a value that follows one of them, such as `date_column::text`
+  or `'01/02/2020'::date`, is no longer exact once the setting differs from PostgreSQL's built-in
+  value (any `SET` of `TimeZone` or `lc_monetary` counts), so a data check can ask more or refuse.
+  An ISO date or a timestamp with its offset stays exact.
+
+Refused: `standard_conforming_strings = off` and `transform_null_equals = on`, which change how
+later text is read, and `set_config` whose setting or value replay cannot know.
+
+Limits:
+
+- Time zone names and locales are not checked: they depend on the server.
+- A literal default is read when the column's default is stored. Once a file has set one of the
+  settings it follows, a later insert does not take it as exact.
+- Under a changed setting, a literal of an array, range or composite type may be treated as
+  inexact even when it is not.
+- A setting changed in the body of a routine is not seen.
+
 ### Known limits
 
 What the model records without checking, and what it does not model. Each is a limit, not a
@@ -1435,7 +1565,7 @@ PostgreSQL refusal. Where a check cannot know, it asks more or refuses; it never
   name must be created outside the migrations and declared with `DECLARE EXTERNAL ROLE`; declaring a
   name that a migration creates is `DuplicateRole` or `DuplicateTablespace`.
 - **Server values** are not checked: values of settings (`ALTER ROLE … SET`, `ALTER SYSTEM`), locale
-  names, tablespace locations, the template's contents and databases in use.
+  and time zone names, tablespace locations, the template's contents and databases in use.
 - **Stricter than PostgreSQL.** `RESET` and `REVOKE … ON PARAMETER` of an unknown parameter, and
   `COMMENT ON DATABASE` of a missing database, are refused.
 - **Options and providers are recorded, not checked.** Wrapper, server, user mapping and foreign
@@ -1465,7 +1595,30 @@ PostgreSQL refusal. Where a check cannot know, it asks more or refuses; it never
 - **Rules.** A rule of a relation reached through an automatically updatable view is
   `NotModelledYet`. A later query of a rule's rewrite that reads an earlier one's writes sees opaque
   rows and values.
-- **`CALL` and `DO`** stay opaque statements.
+- **`CALL` and `DO`** are refused (`OpaqueStatement`): replay cannot see what they run.
+- **Untyped columns.** A view or materialized view column whose type cannot be inferred, and what
+  needs it (`%TYPE`, `LIKE`, an index, a rule, statistics, `CREATE TABLE … AS`, a column change
+  of the view), is `NotModelledYet`: add a cast.
+- **Temporary and system objects** are `NotModelledYet` for: a rule, policy or statistics on a
+  temporary relation, a write through a temporary view, and creating through `search_path` in
+  `pg_temp`, `pg_catalog` or `information_schema` what the model cannot hold there. So is a
+  built-in type name when a schema listed before `pg_catalog` has a type of that name.
+- **Uses that replay cannot tell** make these `NotModelledYet`: moving an operator or a text search
+  object, renaming or moving a routine whose callers also reach other overloads, dropping or
+  retyping a column that a `MERGE` in a `BEGIN ATOMIC` body writes, altering a publication or
+  subscription whose definition cannot be read, attaching a constraint's index to a plain index,
+  and an extension operator as an aggregate's sort operator.
+- **`search_path`.** `"$user"` names no schema, since the migration role has no name. The string
+  body of a routine is not read, and `DECLARE EXTERNAL` ignores the path.
+- **Settings** such as `TimeZone` or `DateStyle` can make values inexact: see the limits under
+  [Session settings](#session-settings).
+- **Cursors.** A position past the last row, or a partition that PostgreSQL leaves out of the
+  cursor's plan, fails only when the migration runs. So do `ALTER`, `DROP` and `TRUNCATE` of a
+  table that an open cursor reads.
+- **Two-phase commit across files.** Ending a gid the file did not prepare, or one prepared before
+  a later structural statement, is `OpaqueStatement`: write the statements in a plain transaction.
+- **`COPY`.** No file is read and row security is not checked, so PostgreSQL may still refuse the
+  statement when it runs.
 - **The driver** does not manage rules, policies, row security, aggregates or event triggers:
   `inspect` refuses rules, policies, row security and event-trigger functions, and has no reader
   for aggregates.
@@ -1797,13 +1950,17 @@ are current limits.
   or enabled only for replication, and constraints it cannot model: `EXCLUDE`, `PERIOD`, and a
   `NO INHERIT` `CHECK`. It reads column `STORAGE`, `COMPRESSION` and statistics targets, and the
   included columns, parameters and tablespace of a key's index, the tablespace of tables and indexes, and
-  every object's owner, but not the storage parameters, access method, replica identity or clustering
-  index of a table.
-  `extract` lists
-  the storage parameters, replica identity and clustering it finds as unsupported and
-  writes their object without them; it does not see a table's access method. `drift` and `apply` do
-  not see a change of these or of the access method. So `apply` cannot verify a migration that sets
-  one of these properties or that leaves a table the driver refuses. `DETACH PARTITION … CONCURRENTLY` and `FINALIZE` are refused by the
+  every object's owner, and a table's access method other than the built-in `heap`, which it
+  compares. It does not read the storage parameters, replica identity or clustering index of a
+  table. `extract` lists the storage parameters, replica identity and clustering it finds as
+  unsupported and writes their object without them.
+  - Clustering index: `apply` and `adopt` leave it out of the comparison, so a migration or schema
+    file that sets it applies, and a change made by hand is not reported.
+  - Storage parameters and replica identity: they are still expected from the schema files, so
+    `apply` cannot verify a last migration that leaves one set; it fails and rolls back. `drift`
+    does not see a change of them made by hand.
+
+  `apply` also cannot verify a migration that leaves a table the driver refuses. `DETACH PARTITION … CONCURRENTLY` and `FINALIZE` are refused by the
   script check before anything runs, and `CREATE INDEX CONCURRENTLY` stays a step after `COMMIT`.
 
 ### Enum migrations

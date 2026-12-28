@@ -164,6 +164,12 @@ export const clusterOn = (
     : undefined;
 };
 
+/** `CLUSTER ON`: the table or materialized view with `name` as its clustering index. */
+export const clusteredOn = <T extends { readonly options?: DatabaseTable["options"] }>(
+  relation: T,
+  name: string,
+): T => ({ ...relation, options: { ...relation.options, [clusterOnOption]: name } });
+
 /** The checks of `ATExecReplicaIdentity` (`tablecmds.c`) for `USING INDEX`, in its order. */
 export const replicaIdentityIndex = (
   state: Structure,

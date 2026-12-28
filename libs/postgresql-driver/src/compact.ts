@@ -33,11 +33,10 @@ import {
   managedNamespace,
   notExtensionRelation,
   notHistory,
+  quoteIdent,
 } from "./inspect.ts";
 import { pinnedExtensions, splitScript } from "./script.ts";
 import type { Script } from "./script.ts";
-
-const quoteIdent = (name: string) => `"${name.replaceAll('"', '""')}"`;
 
 const qualified = (schema: string, name: string) => `${quoteIdent(schema)}.${quoteIdent(name)}`;
 

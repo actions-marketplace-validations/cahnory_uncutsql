@@ -13,13 +13,8 @@ import type { RelationChange } from "./column-uses.ts";
 import { dataTypeLabel } from "./data-type.ts";
 import type { DataType } from "./data-type.ts";
 import type { ColumnsOf, Entry } from "./scopes.ts";
-import {
-  enabledKey,
-  firesOnlyOutsideOrigin,
-  isTriggerState,
-  triggerStateOf,
-} from "./trigger-states.ts";
-import type { TriggerState } from "./trigger-states.ts";
+import { enabledKey, firesIn, isTriggerState, triggerStateOf } from "./trigger-states.ts";
+import type { ReplicationRole, TriggerState } from "./trigger-states.ts";
 import { queryRelations } from "./views.ts";
 
 /*
@@ -184,12 +179,18 @@ export const ruleDefinitionOf = (rule: DatabaseRule) =>
     readonly where?: Expression;
   };
 
+/** The rules of the structure, and the replication role they fire in. */
+interface RuleState {
+  readonly replicationRole?: ReplicationRole | undefined;
+  readonly rules?: ReadonlyMap<string, DatabaseRule> | undefined;
+}
+
 /**
- * The rules that fire for `event` on a relation, in name order (ADR 0061 Decision 11.3): a disabled
- * or replica rule does not fire under the default `origin` role.
+ * The rules that fire for `event` on a relation, in name order (ADR 0061 Decision 11.3), by their
+ * state and the replication role at the statement.
  */
 export const firingRules = (
-  rules: ReadonlyMap<string, DatabaseRule> | undefined,
+  { replicationRole, rules }: RuleState,
   identity: TableIdentity,
   event: string,
 ): readonly DatabaseRule[] =>
@@ -198,18 +199,18 @@ export const firingRules = (
       (rule) =>
         tableKey(rule.target) === tableKey(identity) &&
         ruleDefinitionOf(rule).event === event &&
-        !firesOnlyOutsideOrigin(ruleState(rule)),
+        firesIn(ruleState(rule), replicationRole),
     )
     .toSorted((left, right) => (left.name < right.name ? -1 : left.name > right.name ? 1 : 0));
 
-/** The rules of every event on a relation that fire under `origin`, as `matchLocks` takes them for a `MERGE`. */
+/** The rules of every event on a relation that fire, as `matchLocks` takes them for a `MERGE`. */
 export const firingRulesOfAnyEvent = (
-  rules: ReadonlyMap<string, DatabaseRule> | undefined,
+  { replicationRole, rules }: RuleState,
   identity: TableIdentity,
 ): readonly DatabaseRule[] =>
   [...(rules?.values() ?? [])].filter(
     (rule) =>
-      tableKey(rule.target) === tableKey(identity) && !firesOnlyOutsideOrigin(ruleState(rule)),
+      tableKey(rule.target) === tableKey(identity) && firesIn(ruleState(rule), replicationRole),
   );
 
 /** Whether the relation has a rule for `event`, in any state (`hasUpdate` of `matchLocks`). */
@@ -224,16 +225,16 @@ export const hasRuleFor = (
   );
 
 /**
- * Whether an enabled `INSTEAD` rule applies to `event` on the relation: an unconditional one, or with
+ * Whether a firing `INSTEAD` rule applies to `event` on the relation: an unconditional one, or with
  * `conditional` one with a condition.
  */
 export const insteadRule = (
-  rules: ReadonlyMap<string, DatabaseRule> | undefined,
+  state: RuleState,
   identity: TableIdentity,
   event: string,
   conditional = false,
 ): boolean =>
-  firingRules(rules, identity, event).some(
+  firingRules(state, identity, event).some(
     (rule) =>
       ruleDefinitionOf(rule).instead === true &&
       (ruleDefinitionOf(rule).where !== undefined) === conditional,

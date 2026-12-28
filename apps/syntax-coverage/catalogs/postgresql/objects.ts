@@ -3947,6 +3947,8 @@ const subEnabled = `${join(
   "ALTER SUBSCRIPTION obj_sub SET (slot_name = 'obj_slot')",
   "ALTER SUBSCRIPTION obj_sub ENABLE",
 )};`;
+// A refresh is refused in a transaction block, so these probes run after the commit.
+const subRefreshable = `${subEnabled}\nCOMMIT;`;
 const subOption = (
   form: string,
   anchor: string,
@@ -4117,8 +4119,7 @@ const subscriptions: Section = {
         "ALTER SUBSCRIPTION obj_sub DROP PUBLICATION obj_pub2",
       ],
       {
-        oneDocument: true,
-        setup: subEnabled,
+        setup: subRefreshable,
         skipNative:
           "refreshing needs an enabled subscription connected to a publisher, and a committed subscription keeps the probe database from being dropped",
       },
@@ -4131,8 +4132,7 @@ const subscriptions: Section = {
         "ALTER SUBSCRIPTION obj_sub REFRESH PUBLICATION WITH (copy_data = false)",
       ],
       {
-        oneDocument: true,
-        setup: subEnabled,
+        setup: subRefreshable,
         skipNative:
           "needs an enabled subscription connected to a publisher, and a committed subscription keeps the probe database from being dropped",
       },

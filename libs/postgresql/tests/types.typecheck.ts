@@ -59,13 +59,19 @@ import type {
   AlterTypeSetSchema,
   AlterUserMapping,
   AlterView,
+  Analyze,
   Begin,
+  Call,
+  Checkpoint,
+  CloseStatement,
+  Cluster,
   ColumnConstraint,
   ColumnDefinition,
   ColumnOptions,
   CommentOn,
-  Commit,
+  CommitStatement,
   CompoundSelect,
+  CopyStatement,
   CreateAccessMethod,
   CreateAggregate,
   CreateBaseType,
@@ -106,6 +112,8 @@ import type {
   CreateTrigger,
   CreateUserMapping,
   CreateView,
+  DeallocateStatement,
+  DeclareCursor,
   DeclareExternalDatabase,
   DeclareExternalExtension,
   DeclareExternalForeignDataWrapper,
@@ -118,6 +126,8 @@ import type {
   DeclareExternalType,
   Delete,
   DerivedTable,
+  Discard,
+  Do,
   DropAccessMethod,
   DropCast,
   DropCollation,
@@ -151,8 +161,11 @@ import type {
   DropType,
   DropUserMapping,
   DropView,
+  Execute,
+  Explain,
   Expression,
   ExpressionColumn,
+  Fetch,
   FromItem,
   FromList,
   GrantPrivileges,
@@ -161,25 +174,35 @@ import type {
   Insert,
   Join,
   JsonTable,
+  Listen,
+  Load,
   LockTable,
   Merge,
+  Notify,
   PostgresqlColumnConstraintMembers,
   PostgresqlStatementMembers,
   PostgresqlTableConstraintMembers,
   Prepare,
+  PrepareTransaction,
   Query,
   QueryBody,
   QueryStatement,
   ReassignOwned,
   RefreshMaterializedView,
-  ResetRoleStatement,
+  Reindex,
+  Release,
+  ResetSettingStatement,
   ResultColumn,
   RevokePrivileges,
   RevokeRole,
+  RollbackStatement,
+  Savepoint,
   SecurityLabel,
   SelectCore,
   SequencePositionCopy,
-  SetRoleStatement,
+  SetSettingStatement,
+  SetTransactionStatement,
+  ShowSettingStatement,
   Statement,
   StatementMember,
   TableBody,
@@ -190,7 +213,9 @@ import type {
   TableLike,
   TableReference,
   Truncate,
+  Unlisten,
   Update,
+  Vacuum,
   ValuesBody,
   XmlTable,
 } from "../src/index.ts";
@@ -247,8 +272,28 @@ assertType<
     | AlterLargeObject
     | ReassignOwned
     | DropOwned
-    | SetRoleStatement
-    | ResetRoleStatement
+    | SetSettingStatement
+    | ResetSettingStatement
+    | ShowSettingStatement
+    | Execute
+    | DeallocateStatement
+    | DeclareCursor
+    | Fetch
+    | CloseStatement
+    | Analyze
+    | Checkpoint
+    | Cluster
+    | Discard
+    | Do
+    | Call
+    | Explain
+    | Listen
+    | Load
+    | Notify
+    | Reindex
+    | Unlisten
+    | Vacuum
+    | CopyStatement
     | CreateRole
     | DropRole
     | AlterMaterializedViewStatement
@@ -360,13 +405,18 @@ assertType<
     | DropType
     | DropView
     | Begin
-    | Commit
+    | CommitStatement
     | CreateTemporaryTable
     | CreateTableAs
     | Delete
     | Insert
     | LockTable
     | Prepare
+    | PrepareTransaction
+    | Release
+    | RollbackStatement
+    | Savepoint
+    | SetTransactionStatement
     | QueryStatement
     | RefreshMaterializedView
     | Truncate

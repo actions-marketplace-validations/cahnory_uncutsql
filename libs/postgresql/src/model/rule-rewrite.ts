@@ -678,7 +678,7 @@ export const ruleRewrite = (state: Structure, statement: RuleWrite): RuleRewrite
   ): readonly Entry[] | Stopped => {
     const identity = relationIdentity(query.schema, query.name);
     const event = query._tag.toLowerCase() as Event;
-    const fired = firingRules(state.rules, identity, event);
+    const fired = firingRules(state, identity, event);
     const refuse = (reason: string): Stopped => ({ _tag: "Refused", identity, reason });
     const name = JSON.stringify(identity.name);
     const verb = event.toUpperCase();
@@ -842,7 +842,7 @@ const mergeRefusal = (
   merge: { name: string; schema?: string },
 ): RuleRewrite | undefined => {
   const identity = relationIdentity(merge.schema, merge.name);
-  return firingRulesOfAnyEvent(state.rules, identity).length === 0
+  return firingRulesOfAnyEvent(state, identity).length === 0
     ? undefined
     : {
         _tag: "Refused",
@@ -861,13 +861,49 @@ export type PartsRewrite =
       readonly returning: boolean;
     };
 
-const partMessage = (origins: readonly (Origin | undefined)[]): string => {
+/** Why PostgreSQL refuses a rewrite into several queries where `where` takes one. */
+const partMessage = (
+  origins: readonly (Origin | undefined)[],
+  where = "data-modifying statements in WITH",
+): string => {
   const first = origins.find((origin) => origin === "conditional" || origin === "also");
-  return first === "conditional"
-    ? "conditional DO INSTEAD rules are not supported for data-modifying statements in WITH"
-    : first === "also"
-      ? "DO ALSO rules are not supported for data-modifying statements in WITH"
-      : "multi-statement DO INSTEAD rules are not supported for data-modifying statements in WITH";
+  const rules =
+    first === "conditional"
+      ? "conditional DO INSTEAD"
+      : first === "also"
+        ? "DO ALSO"
+        : "multi-statement DO INSTEAD";
+  return `${rules} rules are not supported for ${where}`;
+};
+
+/**
+ * Why PostgreSQL refuses `COPY (statement) TO` for what rules make of it (`BeginCopyTo`): it
+ * takes exactly one query, and no utility.
+ */
+export const copyRuleRefusal = (
+  state: Structure,
+  temporaries: Temporaries,
+  statement: DataStatement,
+): string | undefined => {
+  const own = qualified(statement, temporaries);
+  if (own._tag !== "Delete" && own._tag !== "Insert" && own._tag !== "Update") {
+    return undefined;
+  }
+  const found = ruleRewrite(state, own);
+  if (found?._tag !== "Rewritten") {
+    return undefined;
+  }
+  const [only] = found.entries;
+  if (only === undefined) {
+    return "DO INSTEAD NOTHING rules are not supported for COPY";
+  }
+  if (found.entries.length > 1) {
+    return partMessage(
+      found.entries.map((entry) => entry.origin),
+      "COPY",
+    );
+  }
+  return isNotification(only) ? "COPY query must not be a utility command" : undefined;
 };
 
 /**

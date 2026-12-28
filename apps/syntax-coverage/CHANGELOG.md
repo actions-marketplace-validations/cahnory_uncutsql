@@ -1,5 +1,14 @@
 # @uncutsql/syntax-coverage
 
+## 0.0.10
+
+### Patch Changes
+
+- Updated dependencies [70e063e]
+- Updated dependencies [70e063e]
+  - @uncutsql/postgresql-driver@0.14.0
+  - @uncutsql/postgresql@0.17.0
+
 ## 0.0.9
 
 ### Patch Changes

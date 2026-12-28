@@ -18,7 +18,7 @@ import { dialect, fixedExtensionSchema } from "@uncutsql/postgresql";
 import type { DataType } from "@uncutsql/postgresql";
 
 import type { CatalogFingerprint } from "./catalog.ts";
-import { redactMessage } from "./connection.ts";
+import { redactMessage, verifyReplicationRole } from "./connection.ts";
 import { describeCause, PostgresExecutionError } from "./error.ts";
 import {
   describeServerError,
@@ -34,9 +34,10 @@ import {
 import { signatureType } from "./externals.ts";
 import { emptySchema, query } from "./history.ts";
 import type { HistorySession } from "./history.ts";
-import { inspectDatabase, listUserNamespaces, literal } from "./inspect.ts";
+import { inspectDatabase, listUserNamespaces, literal, quoteIdent } from "./inspect.ts";
+import type { StepTarget } from "./progress.ts";
 import { noObjects } from "./scope.ts";
-import { excerpt, parseScript, transactionalStep } from "./script.ts";
+import { excerpt, parseScript, stepNeedsModel, transactionalStep } from "./script.ts";
 import type { Script, ScriptStatement } from "./script.ts";
 
 const replayPrefix = "__uncutsql_replay_";
@@ -55,8 +56,6 @@ export interface ReplayTarget {
 
 /** The wrapper of the stand-ins of external servers. */
 const serverWrapper = "__uncutsql_stand_in";
-
-const quoteIdent = (name: string) => `"${name.replaceAll('"', '""')}"`;
 
 /** Masks the password of `url` in the messages of the driver's errors. */
 export const redacted =
@@ -238,14 +237,20 @@ export const withReplayDatabase = <A, E, R>(
   use: (session: HistorySession) => Effect.Effect<A, E, R>,
 ): Effect.Effect<A, E | PostgresExecutionError, R> => {
   const supplied = options.replayDatabase;
+  /** `run` on a session of a replay database, after the check of its replication role. */
+  const checked =
+    <F>(run: (session: HistorySession) => Effect.Effect<A, F, R>) =>
+    (session: HistorySession) =>
+      Effect.flatMap(verifyReplicationRole(session), () => run(session));
   if (supplied !== undefined) {
-    return withClient(supplied, (session) =>
-      Effect.flatMap(checkEmpty(session), () => use(session)),
+    return withClient(
+      supplied,
+      checked((session) => Effect.flatMap(checkEmpty(session), () => use(session))),
     ).pipe(redacted(supplied));
   }
   return target === undefined
     ? fail(compactMessage)
-    : withTemporaryDatabase(target, use).pipe(redacted(target.url));
+    : withTemporaryDatabase(target, checked(use)).pipe(redacted(target.url));
 };
 
 export interface ReplayScript<M extends { readonly id: number } = { readonly id: number }> {
@@ -547,6 +552,76 @@ const createStandIns = (session: HistorySession, externals: DatabaseExternals, o
     }
   });
 
+/** A quoted constant or identifier, or a bracket. */
+const arrayToken = /'(?:[^']|'')*'|"(?:[^"]|"")*"|[[\]]/g;
+
+/** The end of the `ARRAY[…]` constructor that starts at `start` of a deparsed expression. */
+const arrayEnd = (definition: string, start: number): number => {
+  let depth = 0;
+  for (const { 0: token, index } of definition.slice(start).matchAll(arrayToken)) {
+    depth += token === "[" ? 1 : token === "]" ? -1 : 0;
+    if (token === "]" && depth === 0) {
+      return start + index + 1;
+    }
+  }
+  return definition.length;
+};
+
+/**
+ * `definition` with each `ARRAY[…]` of constants written as one array constant. PostgreSQL folds
+ * them so in the `CHECK` a concurrent detach adds, but not in one added from the deparsed text.
+ */
+const foldArrays = (session: HistorySession, definition: string) =>
+  Effect.gen(function* () {
+    let folded = "";
+    let kept = 0;
+    for (const { index } of definition.matchAll(/ANY \(ARRAY\[/g)) {
+      const start = index + "ANY (".length;
+      const end = arrayEnd(definition, start);
+      const array = definition.slice(start, end);
+      const [row] = yield* query(
+        session,
+        "Fold the partition constraint",
+        `SELECT quote_literal((${array})::text) || '::' || pg_typeof(${array})::text AS constant`,
+      );
+      folded += definition.slice(kept, start) + String(row?.["constant"]);
+      kept = end;
+    }
+    return folded + definition.slice(kept);
+  });
+
+/**
+ * The partition constraint that `DETACH … CONCURRENTLY` leaves as a `CHECK` on the partition
+ * (planner decision Y8): none for a hash partition, or when the table already has it.
+ */
+const detachedCheck = (
+  session: HistorySession,
+  { parent, partition }: Extract<StepTarget, { readonly kind: "detach" }>,
+) =>
+  Effect.gen(function* () {
+    const [row] = yield* query(
+      session,
+      "Read the partition constraint",
+      `SELECT pg_get_partition_constraintdef(c.oid) AS definition,
+        ARRAY(SELECT pg_get_constraintdef(k.oid) FROM pg_constraint k
+          WHERE k.conrelid = c.oid AND k.contype = 'c') AS checks
+      FROM pg_inherits i
+      JOIN pg_class c ON c.oid = i.inhrelid
+      JOIN pg_namespace cn ON cn.oid = c.relnamespace
+      JOIN pg_class p ON p.oid = i.inhparent
+      JOIN pg_namespace pn ON pn.oid = p.relnamespace
+      JOIN pg_partitioned_table t ON t.partrelid = p.oid
+      WHERE pn.nspname = $1 AND p.relname = $2 AND cn.nspname = $3 AND c.relname = $4
+        AND t.partstrat <> 'h'`,
+      [parent.schema, parent.name, partition.schema, partition.name],
+    );
+    if (typeof row?.["definition"] !== "string") {
+      return undefined;
+    }
+    const check = yield* foldArrays(session, row["definition"]);
+    return (row["checks"] as readonly string[]).includes(`CHECK (${check})`) ? undefined : check;
+  });
+
 /** Checks a caller-supplied prefix before replaying it, retaining the sources for adoption. */
 export const replay = <E = never, R = never>(
   session: HistorySession,
@@ -574,9 +649,12 @@ export const replayScripts = <M extends { readonly id: number }, E = never, R = 
   inTransaction(session, () =>
     Effect.gen(function* () {
       const outcome = run.nothingWritten ?? nothingWritten;
-      for (const setting of run.settings ?? []) {
-        yield* query(session, "Set up the replay", `SET LOCAL ${setting}`);
-      }
+      const applySettings = Effect.forEach(
+        run.settings ?? [],
+        (setting) => query(session, "Set up the replay", `SET LOCAL ${setting}`),
+        { discard: true },
+      );
+      yield* applySettings;
       yield* createStandIns(session, externals ?? {}, outcome);
       const snapshots: ReplaySnapshot<M>[] = [];
       let scope = scopeOf({ snapshot: emptySchema }, externals);
@@ -600,12 +678,21 @@ export const replayScripts = <M extends { readonly id: number }, E = never, R = 
         };
         const snapshot = yield* Effect.gen(function* () {
           scope = yield* executeUp(session, id, script, scope, statementFailure);
+          // The body's end reset every setting, those of this replay included.
+          yield* applySettings;
           for (const step of script.steps) {
-            const sql = yield* transactionalStep(step);
-            yield* Effect.tryPromise({
-              catch: (cause) => statementFailure(id, step, cause),
-              try: () => session.query(sql),
-            });
+            // The state the step runs on: an earlier step may have added what it reaches.
+            const model = stepNeedsModel(step) ? (yield* inspect(session, scope)).model : undefined;
+            const check =
+              step.target.kind === "detach"
+                ? yield* detachedCheck(session, step.target)
+                : undefined;
+            for (const sql of yield* transactionalStep(step, model, check)) {
+              yield* Effect.tryPromise({
+                catch: (cause) => statementFailure(id, step, cause),
+                try: () => session.query(sql),
+              });
+            }
           }
           return yield* inspect(session, scope);
         }).pipe(

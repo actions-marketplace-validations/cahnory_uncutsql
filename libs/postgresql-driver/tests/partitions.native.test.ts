@@ -2,7 +2,7 @@
 // partitioned tables, partitions, partitioned indexes and the clones of keys, foreign keys and row
 // triggers into the model the replay of the same SQL builds; `extract` writes each partition in its
 // own part; a baseline reads each table with `ONLY`; `DETACH … CONCURRENTLY` and
-// `FINALIZE` are refused before anything runs. The environment variables of `native.test.ts` apply.
+// `FINALIZE` are refused in the body before anything runs. The environment variables of `native.test.ts` apply.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
@@ -359,8 +359,11 @@ const desiredAfter = (file: { readonly sql: string }) =>
     ),
   );
 
-for (const clause of ["CONCURRENTLY", "FINALIZE"]) {
-  native(`the driver refuses DETACH PARTITION … ${clause} before it runs any statement`, () =>
+for (const [clause, reason] of [
+  ["CONCURRENTLY", "write it after COMMIT"],
+  ["FINALIZE", "apply completes an interrupted DETACH PARTITION \\.\\.\\. CONCURRENTLY itself"],
+] as const) {
+  native(`the driver refuses DETACH PARTITION … ${clause} in the body`, () =>
     server.withDatabase(async (client) => {
       const detach = `ALTER TABLE ap DETACH PARTITION ap_1 ${clause}`;
       const file = migration(
@@ -374,7 +377,7 @@ for (const clause of ["CONCURRENTLY", "FINALIZE"]) {
       assert.ok(error instanceof PostgresExecutionError, String(error));
       assert.match(
         error.message,
-        new RegExp(`statement 6 is not allowed in a migration: ${detach}`),
+        new RegExp(`statement 6 is not allowed in a migration: .*${reason}: ${detach}`),
       );
       const found = await client.query("SELECT to_regclass('public.ap') AS found");
       assert.equal(found.rows[0].found, null);

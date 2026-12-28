@@ -33,8 +33,8 @@ const fixtures: Record<Catalog["dialect"], readonly Fixture[]> = {
     {
       code: "NotModelledYet",
       outcome: "not modelled yet",
-      probe: "DELETE FROM t WHERE CURRENT OF c;",
-      setup: "CREATE TABLE t (a integer);",
+      probe: "DELETE FROM v;",
+      setup: "CREATE TEMPORARY VIEW v AS SELECT 1 AS a;",
     },
     { outcome: "not parsed", probe: "THIS IS NOT SQL;" },
     {

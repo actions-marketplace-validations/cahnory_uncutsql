@@ -44,9 +44,13 @@ import {
 } from "./model/extensions/catalog.ts";
 import { writtenClassExtension } from "./model/extensions/indexes.ts";
 import { defaultNamespace, relationIdentity } from "./model/identity.ts";
+import { withRunStatements } from "./model/prepared-statements.ts";
 import { schemaName } from "./model/schema-elements.ts";
+import { searched, searchPathsOf } from "./model/search-path.ts";
+import { dropsTemporaries } from "./model/temporary-tables.ts";
+import { transactionsOf } from "./model/transactions.ts";
 import { rewriteReferences } from "./model/views.ts";
-import { declaredNames, scriptDiagnostics } from "./script-diagnostics.ts";
+import { scriptDiagnostics } from "./script-diagnostics.ts";
 import { keyOf, lifetimes } from "./script-lifetimes.ts";
 import type { Key, Lifetime, Space, Table, TableName } from "./script-lifetimes.ts";
 import { trivia } from "./tokens.ts";
@@ -247,11 +251,14 @@ const changes = (statement: Statement) =>
  * The names of the relations that have no declaration here (views, indexes, sequences and the
  * indexes of constraints), which a renamed table or type cannot take.
  */
-const otherRelations = (statements: readonly Statement[]) =>
-  statements.flatMap((statement) => {
+const otherRelations = (
+  statements: readonly Statement[],
+  createdIn: (statement: number) => string,
+) =>
+  statements.flatMap((statement, position) => {
     const found = (schema: string | undefined, names: readonly (string | undefined)[]) =>
       names.flatMap((name) =>
-        name === undefined ? [] : [{ name, schema: schema ?? defaultNamespace }],
+        name === undefined ? [] : [{ name, schema: schema ?? createdIn(position) }],
       );
     switch (statement._tag) {
       case "CreateSequence": {
@@ -365,7 +372,12 @@ const walk = (
     return result(false, offset);
   }
   const statements = parsed.success.value;
-  const { failed: refused, hasLocalFailure, shown } = scriptDiagnostics(statements);
+  const {
+    failed: refused,
+    hasLocalFailure,
+    names: documentNames,
+    shown,
+  } = scriptDiagnostics(statements);
   const failed = new Set(refused);
   for (const [index, found] of shown) {
     const node = parsed.success.sourceMap[index]!;
@@ -376,7 +388,6 @@ const walk = (
       parsed.success.sourceMap.findIndex((node) => node.start <= probe && probe < node.end),
     );
   }
-  const documentNames = declaredNames(statements);
   /** The name a name node of the parsed document reads; its source text if it reads none. */
   const nameOf = (node: SourceNode) => {
     const read = Effect.runSync(
@@ -401,9 +412,47 @@ const walk = (
     return { name, schema: parts.length > 1 ? nameOf(parts[0]!) : undefined };
   };
   /** The namespace and name that a `QualifiedName` node denotes. */
-  const relationOf = (node: SourceNode): readonly [string, string] => {
+  const relationOf = (node: SourceNode, statement: number): readonly [string, string] => {
     const { name, schema } = qualified(node);
-    return [schema ?? defaultNamespace, nameOf(name)];
+    return [schema ?? relationSchema(statement, nameOf(name)), nameOf(name)];
+  };
+  // The settings an `EXECUTE` changes are those of the statement it runs.
+  const effective = withRunStatements(statements);
+  const paths = searchPathsOf(effective, transactionsOf(effective));
+  /**
+   * The schema a name written without one denotes at `statement` under its `search_path`: the
+   * first one where the document `declared` it, else the first listed.
+   */
+  const schemaAt = (statement: number, declared: (schema: string) => boolean): string => {
+    const path = paths?.[statement];
+    return path === undefined
+      ? defaultNamespace
+      : (searched(path).find(declared) ?? path[0] ?? "pg_catalog");
+  };
+  const relationSchema = (statement: number, name: string): string =>
+    schemaAt(
+      statement,
+      (schema) =>
+        names.tables.at(keyOf(schema, name), statement) !== undefined ||
+        views.has(keyOf(schema, name)),
+    );
+  const typeSchema = (statement: number, name: string): string =>
+    schemaAt(
+      statement,
+      (schema) => names.types.at(typeKeyOf(schema, name), statement) !== undefined,
+    );
+  const functionSchema = (statement: number, name: string): string =>
+    schemaAt(statement, (schema) =>
+      Boolean(names.functions.at(functionKeyOf(schema, name), statement)),
+    );
+  const documentSchemas = new Set([
+    defaultNamespace,
+    ...statements.flatMap((item) => (item._tag === "CreateSchema" ? (schemaName(item) ?? []) : [])),
+  ]);
+  /** The schema an object created without one is in: the first of the path that exists. */
+  const createdIn = (statement: number): string => {
+    const path = paths?.[statement];
+    return path?.find((schema) => documentSchemas.has(schema)) ?? path?.[0] ?? defaultNamespace;
   };
 
   const site = (
@@ -421,7 +470,7 @@ const walk = (
   };
   /** References or occurrences of the table that `written` names at `statement`. */
   const addTarget = (uses: Use[], written: SourceNode, statement: number, completes = true) => {
-    const [namespace, name] = relationOf(written);
+    const [namespace, name] = relationOf(written, statement);
     const found = names.tables.at(keyOf(namespace, name), statement);
     const key = names.tableKey(found, namespace, name);
     const token = qualified(written).name;
@@ -490,12 +539,12 @@ const walk = (
         });
         const target = item?.children.find((child) => child.kind === "QualifiedName");
         if (item !== undefined && identifiers(item)[0] === undefined) {
-          const [namespace, name] = relationOf(target!);
+          const [namespace, name] = relationOf(target!, statement);
           const found = names.tables.at(keyOf(namespace, name), statement);
           tableUse(references, written, token, names.tableKey(found, namespace, name));
         }
         if (completes) {
-          site(token, statement, "table", () => keyOf(defaultNamespace));
+          site(token, statement, "table", () => keyOf(schemaAt(statement, () => false)));
         }
       }
     }
@@ -655,7 +704,7 @@ const walk = (
     // after it name transition tables or are arguments.
     const direct = identifiers(node);
     const [nameNode, ...updated] = direct.filter((child) => child.start < target.start);
-    const table = relationOf(target);
+    const table = relationOf(target, statement);
     const trigger = nameOf(nameNode!);
     symbols.push({
       children: [],
@@ -750,7 +799,7 @@ const walk = (
         const table = parts.at(-2)!;
         const schema = parts.at(-3);
         const relation = [
-          schema === undefined ? defaultNamespace : nameOf(schema),
+          schema === undefined ? relationSchema(statement, nameOf(table)) : nameOf(schema),
           nameOf(table),
         ] as const;
         tableUse(
@@ -1035,13 +1084,16 @@ const walk = (
         if (at >= statement || item._tag !== "CreateView" || failed.has(at)) {
           continue;
         }
-        const view = keyOf(item.schema ?? defaultNamespace, item.name);
+        const view = keyOf(item.schema ?? createdIn(at), item.name);
         let reads = false;
         rewriteReferences(item.query, (reference, cte) => {
           if (
             !cte &&
             reading.has(
-              keyOf(String(reference["schema"] ?? defaultNamespace), String(reference["table"])),
+              keyOf(
+                String(reference["schema"] ?? relationSchema(at, String(reference["table"]))),
+                String(reference["table"]),
+              ),
             )
           ) {
             reads = true;
@@ -1050,7 +1102,7 @@ const walk = (
         });
         if (reads && !reading.has(view)) {
           reading.add(view);
-          taken.push([item.schema ?? defaultNamespace, item.name]);
+          taken.push([item.schema ?? createdIn(at), item.name]);
           grew = true;
         }
       }
@@ -1086,7 +1138,9 @@ const walk = (
   const overloads = new Map<string, number>();
   const dropFunctions = (node: SourceNode, statement: number) => {
     for (const written of node.children.filter((child) => child.kind === "QualifiedName")) {
-      const [namespace, name] = relationOf(written);
+      const read = qualified(written);
+      const name = nameOf(read.name);
+      const namespace = read.schema ?? functionSchema(statement, name);
       const base = functionKeyOf(namespace, name);
       tableUse(
         occurrences,
@@ -1105,6 +1159,10 @@ const walk = (
     }
   };
 
+  // A rollback restores the temporary tables; the other names of an undone part stay known.
+  const transactions = transactionsOf(withRunStatements(statements));
+  const savedTemporaries = new Map<number, ReadonlyMap<string, boolean>>();
+
   /** The statements that declare and outline nothing; returns whether `outer` is one. */
   const other = (outer: SourceNode, value: Statement, statement: number): boolean => {
     const node = outer.children.find((child) => child.kind === outer.kind) ?? outer;
@@ -1112,7 +1170,7 @@ const walk = (
     /** The use of the type that `target` names, with the live declaration of its name. */
     const useType = (target: SourceNode) => {
       const { name, schema } = qualified(target);
-      const namespace = schema ?? defaultNamespace;
+      const namespace = schema ?? typeSchema(statement, nameOf(name));
       const base = typeKeyOf(namespace, nameOf(name));
       const known = names.types.at(base, statement);
       typeUses.push({
@@ -1126,10 +1184,35 @@ const walk = (
       return { found: names.types.live(base), namespace };
     };
     switch (value._tag) {
+      // The names of the statement it explains, which declares and outlines nothing here.
+      case "Explain": {
+        const explained = value.statement as Statement;
+        const inner = node.children.find((child) => child.kind === explained._tag) ?? node;
+        if (other(inner, explained, statement)) {
+          return true;
+        }
+        const target = inner.children.find((child) => child.kind === "QualifiedName");
+        // The relation `CREATE … AS` names is not one yet.
+        if (
+          target !== undefined &&
+          explained._tag !== "CreateTableAs" &&
+          explained._tag !== "CreateView"
+        ) {
+          addTarget(references, target, statement, true);
+        }
+        addRelations(node, explained, statement, true);
+        addCalls(node, statement);
+        if (!completing) {
+          report("query", identifiersIn(node, new Set()));
+        }
+        return true;
+      }
+      case "DeclareCursor":
+      case "Execute":
       case "Prepare":
       case "QueryStatement": {
-        // A query declares and outlines nothing, and neither does `PREPARE` (the prepared name is
-        // no schema object). Its FROM tables are references and completion sites; its other names
+        // A query declares and outlines nothing, and neither does `PREPARE`, `EXECUTE` or a cursor
+        // (their names are no schema objects). Its FROM tables are references and completion sites; its other names
         // stay unresolved, so rename refuses them.
         addRelations(node, value, statement, true);
         addCalls(node, statement);
@@ -1138,18 +1221,86 @@ const walk = (
         }
         return true;
       }
+      case "CopyFrom":
+      case "CopyTo":
       case "Merge": {
         // As a query: the target and the source tables are references and completion sites.
-        addTarget(
-          references,
-          node.children.find((child) => child.kind === "QualifiedName")!,
-          statement,
-          true,
-        );
+        // `COPY (query) TO` has no target of its own.
+        const target = node.children.find((child) => child.kind === "QualifiedName");
+        if (target !== undefined) {
+          addTarget(references, target, statement, true);
+        }
         addRelations(node, value, statement, true);
         addCalls(node, statement);
+        // The column list and `WHERE` of `COPY … FROM` name columns of its target.
+        const resolved = new Set<SourceNode>();
+        if (value._tag === "CopyFrom") {
+          const relation = relationOf(target!, statement);
+          // The list is written before the columns of `FORCE_*`.
+          const listed = identifiers(node).slice(0, value.columns?.length ?? 0);
+          const filtered = [...descendants(node, "ColumnReference")].map((reference) =>
+            identifiers(reference).at(-1)!,
+          );
+          for (const column of [...listed, ...filtered]) {
+            addColumnUse(references, column, statement, relation);
+            resolved.add(column);
+          }
+        }
         if (!completing) {
-          report("query", identifiersIn(node, new Set()));
+          report("query", identifiersIn(node, resolved));
+        }
+        return true;
+      }
+      // Settings, prepared statement names and cursor names are no schema objects; maintenance and
+      // session commands declare and outline nothing.
+      case "Checkpoint":
+      case "CloseAllCursors":
+      case "CloseCursor":
+      case "Deallocate":
+      case "DeallocateAll":
+      case "Fetch":
+      // A procedure name is no schema object here, and a `DO` body is another language.
+      case "Call":
+      case "Do":
+      case "Listen":
+      case "Load":
+      case "Notify":
+      case "Unlisten":
+      case "ResetAllSettings":
+      case "ResetSetting":
+      case "SetSetting":
+      case "ShowAllSettings":
+      case "ShowSetting": {
+        return true;
+      }
+      // Index, schema and tablespace names are not document names; replay reports them.
+      case "Cluster":
+      case "Reindex": {
+        // The table is the last qualified name: `CLUSTER index ON table` writes the index first.
+        const named = node.children.findLast((child) => child.kind === "QualifiedName");
+        const table = value._tag === "Cluster" ? value.table !== undefined : value.kind === "TABLE";
+        if (named !== undefined && table) {
+          addTarget(references, named, statement);
+        }
+        return true;
+      }
+      case "Analyze":
+      case "Vacuum": {
+        // The tables and the columns of their lists are references; option words are not names.
+        let relation: readonly [string, string] | undefined;
+        for (const child of node.children) {
+          if (child.kind === "QualifiedName") {
+            addTarget(references, child, statement, true);
+            relation = relationOf(child, statement);
+          } else if (child.kind === "Identifier" && relation !== undefined) {
+            addColumnUse(references, child, statement, relation);
+          }
+        }
+        return true;
+      }
+      case "Discard": {
+        if (applies && dropsTemporaries(value)) {
+          temporaries.clear();
         }
         return true;
       }
@@ -1159,11 +1310,24 @@ const walk = (
         }
         return true;
       }
-      case "Commit": {
-        for (const [name, onCommitDrop] of temporaries) {
-          if (onCommitDrop) {
-            temporaries.delete(name);
+      case "Begin":
+      case "Commit":
+      case "Release":
+      case "Rollback":
+      case "Savepoint": {
+        const { saved, target, unmatched } = transactions[statement]!;
+        if (value._tag === "Commit") {
+          for (const [name, onCommitDrop] of temporaries) {
+            if (onCommitDrop) {
+              temporaries.delete(name);
+            }
           }
+        } else if (value._tag === "Rollback" && unmatched === undefined) {
+          temporaries.clear();
+          savedTemporaries.get(target!)!.forEach((drop, name) => temporaries.set(name, drop));
+        }
+        if (saved) {
+          savedTemporaries.set(statement, new Map(temporaries));
         }
         return true;
       }
@@ -1179,7 +1343,7 @@ const walk = (
       case "DropView": {
         if (applies) {
           for (const written of node.children.filter((child) => child.kind === "QualifiedName")) {
-            const [namespace, name] = relationOf(written);
+            const [namespace, name] = relationOf(written, statement);
             names.dropHolder(namespace, name, statement);
           }
         }
@@ -1277,8 +1441,16 @@ const walk = (
     }
   };
 
-  for (const [position, outer] of parsed.success.sourceMap.entries()) {
-    const statementValue = statements[position]!;
+  for (const [position, sourced] of parsed.success.sourceMap.entries()) {
+    let outer = sourced;
+    let statementValue = statements[position]!;
+    // `EXPLAIN ANALYZE` creates its relation: it declares it as the statement written in place.
+    const run = effective[position]!._tag;
+    if (statementValue._tag === "Explain" && (run === "CreateTableAs" || run === "CreateView")) {
+      const node = sourced.children.find((child) => child.kind === sourced.kind) ?? sourced;
+      outer = node.children.find((child) => child.kind === run)!;
+      statementValue = statementValue.statement as Statement;
+    }
     addTypes(outer, outer.kind === "CommentOn" ? "comment" : "type", position);
     if (outer.kind === "CommentOn") {
       // The statement declares and outlines nothing. Completion in its targets is not offered.
@@ -1304,7 +1476,7 @@ const walk = (
       const table = owner.at(-2)!;
       const schema = owner.length > 2 ? owner.at(-3) : undefined;
       const relation = [
-        schema === undefined ? defaultNamespace : nameOf(schema),
+        schema === undefined ? relationSchema(position, nameOf(table)) : nameOf(schema),
         nameOf(table),
       ] as const;
       tableUse(
@@ -1409,7 +1581,7 @@ const walk = (
     }
     if (kind === "type") {
       // Labels are data: they declare nothing.
-      const namespace = written ?? defaultNamespace;
+      const namespace = written ?? createdIn(position);
       declareNamed(
         names.types,
         typeKeyOf(namespace, symbol.name),
@@ -1427,7 +1599,7 @@ const walk = (
     addCalls(node, position);
     if (outer.kind === "CreateFunction" || outer.kind === "DeclareExternalFunction") {
       // Overloads share one key, so a call has every overload as its definition.
-      const base = functionKeyOf(written ?? defaultNamespace, symbol.name);
+      const base = functionKeyOf(written ?? createdIn(position), symbol.name);
       if (!failed.has(position)) {
         overloads.set(base, (names.functions.live(base) ? (overloads.get(base) ?? 0) : 0) + 1);
       }
@@ -1438,10 +1610,10 @@ const walk = (
       });
     }
     if (outer.kind === "CreateView") {
-      views.add(keyOf(written ?? defaultNamespace, symbol.name));
+      views.add(keyOf(written ?? createdIn(position), symbol.name));
       // FROM tables are references; their names stay unresolved too, so rename still refuses them.
       if (!completing) {
-        addRelations(node, parsed.success.value[position], position);
+        addRelations(node, statementValue, position);
       }
       report("view", identifiersIn(node, new Set([target!])));
       for (const column of identifiers(node)) {
@@ -1478,7 +1650,7 @@ const walk = (
     ) {
       continue;
     }
-    const namespace = written ?? defaultNamespace;
+    const namespace = written ?? createdIn(position);
     const found = names.create(namespace, symbol.name, position);
     const managed = outer.kind === "CreateTable" || outer.kind === "CreateForeignTable";
     declareTable(found, symbol.selection, managed);
@@ -1562,7 +1734,7 @@ const walk = (
   // name. A built-in name never reaches an extension unless qualified (ADR 0026 Decision 3).
   for (const call of calls) {
     const called = nameOf(call.name);
-    const key = functionKeyOf(call.schema ?? defaultNamespace, called);
+    const key = functionKeyOf(call.schema ?? functionSchema(call.statement, called), called);
     if (names.functions.at(key, call.statement)) {
       tableUse(
         references,
@@ -1587,7 +1759,10 @@ const walk = (
   }
   // Completion in type positions is not offered, so no type name is a site.
   for (const use of completing ? [] : typeUses) {
-    const base = typeKeyOf(use.schema ?? defaultNamespace, nameOf(use.name));
+    const base = typeKeyOf(
+      use.schema ?? typeSchema(use.statement, nameOf(use.name)),
+      nameOf(use.name),
+    );
     if (use.bound !== undefined || names.types.at(base, use.statement)) {
       tableUse(
         references,
@@ -1601,7 +1776,7 @@ const walk = (
   }
   // In a script that drops or renames, a table rename must not take the name of another relation.
   if (statements.some(changes)) {
-    for (const [index, { name, schema }] of otherRelations(statements).entries()) {
+    for (const [index, { name, schema }] of otherRelations(statements, createdIn).entries()) {
       reserved.push({
         key: keyOf(schema, name) + names.suffix(-index - 1),
         nameKey: name,
@@ -1673,6 +1848,8 @@ const mergeTails = [
   ") WHEN MATCHED THEN DELETE;",
   ") THEN DELETE;",
 ];
+/** Tried too in a `COPY`, which is not complete before its direction. */
+const copyTails = [" FROM STDIN;", ") FROM STDIN;"];
 /** The bounds of the backward scan for the start of the statement being typed (ADR 0025). */
 const maxBoundaries = 4;
 const maxScan = 64 * 1024;
@@ -1830,7 +2007,8 @@ const complete = (
   for (const boundary of boundaries(source, start)) {
     const head = source.slice(boundary, start);
     let failedBefore = false;
-    for (const tail of /\bMERGE\b/i.test(head) ? [...tails, ...mergeTails] : tails) {
+    const more = /\bMERGE\b/i.test(head) ? mergeTails : /\bCOPY\b/i.test(head) ? copyTails : [];
+    for (const tail of [...tails, ...more]) {
       // No tail repairs a failure before the placeholder, except that an unfinished
       // `ALTER TABLE t ALTER column` is refused at its action, so `SET DEFAULT` is still tried.
       if (failedBefore && tail !== setDefaultTail) {
@@ -1854,9 +2032,11 @@ const complete = (
       if (alone === undefined) {
         continue;
       }
-      // Without ALTER or DROP, the analyses of the documents hold all that resolves here.
+      // Without ALTER, DROP or a `search_path`, the analyses of the documents hold all that
+      // resolves here.
       const found =
-        preceding || /\b(?:ALTER|DROP)\b/i.test(source)
+        preceding ||
+        /\b(?:ALTER|DROP|search_path|SET(?:\s+(?:SESSION|LOCAL))?\s+SCHEMA)\b/i.test(source)
           ? (inDocument(source, offset, boundary, head, tail, preceding) ?? alone)
           : alone;
       return { ...found, span: { end: offset, start } };

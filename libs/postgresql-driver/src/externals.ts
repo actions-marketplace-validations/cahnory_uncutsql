@@ -21,14 +21,19 @@ import type { DataType } from "@uncutsql/postgresql";
 import type { PostgresSession } from "./connection.ts";
 import { PostgresExecutionError } from "./error.ts";
 import { byName, installedExtension } from "./extensions.ts";
-import { catalogQuery, enumTypeOf, extensionTypeOf, literal, liveType } from "./inspect.ts";
+import {
+  catalogQuery,
+  enumTypeOf,
+  extensionTypeOf,
+  literal,
+  liveType,
+  quoteIdent,
+} from "./inspect.ts";
 
 const isEnum = (type: DataType) => "kind" in type && type.kind === "enum";
 
 /** A name part of a message, quoted only when it would make `schema.name` ambiguous. */
-const part = (name: string): string => (/[."]/.test(name) ? quoted(name) : name);
-
-const quoted = (name: string): string => `"${name.replaceAll('"', '""')}"`;
+const part = (name: string): string => (/[."]/.test(name) ? quoteIdent(name) : name);
 
 const qualifierOf = ({ schema }: { readonly schema?: string }): string | undefined =>
   schema === "public" ? undefined : schema;
@@ -54,12 +59,12 @@ const formatType = (type: DataType): string => {
 /** A declared type as `to_regprocedure` and DDL read it under `search_path = public`. */
 export const signatureType = (type: DataType): string => {
   if (isEnum(type)) {
-    return `${quoted(type.schema!)}.${quoted(type.name)}${"[]".repeat(type.dimensions ?? 0)}`;
+    return `${quoteIdent(type.schema!)}.${quoteIdent(type.name)}${"[]".repeat(type.dimensions ?? 0)}`;
   }
   const { schema, ...unqualified } = type;
   return schema === undefined
     ? formatType(type)
-    : `${quoted(schema)}.${formatType(unqualified as DataType)}`;
+    : `${quoteIdent(schema)}.${formatType(unqualified as DataType)}`;
 };
 
 /** A live type in the text of {@link formatType}, or as `format_type` wrote it. */

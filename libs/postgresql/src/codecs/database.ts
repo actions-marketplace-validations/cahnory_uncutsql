@@ -13,6 +13,7 @@ import type { FunctionSettingValue } from "./create-function.ts";
 import {
   closeParen,
   comma,
+  dot,
   finish,
   need,
   openParen,
@@ -257,10 +258,14 @@ export const alterDatabaseRule = (names: PostgresNames): Codec<AlterDatabaseStat
           if ((yield* take(state, words.refresh)) !== undefined) {
             return finish(state, { _tag: "AlterDatabaseRefreshCollationVersion" as const, name });
           }
-          // The clause, never a setting named `tablespace`.
+          // The clause, unless a dot makes `tablespace` the prefix of a setting's name.
+          const beforeSet = state.cursor;
           if ((yield* take(state, words.setTablespace)) !== undefined) {
-            const tablespace = yield* need(state, names.columnId);
-            return finish(state, { _tag: "AlterDatabaseTablespace" as const, name, tablespace });
+            if (!(yield* peek(state, dot))) {
+              const tablespace = yield* need(state, names.columnId);
+              return finish(state, { _tag: "AlterDatabaseTablespace" as const, name, tablespace });
+            }
+            state.cursor = beforeSet;
           }
           const setting = yield* readSetting(state);
           if (setting !== undefined) {

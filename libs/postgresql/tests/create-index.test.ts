@@ -214,13 +214,8 @@ test("ON ONLY is kept exactly when written", () => {
   );
 });
 
-test("REINDEX stays rejected by name; an index on a materialized view is modelled", () => {
+test("an index on a materialized view is modelled", () => {
   const statements = document(schema, trivia);
-  for (const [source, name] of [["REINDEX INDEX CONCURRENTLY i", "REINDEX"]] as const) {
-    const result = run(Effect.result(statements.decode(source)));
-    assert.ok(Result.isFailure(result), source);
-    assert.match(String(result.failure), new RegExp(name), source);
-  }
   for (const concurrently of ["", "CONCURRENTLY "]) {
     const items = run(
       statements.decode(

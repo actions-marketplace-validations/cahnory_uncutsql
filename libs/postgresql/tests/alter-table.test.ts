@@ -219,8 +219,8 @@ test("other ALTER and leading verbs keep their generic messages", () => {
     /Expected ALTER FOREIGN DATA WRAPPER/,
   );
   assert.match(
-    failure(documents as unknown as typeof statements, "ROLLBACK"),
-    /The ROLLBACK statement at 1:1 is not supported yet/,
+    failure(documents as unknown as typeof statements, "VACATE p()"),
+    /The VACATE statement at 1:1 is not supported yet/,
   );
   assert.match(
     failure(documents as unknown as typeof statements, "CREATE TABLE t (a int);\nDROP OWNER s"),

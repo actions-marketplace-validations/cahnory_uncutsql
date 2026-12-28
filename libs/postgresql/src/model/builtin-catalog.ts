@@ -521,7 +521,47 @@ let settingContexts: ReadonlyMap<string, string> | undefined;
 
 /** The `pg_settings.context` of each name of `builtinSettings`, decoded once. */
 export const builtinSettingContexts = (): ReadonlyMap<string, string> =>
-  (settingContexts ??= new Map(settingsRows.map((row) => row.split("\t") as [string, string])));
+  (settingContexts ??= new Map(
+    settingsRows.map((row) => {
+      const [name, context] = row.split("\t");
+      return [name!, context!];
+    }),
+  ));
+
+/** A row of `pg_settings`: what a value of the parameter is checked against. */
+export interface BuiltinSettingParameter {
+  /** Absent where it depends on the platform or the build. */
+  readonly bootValue?: string;
+  readonly context: string;
+  readonly enumValues?: readonly string[];
+  readonly max?: number;
+  readonly min?: number;
+  readonly type: "bool" | "enum" | "integer" | "real" | "string";
+  /** The base unit of a number, such as `kB` or `8kB`. */
+  readonly unit?: string;
+}
+
+let settingParameters: ReadonlyMap<string, BuiltinSettingParameter> | undefined;
+
+/** The parameter of each name of `builtinSettings`, decoded once. An empty field is absent. */
+export const builtinSettingParameters = (): ReadonlyMap<string, BuiltinSettingParameter> =>
+  (settingParameters ??= new Map(
+    settingsRows.map((row) => {
+      const [name, context, type, unit, min, max, values, boot] = row.split("\t");
+      return [
+        name!,
+        {
+          context: context!,
+          type: type as BuiltinSettingParameter["type"],
+          ...(unit ? { unit } : {}),
+          ...(min ? { min: Number(min) } : {}),
+          ...(max ? { max: Number(max) } : {}),
+          ...(values ? { enumValues: values.split(",") } : {}),
+          ...(boot ? { bootValue: boot } : {}),
+        },
+      ];
+    }),
+  ));
 
 /** The predefined roles of `pg_authid` (`pg_database_owner`, `pg_read_all_data`, …; ADR 0074 Decision 3.2). */
 export const builtinRoles = lazy((): readonly string[] => rolesRows);

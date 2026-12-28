@@ -218,4 +218,21 @@ test("the language service does not show a tablespace that another document may 
   );
   // pg_global is refused whatever the other documents declare.
   assert.equal(shown("CREATE TABLE t (a integer) TABLESPACE pg_global;").length, 1);
+  // The names that settings give.
+  for (const source of [
+    "SET default_tablespace = ghost;",
+    "SET temp_tablespaces = ghost;",
+    "SELECT set_config('default_tablespace', 'ghost', false);",
+    "SET default_text_search_config = ghost;",
+  ]) {
+    assert.deepEqual(shown(source), [], source);
+  }
+  // Another invalid value stays, as does a text search configuration value that is no name.
+  for (const source of [
+    "SET default_transaction_isolation = ghost;",
+    "SET work_mem = 1;",
+    "SET default_text_search_config = 'a b';",
+  ]) {
+    assert.equal(shown(source).length, 1, source);
+  }
 });

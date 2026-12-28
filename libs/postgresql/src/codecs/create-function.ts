@@ -544,7 +544,10 @@ export const commonOptionCodecs = (names: PostgresNames) => {
   const decodeSet = (
     state: Reader,
     allowDefault: boolean,
-  ): Effect.Effect<FunctionOption | SetDefaultOption, ParseError> =>
+  ): Effect.Effect<
+    Extract<FunctionOption, { readonly _tag: "Set" | "SetFromCurrent" }> | SetDefaultOption,
+    ParseError
+  > =>
     Effect.gen(function* () {
       const name = yield* decodeSettingName(state);
       if ((yield* take(state, words.fromCurrent)) !== undefined) {
@@ -728,6 +731,7 @@ export const commonOptionCodecs = (names: PostgresNames) => {
 
   return {
     decode,
+    decodeSet,
     decodeSettingName,
     decodeSettingValue,
     encode,

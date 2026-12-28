@@ -13,6 +13,7 @@ import type {
 } from "@uncutsql/core";
 import { isRecord, taggedNodes } from "@uncutsql/core/utils";
 
+import type { CopyFrom } from "../codecs/copy.ts";
 import { assignedColumns } from "../codecs/data-statements.ts";
 import type {
   ConflictTarget,
@@ -45,6 +46,7 @@ import type { Refusal, Structure } from "./alterations.ts";
 import { builtinFunctions } from "./builtin-catalog.ts";
 import { mergeSides, queryColumns, unresolvedNames } from "./column-uses.ts";
 import type { MergeSides, NameReads, ReturningReads } from "./column-uses.ts";
+import { hasInsteadOfInsert } from "./copy.ts";
 import type { DataType } from "./data-type.ts";
 import { castFunction, isCastFunction } from "./declared-casts.ts";
 import { mapReferences } from "./derived-tables.ts";
@@ -68,6 +70,7 @@ import type { PolicyOn } from "./policies.ts";
 import { cteQuery, partCtes } from "./query-nodes.ts";
 import { relationOfKey } from "./scopes.ts";
 import type { ColumnsOf, Entry, UnresolvedName } from "./scopes.ts";
+import { wordOperators } from "./statement-names.ts";
 import {
   externalTable,
   lockRefusal,
@@ -82,6 +85,7 @@ import type { ViewLevel, ViewOperation, ViewPath } from "./view-writes.ts";
 import { isMaterialized, resolveQuery, rewriteReferences, viewDefaults } from "./views.ts";
 
 export type DataStatement =
+  | CopyFrom
   | Delete
   | Insert
   | LockTable
@@ -219,6 +223,7 @@ export interface DataResolution {
 }
 
 const kinds = {
+  CopyFrom: "insert",
   Delete: "delete",
   Insert: "insert",
   LockTable: "lock",
@@ -279,14 +284,6 @@ const castsWritten = (node: unknown): boolean =>
     (tag) => taggedNodes(node, tag).length > 0,
   );
 
-/** The operators PostgreSQL makes of the keyword forms of a comparison. */
-const keywordOperators: Readonly<Record<string, string>> = {
-  ILIKE: "~~*",
-  LIKE: "~~",
-  "NOT ILIKE": "!~~*",
-  "NOT LIKE": "!~~",
-};
-
 /** An operator a node runs: its name, schema when written, and operand count. */
 interface OperatorUse {
   readonly arity: 1 | 2;
@@ -314,7 +311,7 @@ const operatorUses = (node: unknown): readonly OperatorUse[] => {
       case "QuantifiedComparison":
       case "QuantifiedSubquery": {
         return typeof operator === "string"
-          ? [binary(keywordOperators[operator] ?? operator, node["schema"])]
+          ? [binary(wordOperators[operator] ?? operator, node["schema"])]
           : [];
       }
       case "UnaryExpression": {
@@ -470,7 +467,12 @@ const filledColumns = (statement: DataStatement, table: DatabaseTable): Readonly
       });
     }
   };
-  if (statement._tag === "Insert") {
+  if (statement._tag === "CopyFrom") {
+    // Without a list every column that is not generated is written: nothing is filled.
+    if (statement.columns !== undefined) {
+      inserted({ columns: statement.columns.map((column) => ({ column })) });
+    }
+  } else if (statement._tag === "Insert") {
     inserted(statement);
     defaulted(statement.onConflict?.update?.assignments);
   } else if (statement._tag === "Update") {
@@ -515,7 +517,11 @@ const runCalls = (
       : [];
   }
   const run = met.onBase ?? statement;
-  const writing = run._tag === "Insert" || run._tag === "Merge" || run._tag === "Update";
+  const writing =
+    run._tag === "CopyFrom" ||
+    run._tag === "Insert" ||
+    run._tag === "Merge" ||
+    run._tag === "Update";
   const calls: unknown[] = [statement, ...(met.followed ?? [])];
   /** The calls on the rows written to `table`: `filled` columns get their default. */
   const onRows = (
@@ -1411,6 +1417,31 @@ export const resolveDataStatement = (
       );
       break;
     }
+    case "CopyFrom": {
+      // An insert that applies no rule and no updatable view: only an `INSTEAD OF` trigger writes a
+      // view. Replay refuses the other relations and the column list before this.
+      const verb = (identity: TableIdentity) => `COPY ${labelOf(identity)}`;
+      const place = targetOf(statement, verb, true);
+      if (place.isView && hasInsteadOfInsert(state.triggers, place.identity)) {
+        viewWrite = { _tag: "Trigger", on: place.identity };
+      }
+      scope = { entries: entryOf(place, undefined) };
+      if (statement.where !== undefined) {
+        resolveNodes(place, verb(place.identity), [statement.where], scope);
+      }
+      // `WHERE` reads the new row: no row is copied from a table.
+      sourced = { columns: [], tables: [] };
+      target = place.identity;
+      reading = [...readColumns.values()].some(
+        (item) => tableKey(item.table) === tableKey(place.identity),
+      );
+      below = routed(place.identity);
+      writes = [place.identity, ...below];
+      written = (statement.columns ?? columnNames(place) ?? []).flatMap((column) =>
+        writes.map((table) => ({ column, table })),
+      );
+      break;
+    }
     case "Update":
     case "Delete": {
       const update = statement._tag === "Update";
@@ -1419,19 +1450,22 @@ export const resolveDataStatement = (
       const place = targetOf(statement, verb, true);
       const where = verb(place.identity);
       const declared = columnNames(place);
-      const throughTo = place.isView
-        ? throughView(
-            place,
-            where,
-            statement.alias,
-            [update ? "update" : "delete"],
-            update
-              ? [
-                  ...new Set(assignedColumns(statement.assignments).map((item) => item.column)),
-                ].filter((name) => declared?.includes(name) !== false)
-              : [],
-          )
-        : undefined;
+      // PostgreSQL refuses the view before it looks at what writing through it takes.
+      const currentOfView = place.isView === true && statement.cursor !== undefined;
+      const throughTo =
+        place.isView && !currentOfView
+          ? throughView(
+              place,
+              where,
+              statement.alias,
+              [update ? "update" : "delete"],
+              update
+                ? [
+                    ...new Set(assignedColumns(statement.assignments).map((item) => item.column)),
+                  ].filter((name) => declared?.includes(name) !== false)
+                : [],
+            )
+          : undefined;
       if (throughTo?.path._tag === "Table") {
         viewWrite = {
           ...throughTo.write!,
@@ -1458,11 +1492,14 @@ export const resolveDataStatement = (
           returningOf(statement.returning, own),
         );
       }
-      if (statement.cursor !== undefined) {
+      if (currentOfView) {
         refusals.push({
           identity: place.identity,
-          refusal: { code: NotModelledYet, reason: "cursors are not supported yet" },
-          verb: `${where} … WHERE CURRENT OF`,
+          refusal: {
+            code: "IncompatibleChange",
+            reason: "WHERE CURRENT OF on a view is not implemented",
+          },
+          verb: where,
         });
       }
       reading = true;
@@ -1687,13 +1724,15 @@ export const resolveDataStatement = (
       break;
     }
     case "LockTable": {
-      const identity =
-        temporaryOf(temporaries, statement.schema, statement.name) === undefined
-          ? relationIdentity(statement.schema, statement.name)
-          : { name: statement.name, schema: temporarySchema };
-      const refusal = lockRefusal(state, temporaries, statement);
-      if (refusal !== undefined) {
-        refusals.push({ identity, refusal, verb: `LOCK TABLE ${labelOf(identity)}` });
+      for (const item of statement.tables) {
+        const identity =
+          temporaryOf(temporaries, item.schema, item.name) === undefined
+            ? relationIdentity(item.schema, item.name)
+            : { name: item.name, schema: temporarySchema };
+        const refusal = lockRefusal(state, temporaries, item);
+        if (refusal !== undefined) {
+          refusals.push({ identity, refusal, verb: `LOCK TABLE ${labelOf(identity)}` });
+        }
       }
       kind = "lock";
       break;
@@ -1810,7 +1849,11 @@ export const resolveDataStatement = (
       return commands;
     };
     const done = new Set<string>();
-    const pending = [...readTables.keys(), ...(targetKey === undefined ? [] : [targetKey])];
+    // `COPY … FROM` runs no policy: PostgreSQL refuses it where one applies to the role.
+    const pending =
+      statement._tag === "CopyFrom"
+        ? []
+        : [...readTables.keys(), ...(targetKey === undefined ? [] : [targetKey])];
     while (pending.length > 0) {
       const key = pending.pop()!;
       const table = state.relations.get(key);
@@ -1869,6 +1912,8 @@ export const resolveDataStatement = (
       written: writes,
     }),
     viewWrite?._tag === "Table" ? viewWrite.levels : undefined,
+    // The arguments of an `EXECUTE` run with the statement (ADR 0075 Decision 6.2).
+    state.executeArguments,
   ];
   // An `INSTEAD OF` trigger may write anything.
   const unbounded =

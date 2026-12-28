@@ -15,6 +15,7 @@ import {
   tableKey,
   textSearchKey,
   triggerKey,
+  UnmatchedTransaction,
   validateDatabase,
   virtualTableObjects,
 } from "@uncutsql/core";
@@ -89,6 +90,7 @@ import type { AlterView } from "./codecs/alter-view.ts";
 import type { CreateCast, DropCast } from "./codecs/cast.ts";
 import type { CommentOn, CommentTarget } from "./codecs/comment.ts";
 import type { AlterConversion, CreateConversion, DropConversion } from "./codecs/conversion.ts";
+import type { CopyFrom, CopyTo } from "./codecs/copy.ts";
 import type { AggregateSignature, CreateAggregate } from "./codecs/create-aggregate.ts";
 import type {
   AlterCollation,
@@ -134,6 +136,7 @@ import type {
   CreateShellType,
 } from "./codecs/create-type.ts";
 import type { CreateView } from "./codecs/create-view.ts";
+import type { DeclareCursor } from "./codecs/cursor.ts";
 import { assignedColumns } from "./codecs/data-statements.ts";
 import type { Delete, SetClause, Update } from "./codecs/data-statements.ts";
 import type {
@@ -164,6 +167,7 @@ import type {
   CreateEventTrigger,
   DropEventTrigger,
 } from "./codecs/event-trigger.ts";
+import type { Explain, ExplainableStatement } from "./codecs/explain.ts";
 import type { Expression } from "./codecs/expression/types.ts";
 import type {
   AlterForeignDataWrapper,
@@ -179,6 +183,7 @@ import type {
 } from "./codecs/foreign-data.ts";
 import type { ImportForeignSchema } from "./codecs/import-foreign-schema.ts";
 import type { AlterLanguage, CreateLanguage, DropLanguage } from "./codecs/language.ts";
+import type { Analyze, Cluster, Reindex, Vacuum, VacuumTable } from "./codecs/maintenance.ts";
 import type { Merge } from "./codecs/merge.ts";
 import type {
   AlterOperatorClass,
@@ -206,17 +211,19 @@ import { resultCount } from "./codecs/query/result-count.ts";
 import { isCteWrite } from "./codecs/query/types.ts";
 import type { Query, WithClause } from "./codecs/query/types.ts";
 import type { RefreshMaterializedView } from "./codecs/refresh-materialized-view.ts";
+import type { Call, Do } from "./codecs/routine-calls.ts";
 import type { AlterRuleRename, CreateRule, DropRule, RuleAction } from "./codecs/rule.ts";
 import type { Statement } from "./codecs/schema.ts";
 import type { SecurityLabel } from "./codecs/security-label.ts";
 import { positionCopyQuery } from "./codecs/session-data.ts";
 import type {
   Insert,
+  Preparable,
   Prepare,
   QueryStatement,
   SequencePositionCopy,
 } from "./codecs/session-data.ts";
-import type { SetRole, SetSessionAuthorization } from "./codecs/session-role.ts";
+import type { SetRole, SetSessionAuthorization } from "./codecs/session-setting.ts";
 import type { AlterStatistics, CreateStatistics, DropStatistics } from "./codecs/statistics.ts";
 import type {
   AlterSubscription,
@@ -233,15 +240,26 @@ import type {
   DropTextSearch,
   TextSearchKind,
 } from "./codecs/text-search.ts";
+import type { SetConstraints } from "./codecs/transaction.ts";
 import type { CreateTransform, DropTransform } from "./codecs/transform.ts";
 import { isPseudoTypeName, serialSpelling, serialTypes } from "./codecs/type-name.ts";
 import type { TypeName } from "./codecs/type-name.ts";
-import { combineDocuments, expandStatements, runningRole, statementLocation } from "./documents.ts";
+import {
+  combineDocuments,
+  expandStatements,
+  isExplained,
+  preparedUse,
+  runningRole,
+  settleStatement,
+  statementAt,
+  statementLocation,
+} from "./documents.ts";
 import type { RunningRole } from "./documents.ts";
 import { grammar, schema } from "./grammar.ts";
 import { trivia } from "./lexer/trivia.ts";
 import { deferCalls } from "./migration/domain-changes.ts";
 import {
+  checkName,
   derivedIndexName,
   identitySequenceOf,
   identitySequences,
@@ -260,6 +278,7 @@ import {
   dropAccessMethodDependents,
   resolveIndexMethod,
   tableMethodProblem,
+  withDefaultAccessMethod,
   withResolvedMethods,
 } from "./model/access-methods.ts";
 import type { AccessMethodScope } from "./model/access-methods.ts";
@@ -401,7 +420,21 @@ import {
   orderConversions,
   withConversionOwner,
 } from "./model/conversions.ts";
+import {
+  copiedColumns,
+  copiedStatement,
+  copiedTable,
+  copyColumnRefusal,
+  copyOptionRefusal,
+  copyWhereRefusal,
+  hasInsteadOfInsert,
+} from "./model/copy.ts";
+import type { CopiedColumn } from "./model/copy.ts";
+import { currentOfRefusal, cursorScan } from "./model/current-of.ts";
+import type { CursorScan } from "./model/current-of.ts";
 import { applyRoleSwitches, createsForCurrentRole, elementRole } from "./model/current-role.ts";
+import { currentOfWrites, cursorQuery, cursorsOf, declarationRefusal } from "./model/cursors.ts";
+import { structureCosts } from "./model/data-flow-costs.ts";
 import { flowLowering } from "./model/data-flow.ts";
 import type { ReplayState } from "./model/data-flow.ts";
 import {
@@ -486,6 +519,7 @@ import {
   withEventTriggerState,
 } from "./model/event-triggers.ts";
 import { excludeAsIndex, excludeProblems } from "./model/exclusions.ts";
+import { examinedStatement, explainOptionRefusal } from "./model/explain.ts";
 import { dropExtensions, setExtensionSchema, updateExtension } from "./model/extension-changes.ts";
 import { moveTextSearchObject } from "./model/extension-member-moves.ts";
 import {
@@ -569,6 +603,7 @@ import {
   qualifyBuiltinCalls,
   resolveCalls,
   resolveLanguageFunction,
+  returnsSet,
 } from "./model/function-calls.ts";
 import type { CallPosition, CallScope } from "./model/function-calls.ts";
 import {
@@ -600,7 +635,13 @@ import {
   relationIdentity,
   reservedNamespaceName,
 } from "./model/identity.ts";
-import { clusterOn, replicaIdentityIndex } from "./model/index-properties.ts";
+import {
+  cluster as clusterRelation,
+  namesPartitioned,
+  reindex,
+} from "./model/index-maintenance.ts";
+import type { IndexMaintenanceScope, OpenedRelation } from "./model/index-maintenance.ts";
+import { clusteredOn, clusterOn, replicaIdentityIndex } from "./model/index-properties.ts";
 import {
   indexModel,
   indexParameterRefusal,
@@ -657,6 +698,8 @@ import type { LanguageFunctionReference, LanguageScope } from "./model/languages
 import { largeObjectRefusal } from "./model/large-objects.ts";
 import { likeChecks, likeColumns, likeFlags, likeIndexes, likeStatistics } from "./model/like.ts";
 import type { LikeCopy, LikeResult } from "./model/like.ts";
+import { maintenanceNameRefusal, maintenanceOptionRefusal } from "./model/maintenance.ts";
+import type { MaintainedRelation } from "./model/maintenance.ts";
 import {
   declarationOf,
   materializedOptionsOf,
@@ -746,6 +789,7 @@ import {
 } from "./model/partition-index-clones.ts";
 import { indexWritings, writingKey } from "./model/partition-index-writing.ts";
 import { keyConstraintsOf } from "./model/partition-indexes.ts";
+import { treeRelations, writtenKeys } from "./model/partition-tree.ts";
 import {
   addTriggerClones,
   isTriggerClone,
@@ -784,6 +828,15 @@ import {
   setReturningCall,
 } from "./model/policies.ts";
 import { concurrentlyRefusal, notPopulated, unpopulatedRead } from "./model/population.ts";
+import {
+  argumentProblem,
+  preparedColumns,
+  preparedParameterTypes,
+  resultChanged,
+  valuesProblem,
+  withRunStatements,
+} from "./model/prepared-statements.ts";
+import type { ArgumentScope, PreparedFacts } from "./model/prepared-statements.ts";
 import { changePrivileges, isClusterPrivileges } from "./model/privilege-statements.ts";
 import { privilegeVerb, targetObjects } from "./model/privilege-targets.ts";
 import {
@@ -807,6 +860,7 @@ import {
   rangeModel,
   rangeOfMultirange,
 } from "./model/range-types.ts";
+import { readOnlyRefusal, readOnlyTransaction } from "./model/read-only.ts";
 import {
   alterGroupMembers,
   alterRole,
@@ -829,6 +883,7 @@ import {
   withoutOwner,
 } from "./model/roles.ts";
 import type { RoleHolders } from "./model/roles.ts";
+import { callProblem, doProblem } from "./model/routine-calls.ts";
 import {
   transformId,
   transformText,
@@ -836,6 +891,7 @@ import {
   typeText,
 } from "./model/routine-transforms.ts";
 import {
+  copyRuleRefusal,
   partsRewrite,
   replicaWritesOf,
   rewrittenFacts,
@@ -858,6 +914,14 @@ import type { ListColumn } from "./model/rules.ts";
 import { schemaName, schemaOwner, schemaPlan } from "./model/schema-elements.ts";
 import { systemColumns } from "./model/scopes.ts";
 import {
+  inSearchPath,
+  noSchemaSelected,
+  searched,
+  searchPathsOf,
+  withCreatedNames,
+} from "./model/search-path.ts";
+import type { SearchPath } from "./model/search-path.ts";
+import {
   foldSecurityLabels,
   resolveSecurityLabel,
   securityLabelStatements,
@@ -875,6 +939,10 @@ import {
   sequenceSyntax,
 } from "./model/sequences.ts";
 import { serialColumns } from "./model/serial.ts";
+import { replicationRoleOf, sessionSettingsOf, settingNames } from "./model/session-settings.ts";
+import { constraintProblem } from "./model/set-constraints.ts";
+import { isDiscardAll, settingEffects } from "./model/setting-changes.ts";
+import { sessionSettingRefusal } from "./model/setting-values.ts";
 import {
   byStatistics,
   derivedStatisticsName,
@@ -890,7 +958,6 @@ import { alterSystem } from "./model/system-settings.ts";
 import {
   accessMethodOf,
   alteredTableOptions,
-  clusterOnOption,
   foreignOptionsOption,
   inheritedTablespace,
   movedByAll,
@@ -917,13 +984,23 @@ import {
   reservedTablespaceName,
 } from "./model/tablespace-statements.ts";
 import type { TablespaceContext } from "./model/tablespace-statements.ts";
-import { resolveTablespaces, tablespaceReferences, withSystemNames } from "./model/tablespaces.ts";
+import {
+  constraintInTablespace,
+  defaultIndexTablespace,
+  indexInTablespace,
+  resolveTablespaces,
+  tablespaceKind,
+  tablespaceReferences,
+  withDefaultTablespace,
+  withSystemNames,
+} from "./model/tablespaces.ts";
 import {
   periodActionProblem,
   periodReferenceProblem,
   temporalKeyProblems,
 } from "./model/temporal-keys.ts";
 import {
+  dropsTemporaries,
   endTransaction,
   externalTable,
   onCommitOf,
@@ -932,6 +1009,7 @@ import {
   temporarySequenceOf,
   temporaryTarget,
   undeclared,
+  usesTemporaries,
 } from "./model/temporary-tables.ts";
 import type {
   Temporaries,
@@ -976,6 +1054,16 @@ import type {
   TextSearchSource,
 } from "./model/text-search.ts";
 import {
+  blockedForm,
+  isDiscarded,
+  isStep,
+  savedContents,
+  savedRecord,
+  standingStatements,
+  transactionsOf,
+} from "./model/transactions.ts";
+import type { BlockedForm } from "./model/transactions.ts";
+import {
   clauseTransforms,
   cycleFunctions,
   functionsOf,
@@ -990,6 +1078,7 @@ import {
   transformModel,
 } from "./model/transforms.ts";
 import { stateStatements } from "./model/trigger-state-statements.ts";
+import type { ReplicationRole } from "./model/trigger-states.ts";
 import {
   orderTriggers,
   triggerDependencies,
@@ -998,6 +1087,7 @@ import {
 } from "./model/triggers.ts";
 import { dropTypes, relocateType, renameValue } from "./model/type-changes.ts";
 import type { TypeStructure } from "./model/type-changes.ts";
+import type { ValueSettings } from "./model/value-settings.ts";
 
 registerClassOps({ dropConstraint, dropIndexes, dropTables, dropTypes, setIndexes });
 import {
@@ -1069,9 +1159,6 @@ type Side = DiffDiagnostic["side"];
 /** The remedy for an object in a schema the files do not create (ADR 0024). */
 const externalHint = "declare objects that another tool owns with DECLARE EXTERNAL";
 
-/** PostgreSQL's 3F000 for an unqualified `CREATE` once `public` is dropped. */
-const noSchemaSelected = "no schema has been selected to create in";
-
 /** Why the schema of a new object is not declared: none was written, or the one written is missing. */
 const missingSchema = (written: string | undefined, schema: string | undefined, what: string) =>
   written === undefined && schema === defaultNamespace
@@ -1114,6 +1201,8 @@ interface TableHooks {
   ) => readonly { readonly code: string; readonly column?: string; readonly message: string }[];
   /** The built-in method whose capabilities the declared index method has (ADR 0073 Decision 6.3). */
   readonly indexLike: (written: string | undefined) => string | undefined;
+  /** The tablespace of an index `LIKE` copies without one (`default_tablespace`). */
+  readonly indexTablespace?: string | undefined;
   /**
    * The column of the parent that a partition's `name [WITH OPTIONS] …` element names: present
    * exactly when the table is a partition, whose elements take their types from its parent.
@@ -1621,10 +1710,16 @@ const tableModel = (
             `multiple primary keys for table "${identity.name}" are not allowed`,
           );
         } else {
-          constraints.push(item);
+          constraints.push(constraintInTablespace(item, hooks.indexTablespace));
         }
       }
-      likes.push({ copy, indexes: named.indexes });
+      likes.push({
+        copy,
+        indexes: named.indexes.map(({ from, index }) => ({
+          from,
+          index: indexInTablespace(index, hooks.indexTablespace),
+        })),
+      });
     }
     const resolved = namedConstraints(current());
     const repeated = resolved.find(
@@ -1953,8 +2048,9 @@ const commentIdentity = ({ target }: { readonly target: CommentTarget }): TableI
 
 /**
  * The `BEGIN … COMMIT` envelope of each document that has one, by document index: the positions
- * of its first `BEGIN` and the first `COMMIT` after it, within the document, and the document's
- * offset in the combined statements.
+ * of its first `BEGIN` whose transaction commits and of the first `COMMIT` without `AND CHAIN`
+ * after it, within the document, and the document's offset in the combined statements (ADR 0075
+ * planner decision T6).
  */
 const transactionEnvelopes = (
   statements: readonly Statement[],
@@ -1966,7 +2062,14 @@ const transactionEnvelopes = (
     if (statement._tag === "Begin" && !open.has(document) && !found.has(document)) {
       open.set(document, { begin: at, offset: position - at });
     } else if (statement._tag === "Commit" && open.has(document) && !found.has(document)) {
-      found.set(document, { ...open.get(document)!, commit: at });
+      if (statement.chain !== true) {
+        found.set(document, { ...open.get(document)!, commit: at });
+      }
+    } else if (
+      statement._tag === "PrepareTransaction" ||
+      (statement._tag === "Rollback" && statement.to === undefined)
+    ) {
+      open.delete(document);
     }
   }
   return found;
@@ -1974,6 +2077,7 @@ const transactionEnvelopes = (
 
 /** The statement as messages write it. */
 const dataVerbs = {
+  CopyFrom: "COPY",
   Delete: "DELETE FROM",
   Insert: "INSERT INTO",
   LockTable: "LOCK TABLE",
@@ -1996,12 +2100,25 @@ const readableCtes = <Q extends WithClause>(query: Q): Q =>
  * comparisons of conditions and the casts.
  */
 const visitDataLabels = (
-  statement: Delete | Insert | Merge | QueryStatement | Update,
+  statement: CopyFrom | Delete | Insert | Merge | QueryStatement | Update,
   identity: TableIdentity,
   table: DatabaseTable | undefined,
   tables: readonly DatabaseTable[],
   visit: VisitEnumLiteral,
 ): void => {
+  if (statement._tag === "CopyFrom") {
+    visitDataEnumLiterals(
+      {
+        assigned: [],
+        read: modelUserTypes([statement.where]),
+        target: { ...(table === undefined ? {} : { columns: table.columns }), identity },
+      },
+      tables,
+      visit,
+      { identity, place: `COPY ${identity.schema}.${identity.name}`, source: statement },
+    );
+    return;
+  }
   // A data-modifying CTE is visited as the statement it is, and read by the others as its output.
   const holder: WithClause = statement._tag === "QueryStatement" ? statement.query : statement;
   for (const part of holder.with ?? []) {
@@ -2179,37 +2296,14 @@ const strayParameter = (statement: Statement): number | undefined => {
   return taggedNodes(held, "ParameterReference")[0]?.["index"] as number | undefined;
 };
 
-/**
- * The refusal message when a data statement calls `set_config` on `search_path`, or on a setting
- * name that cannot be known statically (ADR 0053 Decision 4.3).
- */
-const setsSearchPath = (statement: Statement): string | undefined => {
-  for (const call of taggedNodes(statement, "FunctionCall")) {
-    const schema = call["schema"] as string | undefined;
-    if (
-      (call["name"] as string).toLowerCase() !== "set_config" ||
-      (schema !== undefined && schema.toLowerCase() !== "pg_catalog")
-    ) {
-      continue;
-    }
-    const args = call["arguments"] as readonly { _tag: string; value?: string }[] | "*";
-    const first = args === "*" ? undefined : args[0];
-    if (first === undefined) {
-      continue;
-    }
-    if (first._tag !== "StringLiteral") {
-      return "set_config(…) with a setting name that cannot be known statically may set search_path, which changes name resolution and is not modelled yet";
-    }
-    if (first.value?.toLowerCase() === "search_path") {
-      return "set_config('search_path', …) changes name resolution and is not modelled yet";
-    }
-  }
-  return undefined;
-};
+/** PostgreSQL's `NOTIFY_PAYLOAD_MAX_LENGTH` (`async.c`): a payload has fewer bytes. */
+const notifyPayloadLimit = 8000;
 
 /** The object a statement's diagnostics are reported on. */
 const statementIdentity = (statement: Statement): TableIdentity => {
   switch (statement._tag) {
+    case "Explain":
+      return statementIdentity(statement.statement as Statement);
     case "CommentOn":
     case "SecurityLabel":
       return commentIdentity(statement);
@@ -2290,6 +2384,7 @@ const statementIdentity = (statement: Statement): TableIdentity => {
       return { name: statement.server };
     case "DropView":
       return relationIdentity(statement.views[0]!.schema, statement.views[0]!.name);
+    case "LockTable":
     case "Truncate":
       return relationIdentity(statement.tables[0]!.schema, statement.tables[0]!.name);
     case "SequencePositionCopy":
@@ -2303,6 +2398,15 @@ const statementIdentity = (statement: Statement): TableIdentity => {
       return relationIdentity(statement.schema, statement.name);
     case "Begin":
     case "Commit":
+    case "CommitPrepared":
+    case "PrepareTransaction":
+    case "Release":
+    case "Rollback":
+    case "RollbackPrepared":
+    case "Savepoint":
+    case "SetConstraints":
+    case "SetSessionCharacteristics":
+    case "SetTransaction":
     case "QueryStatement":
     case "AlterIndexMoveAll":
     case "AlterMaterializedViewMoveAll":
@@ -2355,7 +2459,11 @@ const statementIdentity = (statement: Statement): TableIdentity => {
     case "AlterExtensionUpdate":
     case "CreateExtension":
     case "DeclareExternalExtension":
-    // A prepared statement is no relation; the statement it holds names its own objects.
+    case "CloseCursor":
+    case "Deallocate":
+    case "DeclareCursor":
+    case "Execute":
+    // A prepared statement or a cursor is no relation; the statement it holds names its own objects.
     case "Prepare":
       return { name: statement.name };
     case "CreateSchema":
@@ -2419,10 +2527,44 @@ const statementIdentity = (statement: Statement): TableIdentity => {
     case "ReassignOwned":
     case "DropOwned":
       return { name: statement.roles[0]! };
+    case "Fetch":
+      return { name: statement.cursor };
+    case "CopyTo":
+      // `COPY (query) TO` is on no relation.
+      return statement.name === undefined
+        ? { name: "" }
+        : relationIdentity(statement.schema, statement.name);
+    case "Analyze":
+    case "Vacuum": {
+      const first = statement.tables?.[0];
+      return first === undefined ? { name: "" } : relationIdentity(first.schema, first.name);
+    }
+    case "Cluster":
+      return statement.table === undefined
+        ? { name: "" }
+        : relationIdentity(statement.schema, statement.table);
+    case "Reindex":
+      return statement.kind === "INDEX" || statement.kind === "TABLE"
+        ? relationIdentity(statement.schema, statement.name!)
+        : { name: statement.name ?? "" };
+    case "Checkpoint":
+    case "Discard":
+    case "Do":
+    case "Listen":
+    case "Load":
+    case "Notify":
+    case "Unlisten":
+    case "CloseAllCursors":
+    case "DeallocateAll":
     case "SetRole":
     case "SetSessionAuthorization":
     case "ResetRole":
     case "ResetSessionAuthorization":
+    case "SetSetting":
+    case "ResetSetting":
+    case "ResetAllSettings":
+    case "ShowSetting":
+    case "ShowAllSettings":
       // Changes the session, not an object.
       return { name: "" };
     default:
@@ -2461,12 +2603,13 @@ export const toDatabaseSchema = (
   replay(expandSchemaElements(statements), side, options);
 
 /**
- * The statements the replay reads: the role words named after the role switches, then each
- * `CREATE SCHEMA` with elements replaced by the plan of its elements.
+ * The statements the replay reads: each `EXECUTE` replaced by the statement it runs, the role words
+ * named after the role switches, then each `CREATE SCHEMA` with elements replaced by the plan of
+ * its elements.
  */
 const expandSchemaElements = (statements: readonly Statement[]): readonly Statement[] =>
   expandStatements(
-    applyRoleSwitches(statements),
+    applyRoleSwitches(withRunStatements(statements)),
     (statement) => {
       const plan = statement._tag === "CreateSchema" ? schemaPlan(statement) : undefined;
       return plan?.kind === "expand" ? plan.statements : undefined;
@@ -2559,6 +2702,18 @@ export const replayAfter = (
 };
 
 /**
+ * The flow of a statement that a rollback undoes: no effect on content. It keeps its costs, since
+ * the engine runs it.
+ */
+const rolledBack = ({ costs, document, statement }: StatementFlow): StatementFlow => ({
+  _tag: "StructureFlow",
+  ...(costs === undefined ? {} : { costs }),
+  ...(document === undefined ? {} : { document }),
+  statement,
+  steps: [],
+});
+
+/**
  * The flows of the statements a walk reads, collected in `flows`. With `catching`, a lowering that
  * throws sets `threw` and ends the collection, not the walk: the replay's own outcome comes first,
  * as `toDatabaseSchema` before `toDataFlow`.
@@ -2569,6 +2724,26 @@ const flowCollector = (
   flows: StatementFlow[] = [],
 ) => {
   const lower = flowLowering(statements);
+  const transactions = transactionsOf(statements);
+  /** The flows of prepared transactions, by the `COMMIT PREPARED` that applies them. */
+  const held = new Map<number, StatementFlow[]>();
+  /**
+   * The flows of one statement: without effect when a rollback or a prepared transaction undoes
+   * it, and at its `COMMIT PREPARED` those of the transaction it applies.
+   */
+  const flowsOf = (position: number, flow: StatementFlow | readonly StatementFlow[]) => {
+    const { committedBy, undone } = transactions[position]!;
+    const own = [flow].flat();
+    const applied = held.get(position);
+    if (applied !== undefined) {
+      const location = statementLocation(statements, position);
+      return applied.map((item) => ({ ...item, ...location }));
+    }
+    if (undone && committedBy !== undefined) {
+      held.set(committedBy, [...(held.get(committedBy) ?? []), ...own]);
+    }
+    return undone ? own.map(rolledBack) : own;
+  };
   const collected: {
     readonly flows: StatementFlow[];
     readonly onStatement: OnStatement;
@@ -2578,7 +2753,7 @@ const flowCollector = (
     onStatement: (position, statement, state) => {
       if (!catching) {
         const flow = lower(position, statement, state);
-        return () => void flows.push(...[flow()].flat());
+        return () => void flows.push(...flowsOf(position, flow()));
       }
       if (collected.threw) {
         return () => {};
@@ -2588,7 +2763,7 @@ const flowCollector = (
         return () => {
           try {
             if (!collected.threw) {
-              flows.push(...[flow()].flat());
+              flows.push(...flowsOf(position, flow()));
             }
           } catch {
             collected.threw = true;
@@ -2607,11 +2782,16 @@ const flowCollector = (
 /**
  * The whole-document scan entries that `statements` contribute, written as `replayWalk` consults
  * them: relations, functions, extensions, schemas and types declared anywhere. `undefined` when one
- * declares an external, which the scans of externals read in any order.
+ * declares an external, which the scans of externals read in any order, or runs under another
+ * `search_path` than the start value.
  */
 const scanEntries = (statements: readonly Statement[]): ReadonlySet<string> | undefined => {
+  // The names depend on the path, and the schemas on the setup.
+  if (searchPathsOf(statements, transactionsOf(statements)) !== undefined) {
+    return undefined;
+  }
   const entries = new Set<string>();
-  for (const statement of statements) {
+  for (const statement of standingStatements(statements)) {
     switch (statement._tag) {
       case "CreateForeignTable":
       case "CreateIndex":
@@ -2727,6 +2907,8 @@ interface ReplayCopy {
   readonly collations: ReadonlyMap<string, DatabaseCollation>;
   readonly comments: ReadonlyMap<string, string>;
   readonly conversions: ReadonlyMap<string, DatabaseConversion>;
+  /** The tables of each `DECLARE` query, as resolved there (ADR 0075 Decision 7.4). */
+  readonly cursorScans: ReadonlyMap<string, CursorScan>;
   readonly dataFacts: readonly DataFact[];
   readonly defaultPrivileges: ReadonlyMap<string, DatabaseDefaultPrivileges>;
   readonly diagnostics: readonly DiffDiagnostic[];
@@ -2753,10 +2935,14 @@ interface ReplayCopy {
   readonly indexes: ReadonlyMap<string, { readonly index: DatabaseIndex; readonly table: string }>;
   readonly languages: ReadonlyMap<string, DatabaseLanguage>;
   readonly namespaces: ReadonlyMap<string, DatabaseNamespace>;
+  /** The positions at which each relation got new storage, which `COPY … FREEZE` asks about. */
+  readonly newStorage: ReadonlyMap<number | string, readonly number[]>;
   readonly operatorFamilies: ReadonlyMap<string, DatabaseOperatorFamily>;
   readonly operators: ReadonlyMap<string, DatabaseOperator>;
   readonly origin: ReadonlyMap<string, number>;
   readonly policies: ReadonlyMap<string, DatabasePolicy>;
+  /** What each `PREPARE` fixes. No rollback restores or removes one (ADR 0075 Decision 3.3). */
+  readonly preparedFacts: ReadonlyMap<string, PreparedFacts>;
   readonly publications: ReadonlyMap<string, DatabasePublication>;
   readonly relations: ReadonlyMap<string, DatabaseTable>;
   /** The extensions of the walked statements that a `DROP EXTENSION` took out of the scan. */
@@ -2842,6 +3028,26 @@ const replayWalk = (
     const namespaces = new Map<string, DatabaseNamespace>(
       from?.namespaces ?? predefinedNamespaces.map((name) => [name, namespaceModel(name)]),
     );
+    // The transaction state of each statement; the scans made before the walk read the statements
+    // that no rollback undoes (ADR 0075 planner decisions T1 and T2).
+    const transactions = transactionsOf(statements);
+    const cursors = cursorsOf(statements, transactions);
+    // Under another `search_path` than the start value, the scans read the created names in their
+    // schema, and the walk qualifies each statement (planner decisions S7 and S8 of PGS-03).
+    const paths = searchPathsOf(statements, transactions);
+    // The role that triggers and rules fire in (ADR 0075 Decision 5.4), set before each statement.
+    const settings = sessionSettingsOf(statements, transactions);
+    let replicationRole: ReplicationRole | undefined;
+    // The settings that change how the statement's values print or read (Decision 5.5).
+    let valueSettings: ValueSettings | undefined;
+    // The tablespace `default_tablespace` gives the indexes a statement copies (Decision 5.4).
+    let indexTablespace: string | undefined;
+    const standing = standingStatements(
+      paths === undefined
+        ? statements
+        : withCreatedNames(statements, paths, transactions, options.externals),
+      transactions,
+    );
     // PostgreSQL relations share one name space per schema (`pg_class`): tables, indexes and
     // views. `indexes` maps an index's relation key to its table's key.
     const relations = new Map<string, DatabaseTable>(from?.relations);
@@ -2857,7 +3063,7 @@ const replayWalk = (
     // Every relation the document declares, anywhere: a serial column's derived sequence name
     // must not equal one (ADR 0022 Decision 3). Indexes live in their table's schema.
     const declaredRelations = new Set<string>();
-    for (const statement of statements) {
+    for (const statement of standing) {
       switch (statement._tag) {
         case "CreateForeignTable":
         case "CreateIndex":
@@ -2929,7 +3135,7 @@ const replayWalk = (
       new ConsultedMap<string, number>(),
       consult && ((key) => consult(`function:${key}`)),
     );
-    for (const statement of statements) {
+    for (const statement of standing) {
       // A procedure is no function in an expression: calls do not see it.
       if (
         (statement._tag === "CreateFunction" && statement.kind !== "procedure") ||
@@ -2955,7 +3161,7 @@ const replayWalk = (
     const externalRoles: ExternalName[] = [...(from?.externalRoles ?? [])];
     const cluster = clusterState(from?.cluster);
     /** The external roles: seeded, and declared anywhere in the replayed statements. */
-    const declaredRoles = statements.flatMap((item) =>
+    const declaredRoles = standing.flatMap((item) =>
       item._tag === "DeclareExternalRole" ? [{ name: item.name }] : [],
     );
     /**
@@ -2981,11 +3187,11 @@ const replayWalk = (
     const externalDatabases: ExternalName[] = [...(from?.externalDatabases ?? [])];
     const externalTablespaces: ExternalName[] = [...(from?.externalTablespaces ?? [])];
     /** The external databases: seeded, and declared anywhere in the replayed statements. */
-    const declaredDatabases = statements.flatMap((item) =>
+    const declaredDatabases = standing.flatMap((item) =>
       item._tag === "DeclareExternalDatabase" ? [{ name: item.name }] : [],
     );
     /** The external tablespaces: seeded, and declared anywhere in the replayed statements. */
-    const declaredTablespaces = statements.flatMap((item) =>
+    const declaredTablespaces = standing.flatMap((item) =>
       item._tag === "DeclareExternalTablespace" ? [{ name: item.name }] : [],
     );
     /**
@@ -3002,6 +3208,37 @@ const replayWalk = (
         return false;
       }
       found.externals.forEach((name) => uses.tablespace(name));
+      return true;
+    };
+    /**
+     * Reports the first object a setting of `statement` names that does not resolve (ADR 0075
+     * Decision 5.4) and records the others as uses; `false` when refused.
+     */
+    const checkSettingNames = (statement: Statement, path: SearchPath | undefined): boolean => {
+      for (const change of settingEffects(statement).changes) {
+        const found = settingNames(change, {
+          accessMethods: accessMethodScope(),
+          schemas: path === undefined ? undefined : searched(path),
+          tablespaces: clusterTablespaceScope(cluster, [
+            ...externalTablespaces,
+            ...declaredTablespaces,
+          ]),
+          textSearch: {
+            extensions: [...extensions, ...externalExtensions],
+            objects: textSearch,
+          },
+        });
+        if ("code" in found) {
+          report(statementIdentity(statement), found.code, found.message);
+          return false;
+        }
+        found.tablespaces.forEach((name) => uses.tablespace(name));
+        for (const extension of [...extensions, ...externalExtensions]) {
+          if (found.extensions.includes(extension.name)) {
+            uses.extension(extension);
+          }
+        }
+      }
       return true;
     };
     /** The managed members of each external publication, by name (Decision 17.3). */
@@ -3061,7 +3298,8 @@ const replayWalk = (
     const externalFunctions: DatabaseFunction[] = [...(from?.externalFunctions ?? [])];
     // Extension types and functions resolve against the extensions declared before their statement
     // (ADR 0026 Decision 3).
-    const declaredExtensions = new Map(extensionPositions(statements));
+    const scannedExtensions = extensionPositions(standing);
+    const declaredExtensions = new Map(scannedExtensions);
     from?.removedExtensions.forEach((name) => declaredExtensions.delete(name));
     const extensionScope: ExtensionScope = {
       declared: (name) => {
@@ -4615,12 +4853,16 @@ const replayWalk = (
         );
       }
     };
-    const declareExternalTable = (statement: DeclareExternalTable) => {
+    const declareExternalTable = (statement: DeclareExternalTable, undone: boolean) => {
       const { problems, table } = externalTableModel(statement);
       for (const problem of problems) {
         report(table.identity, problem.code, problem.message, problem.column);
       }
       externalTables.push(table);
+      // The scan of the document skips an undone declaration, which holds until the rollback.
+      if (undone) {
+        documentTables.push(table);
+      }
     };
     const declareExternalFunction = (statement: DeclareExternalFunction) => {
       const { function: fn, problems } = externalFunctionModel(statement);
@@ -5197,6 +5439,7 @@ const replayWalk = (
         (code, message, column) => report(identity, code, message, column),
         tableHooks(identity, {
           ...parentColumns(parent),
+          ...(foreign === undefined ? { indexTablespace } : {}),
           like: (element) =>
             likeCopy(element, identity, `${head} ${identity.schema}.${identity.name}`),
           taken: (name) => relationNameTaken(identity.schema, name),
@@ -6341,10 +6584,7 @@ const replayWalk = (
               refused(identity, verb, refusal);
               return;
             }
-            views.set(at, {
-              ...current,
-              options: { ...current.options, [clusterOnOption]: action.index },
-            });
+            views.set(at, clusteredOn(current, action.index));
             break;
           }
           case "OwnerTo":
@@ -7070,10 +7310,12 @@ const replayWalk = (
           refused(target, verb, problem);
           return;
         }
-        const options = { ...table.options };
         if (action._tag === "ClusterOn") {
-          options[clusterOnOption] = action.index;
-        } else if (action.identity === "DEFAULT") {
+          relations.set(tableKey(target), clusteredOn(table, action.index));
+          return;
+        }
+        const options = { ...table.options };
+        if (action.identity === "DEFAULT") {
           delete options[replicaIdentityOption];
         } else {
           options[replicaIdentityOption] =
@@ -7420,6 +7662,24 @@ const replayWalk = (
         const kept =
           action.mode === undefined ? detaching : withDetachedCheck(relations, detaching);
         relations.set(partitionKey, detachedPartition(kept, parent));
+        // The partitions below take the `CHECK` as they take one of `ADD CONSTRAINT`.
+        for (const added of kept.constraints.filter(
+          (item) => !detaching.constraints.includes(item),
+        )) {
+          const check = {
+            expression: added.properties["expression"],
+            name:
+              (added.properties["name"] as string | undefined) ??
+              checkName(written.name, added.properties["expression"]),
+            notEnforced: false,
+          };
+          for (const childKey of partitionKeys(relations, partitionKey)) {
+            const given = checkGiven(relations.get(childKey)!, check);
+            if ("table" in given) {
+              relations.set(childKey, given.table);
+            }
+          }
+        }
         detachIndexes(structure, partitionKey, key);
         return;
       }
@@ -12534,7 +12794,7 @@ const replayWalk = (
           ...(through.writes === "every table" ? [] : through.writes.tables),
         ];
         for (const table of below) {
-          const [rule] = firingRules(rules, table, query._tag.toLowerCase());
+          const [rule] = firingRules(structure, table, query._tag.toLowerCase());
           if (tableKey(table) !== tableKey(own) && rule !== undefined) {
             return {
               code: NotModelledYet,
@@ -12569,7 +12829,7 @@ const replayWalk = (
     // Domains (ADR 0057 Decision 7), which share the type name space.
     const domains = new Map<string, DatabaseDomain>(from?.domains);
     const externalEnums: DatabaseEnum[] = [...(from?.externalEnums ?? [])];
-    const scope = enumScope(statements, enums, types, domains);
+    const scope = enumScope(standing, enums, types, domains);
     const externalTypes = new Map(from?.externalTypes ?? scope.external);
     const enumTypes: EnumScope = {
       ...scope,
@@ -13043,10 +13303,14 @@ const replayWalk = (
         enums.set(tableKey(item.identity), item);
       }
     };
-    const declareExternalType = (statement: DeclareExternalType) => {
+    const declareExternalType = (statement: DeclareExternalType, undone: boolean) => {
       const { enum: item, problems } = enumModel(statement);
       problems.forEach(reportEnum);
       externalEnums.push(item);
+      if (undone) {
+        externalTypes.set(tableKey(item.identity), item);
+        documentEnums.push(item);
+      }
     };
     /** `CREATE COLLATION` in every form (ADR 0057 Decision 8). */
     const createCollation = (statement: CreateCollation | CreateCollationFrom) => {
@@ -13846,29 +14110,72 @@ const replayWalk = (
         dropOwnedTemporarySequences();
       }
     };
+    // The positions at which each relation got new storage, which `COPY … FREEZE` asks about
+    // (planner decision C6 of PGS-05). A permanent relation is known by the statement that created
+    // it, which follows its renames; `everyRelation` stands for those the statements do not name.
+    const newStorage = new Map<number | string, readonly number[]>(from?.newStorage);
+    const everyRelation = "*";
+    const storageId = (identity: TableIdentity): number | string =>
+      (identity.schema === temporarySchema ? undefined : origin.get(tableKey(identity))) ??
+      tableKey(identity);
+    const gaveStorage = (id: number | string, position: number) => {
+      newStorage.set(id, [...(newStorage.get(id) ?? []), position]);
+    };
+    /** Whether the relation got new storage in the subtransaction of the statement. */
+    const hasNewStorage = (identity: TableIdentity, position: number): boolean => {
+      const { since } = transactions[position]!;
+      return (
+        since !== undefined &&
+        [storageId(identity), everyRelation].some(
+          (id) => newStorage.get(id)?.some((at) => at > since && at < position) === true,
+        )
+      );
+    };
+    /** Records the relation `statement` creates, once it has applied. */
+    const creationCheck = (statement: Statement): ((position: number) => void) => {
+      const identity = statementIdentity(statement);
+      const key = tableKey(identity);
+      const temporary = { name: identity.name, schema: temporarySchema };
+      const existed = relations.has(key) || views.has(key);
+      const existedTemporary = temporaries.has(identity.name);
+      return (position) => {
+        if (!existed && (relations.has(key) || views.has(key))) {
+          gaveStorage(storageId(identity), position);
+        }
+        if (!existedTemporary && temporaries.has(identity.name)) {
+          gaveStorage(storageId(temporary), position);
+        }
+      };
+    };
     /** What the data statements read and write, told at the end of the replay. */
     const dataFacts: DataFact[] = [...(from?.dataFacts ?? [])];
+    const preparedFacts = new Map<string, PreparedFacts>(from?.preparedFacts);
+    const cursorScans = new Map<string, CursorScan>(from?.cursorScans);
+    // The arguments of the `EXECUTE` that runs the statement being read.
+    let executeArguments: readonly Expression[] | undefined;
     /** The external uses of the tables a data statement, or one of its data-modifying CTEs, names. */
     const relate = (statement: DataStatement) => {
       const named =
-        statement._tag === "Truncate"
+        statement._tag === "Truncate" || statement._tag === "LockTable"
           ? statement.tables
           : statement._tag === "QueryStatement"
             ? []
             : [statement];
       const columns =
-        statement._tag === "Insert"
-          ? statement.columns?.map((item) => item.column)
-          : statement._tag === "Update"
-            ? assignedColumns(statement.assignments).map((item) => item.column)
-            : statement._tag === "Merge"
-              ? [
-                  ...assignedColumns(mergeAssignments(statement)),
-                  ...statement.whens.flatMap(({ action }) =>
-                    action._tag === "MergeInsert" ? (action.columns ?? []) : [],
-                  ),
-                ].map((item) => item.column)
-              : [];
+        statement._tag === "CopyFrom"
+          ? statement.columns
+          : statement._tag === "Insert"
+            ? statement.columns?.map((item) => item.column)
+            : statement._tag === "Update"
+              ? assignedColumns(statement.assignments).map((item) => item.column)
+              : statement._tag === "Merge"
+                ? [
+                    ...assignedColumns(mergeAssignments(statement)),
+                    ...statement.whens.flatMap(({ action }) =>
+                      action._tag === "MergeInsert" ? (action.columns ?? []) : [],
+                    ),
+                  ].map((item) => item.column)
+                : [];
       for (const { name, schema } of named) {
         if (temporaryOf(temporaries, schema, name) === undefined) {
           uses.relation(relationIdentity(schema, name), columns);
@@ -13887,10 +14194,16 @@ const replayWalk = (
       }
     };
     /**
-     * A data statement. `runs` is false for one that does not run its query (`CREATE TABLE … AS …
-     * WITH NO DATA`), which PostgreSQL lets read a view without data.
+     * A data statement. `mode` says how far PostgreSQL takes it: `unrun` does not run its query
+     * (`CREATE TABLE … AS … WITH NO DATA`), which PostgreSQL lets read a view without data;
+     * `planned` and `analyzed` are a statement `EXPLAIN` shows, which gives no data fact, the
+     * first rewritten and checked as its plan is, the second only for its names.
      */
-    const data = (statement: DataStatement, position: number, runs = true) => {
+    const data = (
+      statement: DataStatement,
+      position: number,
+      mode: "analyzed" | "planned" | "run" | "unrun" = "run",
+    ) => {
       relate(statement);
       const resolution = resolveDataStatement(structure, temporaries, statement, (relation) =>
         uses.relation(relation),
@@ -13899,6 +14212,10 @@ const replayWalk = (
       for (const { identity, refusal, verb } of refusals) {
         refused(identity, verb, refusal);
       }
+      if (mode === "analyzed") {
+        return;
+      }
+      const executes = mode === "run" || mode === "unrun";
       const rewritten = refusals.length === 0 ? ruleRewriteRefusal(statement) : undefined;
       if (rewritten !== undefined) {
         const identity = statementIdentity(statement);
@@ -13909,6 +14226,14 @@ const replayWalk = (
             : `${dataVerbs[statement._tag as keyof typeof dataVerbs]} ${identity.schema}.${identity.name}`,
           rewritten,
         );
+      }
+      // A `WHERE CURRENT OF` cursor is looked up when the statement runs.
+      const unwritable =
+        executes && refusals.length === 0 && rewritten === undefined
+          ? currentOfProblem(statement, position)
+          : undefined;
+      if (unwritable !== undefined) {
+        report(unwritable.identity, unwritable.code, unwritable.message);
       }
       if (refusals.length === 0 && rewritten === undefined) {
         // The updates and deletes it runs, on a table a publication publishes them from (Decision 11.4).
@@ -13930,12 +14255,25 @@ const replayWalk = (
           }
         }
       }
+      if (!executes) {
+        return;
+      }
       dataFacts.push({
         facts: rewrittenFacts(structure, temporaries, statement, facts),
         position,
-        statement: statements[position]!,
+        statement: statementAt(statements, position),
       });
-      if (refusals.length === 0 && runs) {
+      if (refusals.length === 0 && transactions[position]!.since !== undefined) {
+        if (facts.writes === "every table") {
+          // What a function or a trigger truncates or rewrites, the statements do not tell.
+          gaveStorage(everyRelation, position);
+        } else if (statement._tag === "Truncate") {
+          for (const table of facts.writes.tables) {
+            gaveStorage(storageId(table), position);
+          }
+        }
+      }
+      if (refusals.length === 0 && mode === "run") {
         const identity = statementIdentity(statement);
         readUnpopulated(
           statement._tag === "RefreshMaterializedView"
@@ -13948,6 +14286,470 @@ const replayWalk = (
             ? queryVerb(statement)
             : `${dataVerbs[statement._tag as keyof typeof dataVerbs]} ${identity.schema}.${identity.name}`,
         );
+      }
+    };
+    /** Why a `WHERE CURRENT OF` of `statement` cannot run here (ADR 0075 Decision 7.4). */
+    const currentOfProblem = (statement: Statement, position: number) => {
+      for (const write of currentOfWrites(statement)) {
+        // Under an unconditional `INSTEAD NOTHING` nothing runs, so no cursor is looked up.
+        const rewrite =
+          write === statement ? ruleRewrite(structure, qualified(write, temporaries)) : undefined;
+        if (rewrite?._tag === "Rewritten" && rewrite.queries.length === 0) {
+          continue;
+        }
+        const identity =
+          temporaryOf(temporaries, write.schema, write.name) === undefined
+            ? relationIdentity(write.schema, write.name)
+            : { name: write.name, schema: temporarySchema };
+        const open = cursors[position]?.currentOf?.get(write.cursor);
+        const problem = currentOfRefusal(
+          write.cursor,
+          open,
+          open && cursorScans.get(preparedKey(open.cursor)),
+          writtenKeys(
+            treeRelations(relations, temporaries),
+            tableKey(identity),
+            write.only === true,
+          ),
+        );
+        if (problem !== undefined) {
+          const verb = write._tag === "Update" ? "UPDATE" : "DELETE FROM";
+          return {
+            code: problem.code,
+            identity,
+            message: `${verb} ${identity.schema}.${identity.name}: ${problem.message}`,
+          };
+        }
+      }
+      return undefined;
+    };
+    /**
+     * `DECLARE` (ADR 0075 Decision 7.1): its query is checked as a top-level one, then the
+     * refusals of its options and of its name.
+     */
+    const declare = (statement: DeclareCursor, position: number) => {
+      const reported = diagnostics.length;
+      data(cursorQuery(statement), position);
+      if (diagnostics.length > reported) {
+        return;
+      }
+      const declared = [...functions.values(), ...externalFunctions];
+      cursorScans.set(
+        preparedKey(position),
+        cursorScan(qualified(statement.query, temporaries), {
+          aggregates: [...functions.values()].filter(isAggregate),
+          declaresFunction: (name) => declared.some((fn) => fn.name === name),
+          relations: treeRelations(relations, temporaries),
+          returnsSet: (schema, name) =>
+            declared.some(
+              (fn) =>
+                fn.name === name &&
+                fn.identity.schema === (schema ?? defaultNamespace) &&
+                returnsSet(fn),
+            ),
+          views,
+        }),
+      );
+      const identity = statementIdentity(statement);
+      const options = declarationRefusal(statement);
+      if (options !== undefined) {
+        report(identity, "IncompatibleChange", `DECLARE ${statement.name}: ${options}`);
+        return;
+      }
+      const refused = cursors[position]?.refused;
+      if (refused !== undefined) {
+        report(identity, refused.code, refused.message);
+      }
+    };
+    /** Reports a refusal of `COPY`, which names its table. */
+    const refuseCopy = (
+      statement: CopyFrom | CopyTo,
+      refusal: { readonly code: string; readonly message: string },
+    ) => {
+      const identity = statementIdentity(statement);
+      const temporary =
+        statement.name !== undefined &&
+        temporaryOf(temporaries, statement.schema, statement.name) !== undefined;
+      const on = temporary ? { ...identity, schema: temporarySchema } : identity;
+      const verb = statement.name === undefined ? "COPY" : `COPY ${on.schema}.${on.name}`;
+      report(on, refusal.code, `${verb}: ${refusal.message}`);
+    };
+    /** The relation `COPY` names, with the columns it can copy when they are known. */
+    const copyRelation = (schema: string | undefined, name: string) => {
+      const identity = relationIdentity(schema, name);
+      const key = tableKey(identity);
+      const temporary = temporaryOf(temporaries, schema, name);
+      const table = temporary?.table ?? relations.get(key) ?? externalTable(structure, key);
+      const view = table === undefined ? views.get(key) : undefined;
+      const columns: readonly CopiedColumn[] | undefined =
+        table === undefined
+          ? view &&
+            columnsOf(structure)(identity.schema!, identity.name)?.map((column) => ({
+              name: column,
+            }))
+          : table.columns.map((column) => ({
+              generated: column.constraints.some((constraint) => constraint.kind === "Generated"),
+              name: column.name,
+            }));
+      return { columns, identity, key, table, temporary, view };
+    };
+    /** Why PostgreSQL cannot open the name `COPY` gives, which is no table, view or sequence. */
+    const unopened = (written: CopyFrom | CopyTo, identity: TableIdentity) => {
+      const key = tableKey(identity);
+      if (holderOfName(structure, identity) !== undefined || types.get(key)?.kind === "composite") {
+        refuseCopy(written, {
+          code: "WrongObjectKind",
+          message: `cannot open relation "${identity.name}"`,
+        });
+        return;
+      }
+      const typed = [written.schema, written.name].filter((part) => part !== undefined);
+      refused(identity, `COPY ${identity.schema}.${identity.name}`, {
+        code: "UndeclaredTable",
+        missing: key,
+        reason: `relation "${typed.join(".")}" does not exist`,
+      });
+    };
+    const isSequenceName = (identity: TableIdentity): boolean => {
+      const holder = holderOfName(structure, identity);
+      return holder === "a sequence" || holder === "an identity sequence";
+    };
+    /** What the maintenance statements open under a name, if anything has it. */
+    const openRelation = (schema: string | undefined, name: string): OpenedRelation | undefined => {
+      const temporary = temporaryOf(temporaries, schema, name);
+      if (temporary !== undefined) {
+        return temporary.view === true
+          ? { kind: "other" }
+          : { kind: "table", table: temporary.table, temporary: true };
+      }
+      if (temporarySequenceOf(temporarySequences, schema, name) !== undefined) {
+        return { kind: "other" };
+      }
+      const identity = relationIdentity(schema, name);
+      const key = tableKey(identity);
+      const table = relations.get(key);
+      if (table !== undefined) {
+        return { kind: "table", table };
+      }
+      const external = externalTable(structure, key);
+      if (external !== undefined) {
+        return { external: true, kind: "table", table: external };
+      }
+      const view = views.get(key);
+      if (view !== undefined && isMaterialized(view)) {
+        return { kind: "materialized view", view };
+      }
+      return view !== undefined ||
+        holderOfName(structure, identity) !== undefined ||
+        types.get(key)?.kind === "composite"
+        ? { kind: "other" }
+        : undefined;
+    };
+    /** The relation that `VACUUM` or `ANALYZE` opens under a name, if one has it. */
+    const maintainedRelation = ({ name, schema }: VacuumTable): MaintainedRelation | undefined => {
+      const opened = openRelation(schema, name);
+      if (opened === undefined) {
+        return undefined;
+      }
+      if (opened.kind === "table") {
+        return { columns: opened.table.columns.map((column) => column.name) };
+      }
+      const columns =
+        opened.kind === "materialized view"
+          ? columnsOf(structure)(relationIdentity(schema, name).schema!, name)
+          : undefined;
+      return columns === undefined ? {} : { columns };
+    };
+    const hasSchema = (name: string): boolean =>
+      namespaces.has(name) ||
+      [...predefinedNamespaces, "pg_catalog", "information_schema", temporarySchema].includes(
+        name,
+      ) ||
+      structure.externalTables.some((table) => table.identity.schema === name);
+    const indexMaintenance: IndexMaintenanceScope = {
+      hasSchema,
+      open: openRelation,
+      // Declared below.
+      get structure() {
+        return structure;
+      },
+      temporaries,
+    };
+    /**
+     * `VACUUM` and `ANALYZE` (ADR 0075 Decision 9): the options, then the names. Returns whether
+     * PostgreSQL runs the statement; it changes nothing.
+     */
+    const maintain = (statement: Analyze | Vacuum, written: Analyze | Vacuum): boolean => {
+      const verb = statement._tag === "Vacuum" ? "VACUUM" : "ANALYZE";
+      const option = maintenanceOptionRefusal(statement);
+      if (option !== undefined) {
+        report(statementIdentity(statement), "IncompatibleChange", option);
+        return false;
+      }
+      const tables = statement.tables ?? [];
+      const problem = maintenanceNameRefusal(tables, maintainedRelation);
+      if (problem === undefined) {
+        for (const { columns, name, schema } of tables) {
+          if (temporaryOf(temporaries, schema, name) === undefined) {
+            uses.relation(relationIdentity(schema, name), columns);
+          }
+        }
+        return true;
+      }
+      const { name, schema } = tables[problem.at]!;
+      const identity = relationIdentity(schema, name);
+      const label = `${verb} ${identity.schema}.${name}`;
+      if (problem._tag === "Column") {
+        report(identity, problem.code, `${label}: ${problem.reason}`, problem.column);
+        return false;
+      }
+      const asWritten = written.tables![problem.at]!;
+      const typed = [asWritten.schema, asWritten.name].filter((part) => part !== undefined);
+      const unknownSchema = asWritten.schema !== undefined && !hasSchema(asWritten.schema);
+      refused(identity, label, {
+        ...(unknownSchema
+          ? { code: "UndeclaredNamespace", reason: `schema "${asWritten.schema}" does not exist` }
+          : { code: "UndeclaredTable", reason: `relation "${typed.join(".")}" does not exist` }),
+        missing: tableKey(identity),
+      });
+      return false;
+    };
+    /**
+     * `CLUSTER` and `REINDEX` (ADR 0075 Decision 9.3): the tablespace, the names, then the
+     * property. Returns the relations `CLUSTER` rewrites, or `undefined` when refused.
+     */
+    const maintainIndexes = (
+      statement: Cluster | Reindex,
+      written: Cluster | Reindex,
+      inBlock: boolean,
+    ): readonly TableIdentity[] | undefined => {
+      const identity = statementIdentity(statement);
+      if (statement._tag === "Reindex") {
+        // PostgreSQL looks the tablespace up first and refuses `pg_global` per rebuilt index.
+        const found = resolveTablespaces(
+          tablespaceReferences(written),
+          clusterTablespaceScope(cluster, [...externalTablespaces, ...declaredTablespaces]),
+        );
+        // `pg_global` is refused only where an index is rebuilt, which `reindex` decides.
+        if ("code" in found) {
+          if (found.code === "UndeclaredTablespace") {
+            report(identity, found.code, found.message);
+            return undefined;
+          }
+        } else {
+          found.externals.forEach((name) => uses.tablespace(name));
+        }
+      }
+      const outcome =
+        statement._tag === "Cluster"
+          ? clusterRelation(indexMaintenance, statement, inBlock)
+          : reindex(indexMaintenance, statement, inBlock);
+      if ("refusal" in outcome) {
+        const { code, identity: on = identity, missing, reason } = outcome.refusal;
+        const kind = statement._tag === "Cluster" ? "CLUSTER" : `REINDEX ${statement.kind}`;
+        const name = statement._tag === "Cluster" ? statement.table : statement.name;
+        // A table or an index is named with its schema; a schema and `SYSTEM` as written.
+        const relation =
+          statement._tag === "Cluster" || statement.kind === "TABLE" || statement.kind === "INDEX";
+        const object = relationIdentity(statement.schema, name ?? "");
+        const label = relation
+          ? `${kind} ${object.schema}.${object.name}`
+          : name === undefined
+            ? kind
+            : `${kind} ${name}`;
+        refused(on, label, { code, reason, ...(missing === undefined ? {} : { missing }) });
+        return undefined;
+      }
+      if (outcome.used !== undefined) {
+        uses.relation(outcome.used);
+      }
+      return outcome.rewritten;
+    };
+    /**
+     * `COPY … FROM` (ADR 0075 Decisions 8.2 and 8.4): one insert, refused in PostgreSQL's order:
+     * the relation, `WHERE`, the column list, the read-only transaction (`concluded`), the options,
+     * the kind of the relation, then `FREEZE`.
+     */
+    const copyFrom = (
+      statement: CopyFrom,
+      written: CopyFrom,
+      position: number,
+      concluded: (() => void) | undefined,
+    ) => {
+      const { name, where } = statement;
+      const { columns, identity, table, temporary, view } = copyRelation(statement.schema, name);
+      /** The kind of the relation when no row can be copied to it. */
+      let kind: "materialized view" | "sequence" | "view" | undefined;
+      if (table === undefined && view === undefined) {
+        if (!isSequenceName(identity)) {
+          unopened(written, identity);
+          return;
+        }
+        kind = "sequence";
+      } else if (view !== undefined && isMaterialized(view)) {
+        kind = "materialized view";
+      } else if (
+        temporary?.view === true ||
+        (view !== undefined && !hasInsteadOfInsert(triggers, identity))
+      ) {
+        kind = "view";
+      }
+      const reported = diagnostics.length;
+      const refusedSince = () => diagnostics.length > reported;
+      if (kind === undefined) {
+        const condition =
+          where === undefined
+            ? undefined
+            : copyWhereRefusal(where, (called) =>
+                [...functions.values()].some((fn) => fn.name === called),
+              );
+        if (condition !== undefined) {
+          refuseCopy(statement, condition);
+          return;
+        }
+        data(statement, position);
+        // `WHERE` filters the row before its generated columns are computed.
+        const { reads } = dataFacts.at(-1)!.facts;
+        if (
+          !refusedSince() &&
+          reads !== "every table" &&
+          reads.columns.some((read) =>
+            columns?.some((column) => column.generated === true && column.name === read.column),
+          )
+        ) {
+          refuseCopy(statement, {
+            code: "IncompatibleChange",
+            message: "generated columns are not supported in COPY FROM WHERE conditions",
+          });
+        }
+      }
+      const listed =
+        refusedSince() || statement.columns === undefined || columns === undefined
+          ? undefined
+          : copyColumnRefusal(statement.columns, columns, name);
+      if (listed !== undefined) {
+        refuseCopy(statement, listed);
+      }
+      if (refusedSince()) {
+        return;
+      }
+      concluded?.();
+      if (refusedSince()) {
+        return;
+      }
+      const option = copyOptionRefusal(statement, columns, name);
+      if (option !== undefined) {
+        refuseCopy(statement, option);
+      } else if (kind !== undefined) {
+        refuseCopy(statement, {
+          code: "WrongObjectKind",
+          message: `cannot copy to ${kind} "${name}"`,
+        });
+      } else if (statement.options?.freeze === true) {
+        if (table !== undefined && (isForeignTable(table) || isPartitioned(table))) {
+          const what = isForeignTable(table) ? "foreign" : "partitioned";
+          refuseCopy(statement, {
+            code: "IncompatibleChange",
+            message: `cannot perform COPY FREEZE on a ${what} table`,
+          });
+        } else if (
+          !hasNewStorage(
+            temporary === undefined ? identity : { name, schema: temporarySchema },
+            position,
+          )
+        ) {
+          refuseCopy(statement, {
+            code: "IncompatibleChange",
+            message:
+              "cannot perform COPY FREEZE because the table was not created or truncated in the current subtransaction",
+          });
+        }
+      }
+    };
+    /**
+     * `COPY … TO` before it runs (ADR 0075 Decisions 8.3 and 8.4): the statement it runs, or
+     * `undefined` with PostgreSQL's refusal reported. `written` has the names as written.
+     */
+    const copySource = (statement: CopyTo, written: CopyTo): DataStatement | undefined => {
+      const { name, query } = statement;
+      const refuse = (code: string, message: string) => {
+        refuseCopy(statement, { code, message });
+        return undefined;
+      };
+      if (name === undefined) {
+        const refused = copyOptionRefusal(statement, undefined);
+        return refused === undefined ? query : refuse(refused.code, refused.message);
+      }
+      const { columns, identity, key, table, temporary, view } = copyRelation(
+        statement.schema,
+        name,
+      );
+      if (table === undefined && view === undefined) {
+        if (isSequenceName(identity)) {
+          return refuse("WrongObjectKind", `cannot copy from sequence "${name}"`);
+        }
+        unopened(written, identity);
+        return undefined;
+      }
+      const listed =
+        statement.columns === undefined || columns === undefined
+          ? undefined
+          : copyColumnRefusal(statement.columns, columns, name);
+      if (listed !== undefined) {
+        return refuse(listed.code, listed.message);
+      }
+      if (temporary?.view === true || (view !== undefined && !isMaterialized(view))) {
+        return refuse("WrongObjectKind", `cannot copy from view "${name}"`);
+      }
+      if (view !== undefined && unpopulated.has(key)) {
+        return refuse(
+          "IncompatibleChange",
+          `cannot copy from unpopulated materialized view "${name}"`,
+        );
+      }
+      if (table !== undefined && (isForeignTable(table) || isPartitioned(table))) {
+        const kind = isForeignTable(table) ? "foreign" : "partitioned";
+        return refuse("WrongObjectKind", `cannot copy from ${kind} table "${name}"`);
+      }
+      const option = copyOptionRefusal(statement, columns, name);
+      if (option !== undefined) {
+        return refuse(option.code, option.message);
+      }
+      return copiedTable(
+        statement,
+        statement.columns ?? (columns === undefined ? undefined : copiedColumns(columns)),
+      );
+    };
+    /**
+     * `COPY … TO` runs `run`, checked as the statement it is; then what PostgreSQL refuses of the
+     * query of `COPY (query)` itself.
+     */
+    const copyTo = (statement: CopyTo, run: DataStatement, position: number) => {
+      const reported = diagnostics.length;
+      data(run, position);
+      const { query } = statement;
+      if (query === undefined || diagnostics.length > reported) {
+        return;
+      }
+      const message =
+        query._tag === "QueryStatement" && selectIntoTable(query) !== undefined
+          ? "COPY (SELECT INTO) is not supported"
+          : (copyRuleRefusal(structure, temporaries, query) ??
+            (query._tag !== "QueryStatement" && query.returning === undefined
+              ? "COPY query must have a RETURNING clause"
+              : undefined));
+      if (message !== undefined) {
+        refuseCopy(statement, { code: "IncompatibleChange", message });
+        return;
+      }
+      // What `*` of a `RETURNING` adds from other relations than the target is not known.
+      const starred =
+        query._tag !== "QueryStatement" &&
+        query.returning!.outputs.some((output) => output._tag === "AllColumns");
+      const columns = starred ? undefined : resultColumns(query, []);
+      const refusal = copyOptionRefusal(statement, columns);
+      if (refusal !== undefined) {
+        refuseCopy(statement, refusal);
       }
     };
     /** Reports the read of a materialized view replay knows unpopulated (ADR 0061 Decision 5.3). */
@@ -13992,7 +14794,7 @@ const replayWalk = (
      * and nothing else happens, so it has no structural effect and no data flow. `$n` is typed by
      * the declared types and untyped past them.
      */
-    const prepared = (statement: Prepare) => {
+    const prepared = (statement: Prepare, position: number) => {
       const identity = statementIdentity(statement);
       const inner = statement.statement;
       relate(inner);
@@ -14002,15 +14804,231 @@ const replayWalk = (
       for (const { identity: where, refusal, verb } of refusals) {
         refused(where, verb, refusal);
       }
-      if (inner._tag !== "QueryStatement") {
+      const types = preparedParameterTypes(statement.types);
+      if (inner._tag === "QueryStatement") {
+        for (const found of analysed(inner.query, undefined, types).problems) {
+          report(identity, found.code, `PREPARE ${statement.name}: ${found.message}`);
+        }
+      }
+      preparedFacts.set(preparedKey(position), { columns: resultColumns(inner, types), types });
+    };
+    /** The result columns of a prepared statement over what the replay holds now. */
+    const resultColumns = (inner: Preparable, types: PreparedFacts["types"]) => {
+      const query = preparedColumns(inner);
+      return query === undefined
+        ? undefined
+        : analysed(qualified(query, temporaries), undefined, types).columns;
+    };
+    /** A prepared statement of the document is found by the index of its `PREPARE`. */
+    const preparedKey = (position: number, at?: number): string => {
+      const location = statementLocation(statements, position);
+      return `${location.document ?? 0}:${at ?? location.statement}`;
+    };
+    /** What the values of an `EXECUTE` or a `CALL` are checked against. */
+    const argumentScope = (): ArgumentScope => {
+      const schema = modelUserTypes<DatabaseSchema>(declaredSchema());
+      return {
+        aggregates: [...functions.values()].filter(isAggregate),
+        analyse: (query) => analysed(query),
+        casts: schema.casts,
+        declaresFunction: (called) => [...functions.values()].some((fn) => fn.name === called),
+        domains: schema.domains,
+      };
+    };
+    /**
+     * `DO` and `CALL` (ADR 0075 Decision 12): the names are checked, then the statement is refused,
+     * with no effect.
+     */
+    const routineCall = (statement: Call | Do) => {
+      const identity = statementIdentity(statement);
+      let problem: { readonly code: string; readonly message: string } | undefined;
+      let subject = "DO";
+      let reason = "the body is code in another language, which replay does not read";
+      if (statement._tag === "Do") {
+        problem = doProblem(statement, languageScope());
+      } else {
+        subject = `CALL ${identity.schema}.${identity.name}`;
+        reason = "a procedure may commit or roll back inside, which replay cannot see";
+        const values = valuesProblem(statement.arguments, "CALL argument", argumentScope());
+        problem =
+          values === undefined
+            ? callProblem(statement, {
+                extensions: extensionScope,
+                routines: [...callScope.earlier()],
+                used: (fn) => uses.function(fn),
+              })
+            : { code: values.code, message: `${subject}: ${values.message}` };
+      }
+      if (problem !== undefined) {
+        report(identity, problem.code, problem.message);
+      }
+      report(identity, OpaqueStatement, `${subject}: ${reason}; write the statements directly`);
+    };
+    /** Why the `EXECUTE` at `position` cannot run `statement`, its prepared statement. */
+    const executeProblem = (statement: Statement, position: number) => {
+      const { call, name } = preparedUse(statements, position)!;
+      const facts = preparedFacts.get(preparedKey(position, call!.preparedAt));
+      // `EXPLAIN CREATE TABLE … AS EXECUTE` keeps the `EXECUTE` of a statement that is no `SELECT`.
+      const run: Preparable | undefined =
+        statement._tag !== "CreateTableAs"
+          ? (statement as Preparable)
+          : statement.query._tag === "ExecutePrepared"
+            ? undefined
+            : { _tag: "QueryStatement", query: statement.query };
+      const problem =
+        argumentProblem(call!, name, facts?.types ?? [], argumentScope()) ??
+        resultChanged(facts?.columns, facts && run && resultColumns(run, facts.types));
+      return problem && { ...problem, message: `EXECUTE ${name}: ${problem.message}` };
+    };
+    /**
+     * What PostgreSQL finds when it analyses the statement of an `EXPLAIN`, or when it plans it
+     * (`mode`).
+     */
+    const explainedAnalysis = (
+      inner: ExplainableStatement,
+      position: number,
+      mode: "analyzed" | "planned",
+    ) => {
+      const identity = statementIdentity(inner as Statement);
+      switch (inner._tag) {
+        case "DeclareCursor": {
+          const reported = diagnostics.length;
+          data(cursorQuery(inner), position, mode);
+          const options = declarationRefusal(inner);
+          if (diagnostics.length === reported && options !== undefined) {
+            report(identity, "IncompatibleChange", `DECLARE ${inner.name}: ${options}`);
+          }
+          return;
+        }
+        case "CreateTableAs": {
+          const query = inner.query as Query;
+          const reported = diagnostics.length;
+          data({ _tag: "QueryStatement", query }, position, mode);
+          if (diagnostics.length === reported) {
+            for (const found of analysed(qualified(query, temporaries)).problems) {
+              report(identity, found.code, `EXPLAIN CREATE TABLE AS: ${found.message}`);
+            }
+          }
+          return;
+        }
+        case "CreateView": {
+          const label = `EXPLAIN CREATE MATERIALIZED VIEW ${identity.schema}.${identity.name}`;
+          const reported = diagnostics.length;
+          data({ _tag: "QueryStatement", query: inner.query }, position, mode);
+          if (diagnostics.length > reported) {
+            return;
+          }
+          const source = qualified(inner.query, temporaries);
+          for (const found of analysed(source).problems) {
+            report(identity, found.code, `${label}: ${found.message}`);
+          }
+          if (
+            queryRelations(resolveQuery(source)).some(
+              (relation) => relation.schema === temporarySchema,
+            )
+          ) {
+            report(
+              identity,
+              "IncompatibleChange",
+              `${label}: materialized views must not use temporary tables or views`,
+            );
+          } else if (taggedNodes(inner.query, "ParameterReference").length > 0) {
+            report(
+              identity,
+              "IncompatibleChange",
+              `${label}: materialized views may not be defined using bound parameters`,
+            );
+          }
+          return;
+        }
+        case "Execute":
+        case "RefreshMaterializedView":
+          return;
+        default:
+          data(inner, position, mode);
+      }
+    };
+    /** Why `EXPLAIN` finds the name of the relation its statement would create taken. */
+    const explainedCreation = (inner: CreateTableAs | CreateView) => {
+      const temporary =
+        inner._tag === "CreateTableAs" &&
+        (inner.persistence === "TEMP" || inner.persistence === "TEMPORARY");
+      const identity = relationIdentity(
+        inner.schema ?? (temporary ? temporarySchema : undefined),
+        inner.name,
+      );
+      const inTemporary = temporary || identity.schema === temporarySchema;
+      const kind = inner._tag === "CreateTableAs" ? "TABLE" : "MATERIALIZED VIEW";
+      if (!inTemporary && !namespaces.has(identity.schema!)) {
+        report(
+          identity,
+          "UndeclaredNamespace",
+          missingSchema(
+            inner.schema,
+            identity.schema,
+            `EXPLAIN CREATE ${kind} ${identity.schema}.${identity.name}`,
+          ),
+        );
+      } else if (
+        inner.ifNotExists !== true &&
+        (inTemporary
+          ? temporaries.has(identity.name) || temporarySequences.has(identity.name)
+          : taken(tableKey(identity)))
+      ) {
+        report(
+          identity,
+          "RelationNameCollision",
+          `EXPLAIN CREATE ${kind} ${identity.schema}.${identity.name}: relation "${identity.name}" already exists`,
+        );
+      }
+    };
+    /**
+     * `EXPLAIN` that runs nothing (ADR 0075 Decision 10.1 to 10.3; `withRunStatements` replaces the
+     * others): the statement is checked where it stands. PostgreSQL analyses it, then refuses the
+     * option combinations, then plans it. It has no plan for `REFRESH` and looks at no name of it.
+     */
+    const explain = (statement: Explain, position: number) => {
+      const use = preparedUse(statements, position);
+      // `SELECT … INTO` is `CREATE TABLE … AS`.
+      const written = statement.statement;
+      const inner =
+        written._tag === "QueryStatement" ? (selectIntoTable(written) ?? written) : written;
+      const identity = statementIdentity(inner as Statement);
+      const combination = explainOptionRefusal(statement.options);
+      const refuseCombination = () => report(identity, "IncompatibleChange", combination as string);
+      // `EXECUTE` is a utility: PostgreSQL reads its prepared statement after the options.
+      const executes = use !== undefined || inner._tag === "Execute";
+      const reported = diagnostics.length;
+      if (!executes) {
+        explainedAnalysis(inner, position, combination === undefined ? "planned" : "analyzed");
+      }
+      if (combination !== undefined) {
+        if (diagnostics.length === reported) {
+          refuseCombination();
+        }
         return;
       }
-      const declared = (statement.types ?? []).map((type) => {
-        const found = toDataType(type as TypeName);
-        return Result.isSuccess(found) ? found.success : undefined;
-      });
-      for (const found of analysed(inner.query, undefined, declared).problems) {
-        report(identity, found.code, `PREPARE ${statement.name}: ${found.message}`);
+      if (inner._tag === "CreateTableAs" || inner._tag === "CreateView") {
+        const checked = diagnostics.length;
+        explainedCreation(inner);
+        if (diagnostics.length > checked) {
+          return;
+        }
+      }
+      if (use?.refusal !== undefined) {
+        report(identity, use.refusal.code, use.refusal.message);
+        return;
+      }
+      if (use?.call !== undefined) {
+        const problem = executeProblem(inner as Statement, position);
+        if (problem !== undefined) {
+          report({ name: use.name }, problem.code, problem.message);
+        } else if (inner._tag !== "CreateTableAs") {
+          explainedAnalysis(inner, position, "planned");
+        } else if (inner.query._tag !== "ExecutePrepared") {
+          // PostgreSQL plans the query of a prepared `SELECT` again, under `CREATE TABLE … AS EXECUTE` too.
+          data({ _tag: "QueryStatement", query: inner.query as Query }, position, "planned");
+        }
       }
     };
     /** The identity position copy (ADR 0047 Decision 6 (j)): it reads, and changes no structure. */
@@ -14153,15 +15171,8 @@ const replayWalk = (
         statement.name,
       );
       const label = `CREATE TABLE ${identity.schema}.${identity.name} AS`;
-      const { query } = statement;
-      if (query._tag === "ExecutePrepared") {
-        report(
-          identity,
-          NotModelledYet,
-          `${label} EXECUTE: prepared statements are not supported yet`,
-        );
-        return;
-      }
+      // `EXECUTE` is replaced by the prepared query, or refused before this.
+      const query = statement.query as Query;
       if (temporary && identity.schema !== temporarySchema) {
         report(
           identity,
@@ -14194,7 +15205,7 @@ const replayWalk = (
       const reported = diagnostics.length;
       const reading: QueryStatement = { _tag: "QueryStatement", query };
       if (statement.noData === true) {
-        data(reading, position, false);
+        data(reading, position, "unrun");
       } else {
         for (const { identity: at, refusal, verb } of resolveDataStatement(
           structure,
@@ -14212,7 +15223,12 @@ const replayWalk = (
       if (statement.noData !== true && readUnpopulated(source, identity, label)) {
         return;
       }
-      const analysis = analysed(source);
+      const executed = preparedUse(statements, position)?.call;
+      const analysis = analysed(
+        source,
+        undefined,
+        executed && preparedFacts.get(preparedKey(position, executed.preparedAt))?.types,
+      );
       for (const found of analysis.problems) {
         report(identity, found.code, `${label} ${found.message}`);
       }
@@ -14341,13 +15357,13 @@ const replayWalk = (
     const documentEnums = [...(from?.documentEnums ?? externalTypes.values())];
     const documentTables = [
       ...(from?.documentTables ??
-        statements.flatMap((statement) =>
+        standing.flatMap((statement) =>
           statement._tag === "DeclareExternalTable" ? [externalTableModel(statement).table] : [],
         )),
     ];
     const seed = seedExternals(
       options.externals,
-      statements,
+      standing,
       { extensions, foreignData, namespaces, publications },
       {
         databases: externalDatabases,
@@ -14373,26 +15389,39 @@ const replayWalk = (
       domains,
       enums,
       eventTriggers,
+      get executeArguments() {
+        return executeArguments;
+      },
       externalEnums: documentEnums,
       externalPublicationMembers,
       externalTables: documentTables,
       foreignData,
       functions,
       indexes,
+      get indexTablespace() {
+        return indexTablespace;
+      },
       operatorFamilies,
       operators,
       policies,
       publications,
       relations,
+      get replicationRole() {
+        return replicationRole;
+      },
       rules,
       sequences,
       statistics,
       tableIndexes,
+      temporarySequences,
       textSearch,
       transforms,
       triggers,
       types,
       unpopulated,
+      get valueSettings() {
+        return valueSettings;
+      },
       views,
     };
     // Whether any object is a member of an extension, so that the statements are checked for losing one.
@@ -14424,58 +15453,95 @@ const replayWalk = (
         diagnostics[at] = { ...diagnostics[at]!, ...statementLocation(statements, position) };
       }
     };
-    // ADR 0045 Decision 4.3: statements that cannot run in the migration's transaction, in a
-    // document that has a BEGIN … COMMIT envelope (`envelopes`, computed above the walk).
+    // PostgreSQL's transaction-block rules, in every document (ADR 0075 Decision 4).
     const addedLabels = new Set<string>(from?.addedLabels);
-    const transactionRules = (statement: Statement, position: number) => {
-      const envelope = envelopes.get(documentOf(position));
-      if (envelope === undefined) {
-        return;
-      }
-      const at = position - envelope.offset;
-      const inside = at > envelope.begin && at < envelope.commit;
-      if (!inside) {
+    const hasSlot = (name: string): boolean => {
+      const found = subscriptions.get(name);
+      return found !== undefined && subscriptionState(name, found.definition)?.slotName !== null;
+    };
+    const reportBlocked = (identity: TableIdentity, { advice, what }: BlockedForm) =>
+      report(
+        identity,
+        "InTransactionBlock",
+        `${what} cannot run inside a transaction block${advice === undefined ? "" : `: ${advice}`}`,
+      );
+    const reportLate = (identity: TableIdentity, subject: string) =>
+      report(
+        identity,
+        "StatementAfterCommit",
+        `${subject} comes after COMMIT: the migration runner runs only steps after COMMIT, so write it between BEGIN and COMMIT`,
+      );
+    /** Drops what the statement reports after the refusal PostgreSQL gives first. */
+    const suppressLater = () => {
+      const kept = diagnostics.length;
+      return () => {
+        diagnostics.length = kept;
+      };
+    };
+    /**
+     * Refuses what the transaction state does not allow; the returned function runs after the
+     * statement's effect.
+     */
+    const transactionRules = (statement: Statement, position: number): (() => void) | undefined => {
+      const { open, readOnly, unmatched } = transactions[position]!;
+      if (
+        !open ||
+        statement._tag === "Commit" ||
+        (statement._tag === "Rollback" && statement.to === undefined)
+      ) {
         addedLabels.clear();
       }
+      const envelope = envelopes.get(documentOf(position));
+      // After the envelope only the steps run; an unmatched statement is only that (T6).
+      const late =
+        envelope !== undefined &&
+        position - envelope.offset > envelope.commit &&
+        unmatched === undefined &&
+        !isStep(statement);
+      if (late && !(statement._tag in dataVerbs) && statement._tag !== "QueryStatement") {
+        reportLate(statementIdentity(statement), commandTag(statement));
+      }
+      // A `DECLARE` or `COPY (query) TO` uses the labels of its query; after the envelope it is
+      // reported above.
+      const examined = statement._tag === "Explain" ? statement.statement : statement;
+      const run = late
+        ? statement
+        : examined._tag === "DeclareCursor"
+          ? cursorQuery(examined)
+          : copiedStatement(examined as Statement);
       if (
-        statement._tag === "Insert" ||
-        statement._tag === "Update" ||
-        statement._tag === "Delete" ||
-        statement._tag === "Truncate" ||
-        statement._tag === "LockTable" ||
-        statement._tag === "Merge" ||
-        statement._tag === "QueryStatement" ||
-        statement._tag === "RefreshMaterializedView" ||
-        statement._tag === "SequencePositionCopy"
+        run._tag === "CopyFrom" ||
+        run._tag === "Insert" ||
+        run._tag === "Update" ||
+        run._tag === "Delete" ||
+        run._tag === "Truncate" ||
+        run._tag === "LockTable" ||
+        run._tag === "Merge" ||
+        run._tag === "QueryStatement" ||
+        run._tag === "RefreshMaterializedView" ||
+        run._tag === "SequencePositionCopy"
       ) {
-        const identity = statementIdentity(statement);
-        const verb =
-          statement._tag === "QueryStatement" ? queryVerb(statement) : dataVerbs[statement._tag];
+        const identity = statementIdentity(run);
+        const verb = run._tag === "QueryStatement" ? queryVerb(run) : dataVerbs[run._tag];
         // A query names no object of its own.
         const subject =
-          statement._tag === "QueryStatement"
-            ? verb
-            : `${verb} ${identity.schema}.${identity.name}`;
-        if (at > envelope.commit) {
-          report(
-            identity,
-            "DataStatementAfterCommit",
-            `${subject} comes after COMMIT: the migration runner refuses a data statement outside the transaction, so it must be written between BEGIN and COMMIT`,
-          );
+          run._tag === "QueryStatement" ? verb : `${verb} ${identity.schema}.${identity.name}`;
+        if (late) {
+          reportLate(identity, subject);
         } else if (
-          inside &&
+          open &&
           addedLabels.size > 0 &&
-          statement._tag !== "Truncate" &&
-          statement._tag !== "LockTable" &&
-          statement._tag !== "RefreshMaterializedView" &&
-          statement._tag !== "SequencePositionCopy"
+          run._tag !== "Truncate" &&
+          run._tag !== "LockTable" &&
+          run._tag !== "RefreshMaterializedView" &&
+          run._tag !== "SequencePositionCopy"
         ) {
           const used = new Set<string>();
           // A write through a view stores its values in the base table.
           const view = views.has(tableKey(identity))
-            ? resolveDataStatement(structure, temporaries, statement).view
+            ? resolveDataStatement(structure, temporaries, run).view
             : undefined;
-          const written = view?._tag === "Table" ? view.statement : statement;
+          const written = view?._tag === "Table" ? view.statement : run;
           const target = view?._tag === "Table" ? statementIdentity(view.statement) : identity;
           visitDataLabels(
             written,
@@ -14499,21 +15565,71 @@ const replayWalk = (
           }
         }
       }
-      if (
-        inside &&
-        (statement._tag === "CreateIndex" || statement._tag === "DropIndex") &&
-        statement.concurrently === true
-      ) {
-        const identity = statementIdentity(statement);
-        report(
-          identity,
-          "ConcurrentlyInTransaction",
-          `${statement._tag === "CreateIndex" ? "CREATE INDEX" : "DROP INDEX"} CONCURRENTLY cannot run inside a transaction block: PostgreSQL refuses it between BEGIN and COMMIT. Write it after COMMIT, as generated migrations do`,
-        );
-      }
-      if (inside && statement._tag === "AlterTypeAddValue") {
+      if (open && statement._tag === "AlterTypeAddValue") {
         const type = relationIdentity(statement.schema, statement.name);
         addedLabels.add(`${tableKey(type)}\u0000${statement.label}`);
+      }
+      const identity = statementIdentity(statement);
+      /** Reports a refusal before the statement's other ones, or only without any. */
+      const refuse = (checkedFirst: true | undefined, refusal: () => void) => {
+        if (checkedFirst !== true) {
+          refusal();
+          return suppressLater();
+        }
+        const found = diagnostics.length;
+        return () => {
+          if (diagnostics.length === found) {
+            refusal();
+          }
+        };
+      };
+      // PostgreSQL analyses a `DECLARE` before it looks for the block; `LOCK` checks it first.
+      if (
+        (statement._tag === "LockTable" || statement._tag === "DeclareCursor") &&
+        unmatched !== undefined
+      ) {
+        return refuse(statement._tag === "DeclareCursor" || undefined, () =>
+          report(identity, UnmatchedTransaction, unmatched),
+        );
+      }
+      // PostgreSQL gives the read-only refusal before the block one.
+      const refused = readOnly
+        ? readOnlyRefusal(
+            statement,
+            statementAt(statements, position),
+            ({ name, schema }) => temporaryOf(temporaries, schema, name) !== undefined,
+            isExplained(statements[position]),
+          )
+        : undefined;
+      if (refused !== undefined) {
+        return refuse(refused.checkedFirst, () =>
+          report(identity, readOnlyTransaction, refused.message),
+        );
+      }
+      const blocked = open
+        ? blockedForm(statement, {
+            hasSlot,
+            isPartitionedTarget: (target) => namesPartitioned(indexMaintenance, target),
+          })
+        : undefined;
+      return blocked === undefined
+        ? undefined
+        : refuse(blocked.checkedFirst, () => reportBlocked(identity, blocked));
+    };
+    const setConstraints = (statement: SetConstraints, path: SearchPath | undefined) => {
+      const problem = constraintProblem(statement, {
+        domains: domains.values(),
+        externalTables,
+        // An external table's schema need not be declared.
+        hasSchema: (name) =>
+          namespaces.has(name) || externalTables.some((table) => table.identity.schema === name),
+        searchPath: path === undefined ? [temporarySchema, defaultNamespace] : searched(path),
+        tables: relations.values(),
+        temporaryTables: [...temporaries.values()].map((entry) => entry.table),
+        triggers: triggers.values(),
+      });
+      if (problem !== undefined) {
+        report(problem.identity, problem.code, problem.message);
       }
     };
     const replayState: ReplayState = {
@@ -14530,12 +15646,194 @@ const replayWalk = (
       structure,
       temporaries,
     };
-    for (const [position, written] of statements.entries()) {
+    /**
+     * The containers that hold the state of the walk, which `copy` gives and a rollback restores:
+     * new state joins this list, or `ReplayCopy` does not type.
+     */
+    const containers = (): Omit<
+      ReplayCopy,
+      "cursorScans" | "dataFacts" | "diagnostics" | "preparedFacts" | "removedExtensions"
+    > => ({
+      accessMethods,
+      addedLabels,
+      adopting,
+      anyEncoding,
+      casts,
+      cluster,
+      collations,
+      comments,
+      conversions,
+      defaultPrivileges,
+      documentEnums,
+      documentTables,
+      domains,
+      enums,
+      eventTriggers,
+      extensions,
+      externalDatabases,
+      externalEnums,
+      externalExtensions,
+      externalForeignData,
+      externalFunctions,
+      externalPublicationMembers,
+      externalPublications,
+      externalRoles,
+      externalTables,
+      externalTablespaces,
+      externalTypes,
+      failed,
+      foreignData,
+      functions,
+      indexes,
+      languages,
+      namespaces,
+      newStorage,
+      operatorFamilies,
+      operators,
+      origin,
+      policies,
+      publications,
+      relations,
+      removedTypes: enumTypes.removed,
+      rules,
+      sequences,
+      statistics,
+      subscriptions,
+      tableIndexes,
+      temporaries,
+      temporarySequences,
+      textSearch,
+      transforms,
+      triggers,
+      types,
+      unpopulated,
+      unresolved,
+      views,
+    });
+    /**
+     * Saves the state of the walk; the returned function restores it. With `session: false` the
+     * temporary objects and the populated views are left as they are.
+     */
+    const save = ({ session } = { session: true }): (() => void) => {
+      const { cluster: saved, ...all } = containers();
+      const kept = Object.fromEntries(
+        Object.entries(all).filter(
+          ([name]) =>
+            session || !["temporaries", "temporarySequences", "unpopulated"].includes(name),
+        ),
+      );
+      const restores = [
+        savedContents({ ...kept, declaredExtensions }),
+        savedRecord(saved, ["changes"]),
+        seed.save(),
+      ];
+      const flags = { attached, listed, membersSeen };
+      return () => {
+        restores.forEach((restore) => restore());
+        ({ attached, listed, membersSeen } = flags);
+      };
+    };
+    const saves = new Map<number, () => void>();
+    /** The state reached by each prepared transaction that a `COMMIT PREPARED` applies. */
+    const holds = new Map<number, () => void>();
+    const prepares = statements.some((item) => item._tag === "PrepareTransaction");
+    // Whether the open transaction used temporary objects, which stops `PREPARE TRANSACTION`.
+    let usedTemporaries = false;
+    /**
+     * Holds the state reached, when it is applied later, and restores the one at the start. The
+     * views populated or emptied between then and the application stay so.
+     */
+    const prepare = (statement: Statement, position: number) => {
+      const { committedBy, refused: problem, target } = transactions[position]!;
+      // PostgreSQL looks at the held cursors first.
+      const refusal =
+        cursors[position]?.refused ??
+        (usedTemporaries
+          ? {
+              code: "IncompatibleChange",
+              message: "cannot PREPARE a transaction that has operated on temporary objects",
+            }
+          : problem);
+      if (refusal !== undefined) {
+        report(statementIdentity(statement), refusal.code, refusal.message);
+      }
+      const reached = committedBy === undefined ? undefined : save({ session: false });
+      const populated = new Set(unpopulated);
+      saves.get(target!)!();
+      if (reached === undefined) {
+        return;
+      }
+      const start = new Set(unpopulated);
+      holds.set(position, () => {
+        const added = [...unpopulated].filter((key) => !start.has(key));
+        const removed = [...start].filter((key) => !unpopulated.has(key));
+        reached();
+        unpopulated.clear();
+        populated.forEach((key) => unpopulated.add(key));
+        added.forEach((key) => unpopulated.add(key));
+        removed.forEach((key) => unpopulated.delete(key));
+      });
+    };
+    /**
+     * The transaction, savepoint and two-phase commit statements (ADR 0075 Decisions 3.2 to 3.4
+     * and 3.7).
+     */
+    const transact = (statement: Statement, position: number) => {
+      const { applies, open, refused: problem, saved, target, unmatched } = transactions[position]!;
+      if (unmatched !== undefined) {
+        report(statementIdentity(statement), UnmatchedTransaction, unmatched);
+      } else if (statement._tag === "PrepareTransaction") {
+        prepare(statement, position);
+      } else if (statement._tag === "CommitPrepared" || statement._tag === "RollbackPrepared") {
+        if (problem !== undefined) {
+          report(statementIdentity(statement), problem.code, problem.message);
+        } else if (applies !== undefined) {
+          holds.get(applies)!();
+        }
+      } else if (statement._tag === "Commit") {
+        endTransaction(temporaries);
+        dropOwnedTemporarySequences();
+      } else if (statement._tag === "Rollback") {
+        saves.get(target!)!();
+      }
+      // A new transaction, an `AND CHAIN` one included, has used none.
+      if (
+        !open ||
+        statement._tag === "Commit" ||
+        (statement._tag === "Rollback" && statement.to === undefined)
+      ) {
+        usedTemporaries = false;
+      }
+      if (saved) {
+        saves.set(position, save());
+      }
+    };
+    for (const [position, unqualified] of statements.entries()) {
       if (position < (control.resume?.from ?? 0)) {
         continue;
       }
       seed.sync();
       const before = diagnostics.length;
+      let written = unqualified;
+      const path = paths?.[position];
+      if (path !== undefined) {
+        const found = inSearchPath(unqualified, path, {
+          collations,
+          extensions: [...extensions, ...externalExtensions],
+          externalTypes,
+          namespaces,
+          structure,
+          temporaries,
+          temporarySequences,
+        });
+        if ("code" in found) {
+          report(statementIdentity(unqualified), found.code, found.message);
+          locate(before, position);
+          continue;
+        }
+        written = found.statement;
+        settleStatement(statements, position, written);
+      }
       // What a declaration of an external names is not a use of it.
       uses.at(written._tag.startsWith("DeclareExternal") ? undefined : position);
       // Extension type names take the model form before the statement is read.
@@ -14589,17 +15887,191 @@ const replayWalk = (
         resolved._tag === "SequencePositionCopy" && !inMigration(position)
           ? positionCopyQuery(resolved)
           : resolved;
+      // What `default_tablespace` and `default_table_access_method` write into a creation that
+      // leaves the clause out (ADR 0075 Decision 5.4). A tablespace that no longer exists is the
+      // database's, as PostgreSQL reads it.
+      const values = settings.at(position);
+      const spaceSetting = values.get("default_tablespace") ?? undefined;
+      const creationSpace =
+        spaceSetting !== undefined &&
+        tablespaceKind(
+          spaceSetting,
+          clusterTablespaceScope(cluster, [...externalTablespaces, ...declaredTablespaces]),
+        ) !== undefined
+          ? spaceSetting
+          : undefined;
+      const { pg_default: systemDefault, pg_global: systemGlobal } = cluster.systemTablespaces;
+      indexTablespace =
+        creationSpace === systemDefault || creationSpace === systemGlobal
+          ? undefined
+          : creationSpace;
+      const tableOf = ({ name, schema }: { readonly name: string; readonly schema?: string }) =>
+        temporaryOf(temporaries, schema, name)?.table ??
+        relations.get(tableKey(relationIdentity(schema, name)));
+      const withDefaults = (item: Statement): Statement =>
+        withDefaultAccessMethod(
+          withDefaultTablespace(item, creationSpace, tableOf),
+          values.get("default_table_access_method") ?? undefined,
+          tableOf,
+        );
+      // The flows are of the statement with its clauses too.
+      const settledDefaults = withDefaults(written);
+      if (settledDefaults !== written) {
+        settleStatement(statements, position, settledDefaults);
+      }
       // `SELECT … INTO` is the structural `CREATE TABLE … AS` (ADR 0054 Decision 6).
       const asWritten = withResolvedMethods(
-        read._tag === "QueryStatement" ? (selectIntoTable(read) ?? read) : read,
+        withDefaults(read._tag === "QueryStatement" ? (selectIntoTable(read) ?? read) : read),
         accessMethodScope(),
       );
       running = runningRole(statements, position);
+      replicationRole = replicationRoleOf(values);
+      const stored = settings.changedBy(position);
+      valueSettings = stored.size === 0 ? undefined : { now: values, stored };
       // Tablespace names resolve as written; a renamed system tablespace applies as the system one.
       const statement = withSystemNames(asWritten, cluster.systemTablespaces);
-      transactionRules(statement, position);
+      const concluded = transactionRules(statement, position);
+      if (prepares && !usedTemporaries && transactions[position]!.open) {
+        usedTemporaries = usesTemporaries(statement, temporaries, temporarySequences);
+      }
+      const { refusedModes } = transactions[position]!;
+      if (refusedModes !== undefined) {
+        report(statementIdentity(statement), "InTransactionBlock", refusedModes);
+      }
+      // A transaction statement changes no object itself: what follows the others does not apply.
+      if (
+        statement._tag === "Begin" ||
+        statement._tag === "Commit" ||
+        statement._tag === "CommitPrepared" ||
+        statement._tag === "PrepareTransaction" ||
+        statement._tag === "Rollback" ||
+        statement._tag === "RollbackPrepared" ||
+        statement._tag === "Release" ||
+        statement._tag === "Savepoint" ||
+        statement._tag === "SetSessionCharacteristics" ||
+        statement._tag === "SetTransaction"
+      ) {
+        const after = onStatement?.(position, statement, replayState);
+        transact(statement, position);
+        after?.();
+        locate(before, position);
+        continue;
+      }
+      // A prepared statement name that cannot be used: the statement stays as written.
+      const use = preparedUse(statements, position);
+      executeArguments = use?.call?.arguments;
+      // `EXPLAIN` refuses its options first.
+      if (
+        use?.refusal !== undefined &&
+        statement._tag !== "Prepare" &&
+        statement._tag !== "Explain"
+      ) {
+        report(statementIdentity(statement), use.refusal.code, use.refusal.message);
+        locate(before, position);
+        continue;
+      }
+      if (statement._tag === "Deallocate" || statement._tag === "DeallocateAll") {
+        onStatement?.(position, statement, replayState)?.();
+        locate(before, position);
+        continue;
+      }
+      // `DECLARE` checks its query first; the others change only what `cursorsOf` reads.
+      if (
+        statement._tag === "Fetch" ||
+        statement._tag === "CloseCursor" ||
+        statement._tag === "CloseAllCursors"
+      ) {
+        const refused = cursors[position]?.refused;
+        if (refused === undefined) {
+          onStatement?.(position, statement, replayState)?.();
+        } else {
+          report(statementIdentity(statement), refused.code, refused.message);
+        }
+        locate(before, position);
+        continue;
+      }
+      // They change no object; `DISCARD TEMP` and `ALL` drop the temporary ones.
+      if (
+        statement._tag === "Discard" ||
+        statement._tag === "Listen" ||
+        statement._tag === "Load" ||
+        statement._tag === "Notify" ||
+        statement._tag === "Unlisten"
+      ) {
+        if (
+          statement._tag === "Notify" &&
+          new TextEncoder().encode(statement.payload).length >= notifyPayloadLimit
+        ) {
+          report(statementIdentity(statement), "IncompatibleChange", "payload string too long");
+        } else if (!(isDiscardAll(statement) && transactions[position]!.open)) {
+          const applied = onStatement?.(position, statement, replayState);
+          if (dropsTemporaries(statement)) {
+            temporaries.clear();
+            temporarySequences.clear();
+          }
+          applied?.();
+        }
+        locate(before, position);
+        continue;
+      }
+      if (statement._tag === "Call" || statement._tag === "Do") {
+        routineCall(statement);
+        concluded?.();
+        locate(before, position);
+        continue;
+      }
+      // Maintenance changes no object (ADR 0075 Decision 9).
+      if (
+        statement._tag === "Analyze" ||
+        statement._tag === "Checkpoint" ||
+        statement._tag === "Vacuum"
+      ) {
+        if (
+          statement._tag === "Checkpoint" ||
+          maintain(statement, unqualified as Analyze | Vacuum)
+        ) {
+          onStatement?.(position, statement, replayState)?.();
+        }
+        // A refusal of the transaction block comes before those of the names.
+        concluded?.();
+        locate(before, position);
+        continue;
+      }
+      if (statement._tag === "Cluster" || statement._tag === "Reindex") {
+        // The flows read the state before the statement.
+        const applied = onStatement?.(position, statement, replayState);
+        const { open, since } = transactions[position]!;
+        const rewritten = maintainIndexes(statement, asWritten as Cluster | Reindex, open);
+        if (rewritten !== undefined) {
+          if (since !== undefined) {
+            for (const table of rewritten) {
+              gaveStorage(storageId(table), position);
+            }
+          }
+          applied?.();
+        }
+        concluded?.();
+        locate(before, position);
+        continue;
+      }
+      // `COPY … TO` runs as the statement it copies the rows of.
+      let lowered: Statement = statement;
+      if (statement._tag === "CopyTo") {
+        const source = copySource(statement, unqualified as CopyTo);
+        if (source === undefined) {
+          concluded?.();
+          locate(before, position);
+          continue;
+        }
+        lowered = source;
+      }
       // `$n` has a value only in a SQL-standard function body and in PREPARE.
-      const stray = strayParameter(statement);
+      // `EXPLAIN (GENERIC_PLAN)` plans its statement without values.
+      const stray =
+        use?.call === undefined &&
+        !(statement._tag === "Explain" && statement.options?.genericPlan === true)
+          ? strayParameter(examinedStatement(statement))
+          : undefined;
       if (stray !== undefined) {
         report(
           statementIdentity(statement),
@@ -14611,7 +16083,7 @@ const replayWalk = (
       }
       // Where PostgreSQL refuses an aggregate or a window call (ADR 0057 Decision 2).
       const misplaced = callPlacementProblem(
-        statement,
+        examinedStatement(statement),
         [...functions.values()].filter(isAggregate),
       );
       if (misplaced !== undefined) {
@@ -14619,17 +16091,93 @@ const replayWalk = (
         locate(before, position);
         continue;
       }
-      const searchPath =
-        statement._tag === "QueryStatement" ||
-        statement._tag === "Insert" ||
-        statement._tag === "Update" ||
-        statement._tag === "Delete"
-          ? setsSearchPath(statement)
-          : undefined;
-      if (searchPath !== undefined) {
-        report(statementIdentity(statement), NotModelledYet, searchPath);
+      if (statement._tag === "Explain") {
+        // The flows read the state before the statement.
+        const applied = onStatement?.(position, statement, replayState);
+        explain(statement, position);
+        applied?.();
+        concluded?.();
         locate(before, position);
         continue;
+      }
+      const unexecutable =
+        use?.call === undefined ? undefined : executeProblem(statement, position);
+      if (unexecutable !== undefined) {
+        report({ name: use!.name }, unexecutable.code, unexecutable.message);
+        locate(before, position);
+        continue;
+      }
+      // A setting replay accepts changes no object (ADR 0075 Decision 5.6).
+      if (
+        statement._tag === "SetSetting" ||
+        statement._tag === "ResetSetting" ||
+        statement._tag === "ResetAllSettings" ||
+        statement._tag === "ShowSetting" ||
+        statement._tag === "ShowAllSettings"
+      ) {
+        const refused = sessionSettingRefusal(statement);
+        if (refused !== undefined) {
+          report(statementIdentity(statement), refused.code, refused.message);
+        } else if (checkSettingNames(statement, paths?.[position])) {
+          onStatement?.(position, statement, replayState)?.();
+        }
+        locate(before, position);
+        continue;
+      }
+      // The `set_config` calls of a data statement (ADR 0075 Decision 5.7).
+      const { refusals, roles } = settingEffects(written);
+      if (refusals.length > 0) {
+        report(statementIdentity(statement), refusals[0]!.code, refusals[0]!.message);
+        locate(before, position);
+        continue;
+      }
+      if (!checkSettingNames(written, paths?.[position])) {
+        locate(before, position);
+        continue;
+      }
+      const defaultVerb = defaultIndexTablespace(statement);
+      if (
+        defaultVerb !== undefined &&
+        ((statement._tag === "CreateTable" && statement.partitionBy !== undefined) ||
+          ((statement._tag === "CreateIndex" || statement._tag === "AlterTable") &&
+            tableOf({
+              name: statement.table,
+              ...(statement.schema === undefined ? {} : { schema: statement.schema }),
+            })?.options[partitionByOption] !== undefined))
+      ) {
+        report(
+          statementIdentity(statement),
+          "IncompatibleChange",
+          `${defaultVerb}: cannot specify default tablespace for partitioned relations`,
+        );
+        locate(before, position);
+        continue;
+      }
+      // `default_tablespace = pg_global` is read for every permanent relation, which none accepts.
+      if (
+        creationSpace === systemGlobal &&
+        ((statement._tag === "CreateView" &&
+          statement.materialized !== true &&
+          statement.temporary !== true) ||
+          (statement._tag === "CreateSequence" && statement.persistence !== "TEMPORARY") ||
+          statement._tag === "CreateForeignTable" ||
+          statement._tag === "CreateCompositeType")
+      ) {
+        report(
+          statementIdentity(statement),
+          "IncompatibleChange",
+          "only shared relations can be placed in pg_global tablespace",
+        );
+        locate(before, position);
+        continue;
+      }
+      // A role switch of `set_config`: the role must exist, as for `SET ROLE`.
+      if (statement._tag !== "SetRole" && statement._tag !== "SetSessionAuthorization") {
+        for (const role of roles) {
+          if (role._tag === "SetRole" || role._tag === "SetSessionAuthorization") {
+            switchRole(role);
+          }
+        }
       }
       const onTemporary = temporaryTarget(temporaries, statement);
       if (onTemporary !== undefined) {
@@ -14650,7 +16198,7 @@ const replayWalk = (
         locate(before, position);
         continue;
       }
-      const applied = onStatement?.(position, statement, replayState);
+      const applied = onStatement?.(position, lowered, replayState);
       // Only `DROP EXTENSION` drops a member (ADR 0061 Decision 13.7): the members are read before
       // the statement and checked after it.
       const memberView = {
@@ -14678,13 +16226,14 @@ const replayWalk = (
               role: running.current,
             }
           : undefined;
+      // What `COPY … FREEZE` needs of this statement, which counts only in a transaction block.
+      const inBlock = transactions[position]!.since !== undefined;
+      const rewrites =
+        inBlock && (statement._tag === "AlterTable" || statement._tag === "AlterTableMoveAll")
+          ? structureCosts(statement, structure, temporaries)
+          : undefined;
+      const creating = inBlock ? creationCheck(statement) : undefined;
       switch (statement._tag) {
-        case "Begin":
-          break;
-        case "Commit":
-          endTransaction(temporaries);
-          dropOwnedTemporarySequences();
-          break;
         case "CreateTemporaryTable":
           createTemporaryTable(statement);
           break;
@@ -14697,14 +16246,40 @@ const replayWalk = (
         case "QueryStatement":
         case "Update":
         case "Delete":
-        case "Truncate":
+        case "Truncate": {
+          const reported = diagnostics.length;
           data(statement, position);
+          // `EXPLAIN ANALYZE DECLARE` runs the query, then refuses the cursor's options.
+          if (use?.declaration !== undefined && diagnostics.length === reported) {
+            report(statementIdentity(statement), "IncompatibleChange", use.declaration);
+          }
+          break;
+        }
+        case "DeclareCursor":
+          declare(statement, position);
+          break;
+        case "CopyFrom":
+          copyFrom(statement, unqualified as CopyFrom, position, concluded);
+          break;
+        case "CopyTo":
+          copyTo(statement, lowered as DataStatement, position);
           break;
         case "RefreshMaterializedView":
           refresh(statement, position);
           break;
         case "Prepare":
-          prepared(statement);
+          {
+            const reported = diagnostics.length;
+            prepared(statement, position);
+            // PostgreSQL analyses the statement before it finds the name taken.
+            const taken = use?.refusal;
+            if (taken !== undefined && diagnostics.length === reported) {
+              report(statementIdentity(statement), taken.code, taken.message);
+            }
+          }
+          break;
+        case "SetConstraints":
+          setConstraints(statement, paths?.[position]);
           break;
         case "SequencePositionCopy":
           copyPosition(statement, position);
@@ -14774,7 +16349,7 @@ const replayWalk = (
           createType(statement);
           break;
         case "DeclareExternalType":
-          declareExternalType(statement);
+          declareExternalType(statement, isDiscarded(transactions[position]!));
           break;
         case "AlterSequenceOwner":
         case "AlterSequenceOptions":
@@ -15203,7 +16778,7 @@ const replayWalk = (
           declareExternalForeignData(statement);
           break;
         case "DeclareExternalTable":
-          declareExternalTable(statement);
+          declareExternalTable(statement, isDiscarded(transactions[position]!));
           break;
         case "AlterCollationOwner":
         case "AlterCollationRefreshVersion":
@@ -15252,6 +16827,13 @@ const replayWalk = (
         // natively): the row type is that type, so the shell is no object of its own.
         if (types.get(key)?.kind === "shell" && (relations.has(key) || views.has(key))) {
           types.delete(key);
+        }
+      }
+      creating?.(position);
+      // The steps of a type change are not known here: every `ALTER COLUMN … TYPE` is a rewrite.
+      for (const item of diagnostics.length === before ? (rewrites?.([]) ?? []) : []) {
+        if (item._tag === "Rewrite") {
+          gaveStorage(storageId(item.table), position);
         }
       }
       if (
@@ -15325,69 +16907,19 @@ const replayWalk = (
       if (diagnostics.length === before && !userMapping && checkTablespaces(asWritten)) {
         checkRoles(statement);
       }
+      concluded?.();
       applied?.();
       locate(before, position);
     }
     const copy = (): ReplayCopy => ({
-      accessMethods,
-      addedLabels,
-      adopting,
-      anyEncoding,
-      casts,
-      cluster,
-      collations,
-      comments,
-      conversions,
+      ...containers(),
+      cursorScans,
       dataFacts,
-      defaultPrivileges,
       diagnostics,
-      documentEnums,
-      documentTables,
-      domains,
-      enums,
-      eventTriggers,
-      extensions,
-      externalDatabases,
-      externalEnums,
-      externalExtensions,
-      externalForeignData,
-      externalFunctions,
-      externalPublicationMembers,
-      externalPublications,
-      externalRoles,
-      externalTables,
-      externalTablespaces,
-      externalTypes,
-      failed,
-      foreignData,
-      functions,
-      indexes,
-      languages,
-      namespaces,
-      operatorFamilies,
-      operators,
-      origin,
-      policies,
-      publications,
-      relations,
-      removedExtensions: [...extensionPositions(statements).keys()].filter(
+      preparedFacts,
+      removedExtensions: [...scannedExtensions.keys()].filter(
         (name) => !declaredExtensions.has(name),
       ),
-      removedTypes: enumTypes.removed,
-      rules,
-      sequences,
-      statistics,
-      subscriptions,
-      tableIndexes,
-      temporaries,
-      temporarySequences,
-      textSearch,
-      transforms,
-      triggers,
-      types,
-      unpopulated,
-      unresolved,
-      views,
     });
     const finish = (): Effect.Effect<DatabaseSchema, SchemaDiffError> => {
       seed.sync();
@@ -15573,7 +17105,8 @@ const replayWalk = (
         ({ facts, position, statement }) =>
           Effect.gen(function* () {
             const print = yield* grammar.statement.encode(statement);
-            const where = "where" in statement ? statement.where : undefined;
+            const run = copiedStatement(statement);
+            const where = "where" in run ? run.where : undefined;
             told?.({
               ...facts,
               ...statementLocation(statements, position),

@@ -7,8 +7,9 @@ import type { DatabaseNamespace, NamespaceIdentity, TableIdentity } from "@uncut
  */
 
 /**
- * The namespace of unqualified names. The subset fixes `search_path` to PostgreSQL's default
- * (`"$user", public`, with no `$user` schema), because `SET` statements are out of scope.
+ * The namespace of unqualified names under the start value of `search_path`, `public`. A statement
+ * that runs under another value has its names qualified before replay reads it
+ * (`model/search-path.ts`), so every resolver reads a missing schema as this one.
  */
 export const defaultNamespace = "public";
 

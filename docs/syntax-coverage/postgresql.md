@@ -6,11 +6,11 @@ Each form of the PostgreSQL 18 grammar has example statements (probes) that the 
 
 ## Summary
 
-Coverage: **90.9%**. Of 1856 forms, 1686 are covered, 3 partial and 167 missing; 3542 of 3989 probes parse.
+Coverage: **100.0%**. Of 1856 forms, 1856 are covered, 0 partial and 0 missing; 3989 of 3989 probes parse.
 
-Modelled: **90.5%**. Of 3989 probes, 3516 are modelled, 15 refused by design, 2 not modelled yet, 9 blocked by setup and 0 defects; 447 do not parse.
+Modelled: **99.8%**. Of 3989 probes, 3956 are modelled, 26 refused by design, 0 not modelled yet, 7 blocked by setup and 0 defects; 0 do not parse.
 
-Rejection probes: the dialect refuses 1219 of 1219.
+Rejection probes: the dialect refuses 1321 of 1321.
 
 Model defects: none.
 
@@ -19,7 +19,7 @@ Model defects: none.
 | [CREATE TABLE](#create-table) | 100.0% | 43 | 43 | 0 | 0 | 91 / 91 | 100.0% | 91 / 91 | 0 | 0 | 0 | 0 |
 | [CREATE TABLE: column constraints](#create-table-column-constraints) | 100.0% | 24 | 24 | 0 | 0 | 59 / 59 | 100.0% | 59 / 59 | 0 | 0 | 0 | 0 |
 | [CREATE TABLE: table constraints](#create-table-table-constraints) | 100.0% | 33 | 33 | 0 | 0 | 73 / 73 | 100.0% | 73 / 73 | 0 | 0 | 0 | 0 |
-| [CREATE TABLE AS](#create-table-as) | 100.0% | 13 | 13 | 0 | 0 | 27 / 27 | 92.3% | 25 / 27 | 0 | 2 | 0 | 0 |
+| [CREATE TABLE AS](#create-table-as) | 100.0% | 13 | 13 | 0 | 0 | 27 / 27 | 100.0% | 27 / 27 | 0 | 0 | 0 | 0 |
 | [ALTER TABLE: forms](#alter-table-forms) | 100.0% | 5 | 5 | 0 | 0 | 11 / 11 | 100.0% | 11 / 11 | 0 | 0 | 0 | 0 |
 | [ALTER TABLE: columns](#alter-table-columns) | 100.0% | 28 | 28 | 0 | 0 | 76 / 76 | 100.0% | 76 / 76 | 0 | 0 | 0 | 0 |
 | [ALTER TABLE: constraints](#alter-table-constraints) | 100.0% | 11 | 11 | 0 | 0 | 34 / 34 | 100.0% | 34 / 34 | 0 | 0 | 0 | 0 |
@@ -83,21 +83,21 @@ Model defects: none.
 | [Query: WITH](#query-with) | 100.0% | 17 | 17 | 0 | 0 | 21 / 21 | 100.0% | 21 / 21 | 0 | 0 | 0 | 0 |
 | [Query: VALUES, TABLE and SELECT INTO](#query-values-table-and-select-into) | 100.0% | 9 | 9 | 0 | 0 | 24 / 24 | 100.0% | 24 / 24 | 0 | 0 | 0 | 0 |
 | [INSERT](#insert) | 100.0% | 27 | 27 | 0 | 0 | 47 / 47 | 100.0% | 47 / 47 | 0 | 0 | 0 | 0 |
-| [UPDATE](#update) | 100.0% | 15 | 15 | 0 | 0 | 29 / 29 | 93.3% | 28 / 29 | 0 | 0 | 1 | 0 |
-| [DELETE](#delete) | 100.0% | 11 | 11 | 0 | 0 | 19 / 19 | 90.9% | 18 / 19 | 0 | 0 | 1 | 0 |
+| [UPDATE](#update) | 100.0% | 15 | 15 | 0 | 0 | 29 / 29 | 100.0% | 29 / 29 | 0 | 0 | 0 | 0 |
+| [DELETE](#delete) | 100.0% | 11 | 11 | 0 | 0 | 19 / 19 | 100.0% | 19 / 19 | 0 | 0 | 0 | 0 |
 | [MERGE](#merge) | 100.0% | 22 | 22 | 0 | 0 | 43 / 43 | 100.0% | 43 / 43 | 0 | 0 | 0 | 0 |
 | [TRUNCATE](#truncate) | 100.0% | 5 | 5 | 0 | 0 | 12 / 12 | 100.0% | 12 / 12 | 0 | 0 | 0 | 0 |
-| [COPY](#copy) | 0.0% | 33 | 0 | 0 | 33 | 0 / 73 | 0.0% | 0 / 73 | 0 | 0 | 0 | 0 |
-| [Transactions](#transactions) | 2.8% | 24 | 0 | 2 | 22 | 2 / 71 | 2.8% | 2 / 71 | 0 | 0 | 0 | 0 |
-| [Session: SET, RESET, SHOW](#session-set-reset-show) | 26.1% | 23 | 6 | 0 | 17 | 15 / 61 | 26.1% | 15 / 61 | 0 | 0 | 0 | 0 |
-| [Session: DISCARD, LOAD, notifications](#session-discard-load-notifications) | 0.0% | 5 | 0 | 0 | 5 | 0 / 13 | 0.0% | 0 / 13 | 0 | 0 | 0 | 0 |
-| [Prepared statements](#prepared-statements) | 50.0% | 4 | 2 | 0 | 2 | 10 / 16 | 50.0% | 10 / 16 | 0 | 0 | 0 | 0 |
-| [Cursors](#cursors) | 0.0% | 22 | 0 | 0 | 22 | 0 / 58 | 0.0% | 0 / 58 | 0 | 0 | 0 | 0 |
-| [DO and CALL](#do-and-call) | 0.0% | 4 | 0 | 0 | 4 | 0 / 9 | 0.0% | 0 / 9 | 0 | 0 | 0 | 0 |
-| [Maintenance: VACUUM and ANALYZE](#maintenance-vacuum-and-analyze) | 0.0% | 26 | 0 | 0 | 26 | 0 / 74 | 0.0% | 0 / 74 | 0 | 0 | 0 | 0 |
-| [Maintenance: CLUSTER, REINDEX, CHECKPOINT](#maintenance-cluster-reindex-checkpoint) | 0.0% | 16 | 0 | 0 | 16 | 0 / 33 | 0.0% | 0 / 33 | 0 | 0 | 0 | 0 |
-| [EXPLAIN](#explain) | 0.0% | 16 | 0 | 0 | 16 | 0 / 49 | 0.0% | 0 / 49 | 0 | 0 | 0 | 0 |
-| [LOCK and REFRESH MATERIALIZED VIEW](#lock-and-refresh-materialized-view) | 39.1% | 8 | 3 | 1 | 4 | 7 / 24 | 39.1% | 7 / 24 | 0 | 0 | 0 | 0 |
+| [COPY](#copy) | 100.0% | 33 | 33 | 0 | 0 | 73 / 73 | 100.0% | 73 / 73 | 0 | 0 | 0 | 0 |
+| [Transactions](#transactions) | 100.0% | 24 | 24 | 0 | 0 | 71 / 71 | 100.0% | 71 / 71 | 2 | 0 | 0 | 0 |
+| [Session: SET, RESET, SHOW](#session-set-reset-show) | 100.0% | 23 | 23 | 0 | 0 | 61 / 61 | 100.0% | 61 / 61 | 0 | 0 | 0 | 0 |
+| [Session: DISCARD, LOAD, notifications](#session-discard-load-notifications) | 100.0% | 5 | 5 | 0 | 0 | 13 / 13 | 100.0% | 13 / 13 | 0 | 0 | 0 | 0 |
+| [Prepared statements](#prepared-statements) | 100.0% | 4 | 4 | 0 | 0 | 16 / 16 | 100.0% | 16 / 16 | 0 | 0 | 0 | 0 |
+| [Cursors](#cursors) | 100.0% | 22 | 22 | 0 | 0 | 58 / 58 | 100.0% | 58 / 58 | 0 | 0 | 0 | 0 |
+| [DO and CALL](#do-and-call) | 100.0% | 4 | 4 | 0 | 0 | 9 / 9 | 100.0% | 9 / 9 | 9 | 0 | 0 | 0 |
+| [Maintenance: VACUUM and ANALYZE](#maintenance-vacuum-and-analyze) | 100.0% | 26 | 26 | 0 | 0 | 74 / 74 | 100.0% | 74 / 74 | 0 | 0 | 0 | 0 |
+| [Maintenance: CLUSTER, REINDEX, CHECKPOINT](#maintenance-cluster-reindex-checkpoint) | 100.0% | 16 | 16 | 0 | 0 | 33 / 33 | 100.0% | 33 / 33 | 0 | 0 | 0 | 0 |
+| [EXPLAIN](#explain) | 100.0% | 16 | 16 | 0 | 0 | 49 / 49 | 100.0% | 49 / 49 | 0 | 0 | 0 | 0 |
+| [LOCK and REFRESH MATERIALIZED VIEW](#lock-and-refresh-materialized-view) | 100.0% | 8 | 8 | 0 | 0 | 24 / 24 | 100.0% | 24 / 24 | 0 | 0 | 0 | 0 |
 | [Lexical structure](#lexical-structure) | 100.0% | 46 | 46 | 0 | 0 | 131 / 131 | 100.0% | 131 / 131 | 0 | 0 | 0 | 0 |
 | [Value expressions](#value-expressions) | 100.0% | 64 | 64 | 0 | 0 | 128 / 128 | 100.0% | 128 / 128 | 0 | 0 | 0 | 0 |
 | [Logical and comparison operators](#logical-and-comparison-operators) | 100.0% | 27 | 27 | 0 | 0 | 28 / 28 | 100.0% | 28 / 28 | 0 | 0 | 0 | 0 |
@@ -114,7 +114,7 @@ Model defects: none.
 | [XML functions and predicates](#xml-functions-and-predicates) | 100.0% | 19 | 19 | 0 | 0 | 42 / 42 | 100.0% | 42 / 42 | 0 | 0 | 0 | 0 |
 | [SQL/JSON](#sqljson) | 100.0% | 37 | 37 | 0 | 0 | 139 / 139 | 100.0% | 139 / 139 | 0 | 0 | 0 | 0 |
 | [Data types](#data-types) | 100.0% | 122 | 122 | 0 | 0 | 160 / 160 | 100.0% | 160 / 160 | 0 | 0 | 0 | 0 |
-| **All** | 90.9% | 1856 | 1686 | 3 | 167 | 3542 / 3989 | 90.5% | 3531 / 3989 | 15 | 2 | 9 | 0 |
+| **All** | 100.0% | 1856 | 1856 | 0 | 0 | 3989 / 3989 | 99.8% | 3982 / 3989 | 26 | 0 | 7 | 0 |
 
 ## CREATE TABLE
 
@@ -236,7 +236,7 @@ Model defects: none.
 | Form | Status | Parsed | Model | Modelled |
 | ---- | ------ | ------ | ----- | -------- |
 | [CREATE TABLE … AS query](https://www.postgresql.org/docs/18/sql-createtableas.html) | covered | 4 / 4 | modelled | 4 / 4 |
-| [CREATE TABLE … AS EXECUTE](https://www.postgresql.org/docs/18/sql-createtableas.html) | covered | 2 / 2 | not modelled | 0 / 2 |
+| [CREATE TABLE … AS EXECUTE](https://www.postgresql.org/docs/18/sql-createtableas.html) | covered | 2 / 2 | modelled | 2 / 2 |
 | [CREATE TABLE … ( column_name [, ...] ) AS](https://www.postgresql.org/docs/18/sql-createtableas.html) | covered | 2 / 2 | modelled | 2 / 2 |
 | [CREATE [ GLOBAL \| LOCAL ] { TEMPORARY \| TEMP } TABLE … AS](https://www.postgresql.org/docs/18/sql-createtableas.html) | covered | 6 / 6 | modelled | 6 / 6 |
 | [CREATE UNLOGGED TABLE … AS](https://www.postgresql.org/docs/18/sql-createtableas.html) | covered | 1 / 1 | modelled | 1 / 1 |
@@ -248,13 +248,6 @@ Model defects: none.
 | [CREATE TABLE … TABLESPACE … AS](https://www.postgresql.org/docs/18/sql-createtableas.html) | covered | 1 / 1 | modelled | 1 / 1 |
 | [CREATE TABLE … AS … WITH [ NO ] DATA](https://www.postgresql.org/docs/18/sql-createtableas.html) | covered | 2 / 2 | modelled | 2 / 2 |
 | [CREATE TABLE … AS with every option](https://www.postgresql.org/docs/18/sql-createtableas.html) | covered | 1 / 1 | modelled | 1 / 1 |
-
-<details><summary>Probes not modelled yet</summary>
-
-- CREATE TABLE … AS EXECUTE: `CREATE TABLE rel_t AS EXECUTE rel_q` — NotModelledYet: CREATE TABLE public.rel_t AS EXECUTE: prepared statements are not supported yet
-- CREATE TABLE … AS EXECUTE: `CREATE TABLE rel_t AS EXECUTE rel_qp (1)` — NotModelledYet: CREATE TABLE public.rel_t AS EXECUTE: prepared statements are not supported yet
-
-</details>
 
 ## ALTER TABLE: forms
 
@@ -1087,12 +1080,12 @@ Model defects: none.
 
 <details><summary>Probes blocked by setup</summary>
 
-- IMPORT FOREIGN SCHEMA … FROM SERVER … INTO: `IMPORT FOREIGN SCHEMA obj_remote FROM SERVER obj_pg INTO obj_local` — Expected supported syntax (DO blocks are not supported yet: their body is PL/pgSQL, so write the statements directly) at 2:3, found " $$BEGIN EXECUTE"
-- IMPORT FOREIGN SCHEMA … { LIMIT TO \| EXCEPT } ( table_name [, ...] ): `IMPORT FOREIGN SCHEMA obj_remote LIMIT TO (obj_rt) FROM SERVER obj_pg INTO obj_local` — Expected supported syntax (DO blocks are not supported yet: their body is PL/pgSQL, so write the statements directly) at 2:3, found " $$BEGIN EXECUTE"
-- IMPORT FOREIGN SCHEMA … { LIMIT TO \| EXCEPT } ( table_name [, ...] ): `IMPORT FOREIGN SCHEMA obj_remote LIMIT TO (obj_rt, obj_rt2) FROM SERVER obj_pg INTO obj_local` — Expected supported syntax (DO blocks are not supported yet: their body is PL/pgSQL, so write the statements directly) at 2:3, found " $$BEGIN EXECUTE"
-- IMPORT FOREIGN SCHEMA … { LIMIT TO \| EXCEPT } ( table_name [, ...] ): `IMPORT FOREIGN SCHEMA obj_remote EXCEPT (obj_rt) FROM SERVER obj_pg INTO obj_local` — Expected supported syntax (DO blocks are not supported yet: their body is PL/pgSQL, so write the statements directly) at 2:3, found " $$BEGIN EXECUTE"
-- IMPORT FOREIGN SCHEMA … OPTIONS ( option 'value' [, ...] ): `IMPORT FOREIGN SCHEMA obj_remote FROM SERVER obj_pg INTO obj_local OPTIONS (import_default 'true')` — Expected supported syntax (DO blocks are not supported yet: their body is PL/pgSQL, so write the statements directly) at 2:3, found " $$BEGIN EXECUTE"
-- IMPORT FOREIGN SCHEMA … OPTIONS ( option 'value' [, ...] ): `IMPORT FOREIGN SCHEMA obj_remote FROM SERVER obj_pg INTO obj_local OPTIONS (import_default 'true', import_not_null 'false')` — Expected supported syntax (DO blocks are not supported yet: their body is PL/pgSQL, so write the statements directly) at 2:3, found " $$BEGIN EXECUTE"
+- IMPORT FOREIGN SCHEMA … FROM SERVER … INTO: `IMPORT FOREIGN SCHEMA obj_remote FROM SERVER obj_pg INTO obj_local` — setup statement 2: DO: the body is code in another language, which replay does not read; write the statements directly
+- IMPORT FOREIGN SCHEMA … { LIMIT TO \| EXCEPT } ( table_name [, ...] ): `IMPORT FOREIGN SCHEMA obj_remote LIMIT TO (obj_rt) FROM SERVER obj_pg INTO obj_local` — setup statement 2: DO: the body is code in another language, which replay does not read; write the statements directly
+- IMPORT FOREIGN SCHEMA … { LIMIT TO \| EXCEPT } ( table_name [, ...] ): `IMPORT FOREIGN SCHEMA obj_remote LIMIT TO (obj_rt, obj_rt2) FROM SERVER obj_pg INTO obj_local` — setup statement 2: DO: the body is code in another language, which replay does not read; write the statements directly
+- IMPORT FOREIGN SCHEMA … { LIMIT TO \| EXCEPT } ( table_name [, ...] ): `IMPORT FOREIGN SCHEMA obj_remote EXCEPT (obj_rt) FROM SERVER obj_pg INTO obj_local` — setup statement 2: DO: the body is code in another language, which replay does not read; write the statements directly
+- IMPORT FOREIGN SCHEMA … OPTIONS ( option 'value' [, ...] ): `IMPORT FOREIGN SCHEMA obj_remote FROM SERVER obj_pg INTO obj_local OPTIONS (import_default 'true')` — setup statement 2: DO: the body is code in another language, which replay does not read; write the statements directly
+- IMPORT FOREIGN SCHEMA … OPTIONS ( option 'value' [, ...] ): `IMPORT FOREIGN SCHEMA obj_remote FROM SERVER obj_pg INTO obj_local OPTIONS (import_default 'true', import_not_null 'false')` — setup statement 2: DO: the body is code in another language, which replay does not read; write the statements directly
 
 </details>
 
@@ -1659,17 +1652,11 @@ Model defects: none.
 | [UPDATE table_name [ AS ] alias](https://www.postgresql.org/docs/18/sql-update.html) | covered | 2 / 2 | modelled | 2 / 2 |
 | [UPDATE … FROM from_item [, ...]](https://www.postgresql.org/docs/18/sql-update.html) | covered | 3 / 3 | modelled | 3 / 3 |
 | [UPDATE … WHERE condition](https://www.postgresql.org/docs/18/sql-update.html) | covered | 1 / 1 | modelled | 1 / 1 |
-| [UPDATE … WHERE CURRENT OF cursor_name](https://www.postgresql.org/docs/18/sql-update.html) | covered | 1 / 1 | not modelled | 0 / 1 |
+| [UPDATE … WHERE CURRENT OF cursor_name](https://www.postgresql.org/docs/18/sql-update.html) | covered | 1 / 1 | modelled | 1 / 1 |
 | [UPDATE … RETURNING](https://www.postgresql.org/docs/18/sql-update.html) | covered | 3 / 3 | modelled | 3 / 3 |
 | [UPDATE … RETURNING old / new references](https://www.postgresql.org/docs/18/sql-update.html) | covered | 2 / 2 | modelled | 2 / 2 |
 | [UPDATE … RETURNING WITH ( { OLD \| NEW } AS output_alias [, ...] )](https://www.postgresql.org/docs/18/sql-update.html) | covered | 3 / 3 | modelled | 3 / 3 |
 | [WITH … UPDATE](https://www.postgresql.org/docs/18/sql-update.html) | covered | 2 / 2 | modelled | 2 / 2 |
-
-<details><summary>Probes blocked by setup</summary>
-
-- UPDATE … WHERE CURRENT OF cursor_name: `UPDATE st_t SET b = 'z' WHERE CURRENT OF st_cur;` — Expected EXTERNAL (other DECLARE statements are not supported) at 1:172, found "st_cur CURSOR FO"
-
-</details>
 
 ## DELETE
 
@@ -1681,17 +1668,11 @@ Model defects: none.
 | [DELETE FROM table_name [ AS ] alias](https://www.postgresql.org/docs/18/sql-delete.html) | covered | 2 / 2 | modelled | 2 / 2 |
 | [DELETE … USING from_item [, ...]](https://www.postgresql.org/docs/18/sql-delete.html) | covered | 3 / 3 | modelled | 3 / 3 |
 | [DELETE … WHERE condition](https://www.postgresql.org/docs/18/sql-delete.html) | covered | 1 / 1 | modelled | 1 / 1 |
-| [DELETE … WHERE CURRENT OF cursor_name](https://www.postgresql.org/docs/18/sql-delete.html) | covered | 1 / 1 | not modelled | 0 / 1 |
+| [DELETE … WHERE CURRENT OF cursor_name](https://www.postgresql.org/docs/18/sql-delete.html) | covered | 1 / 1 | modelled | 1 / 1 |
 | [DELETE … RETURNING](https://www.postgresql.org/docs/18/sql-delete.html) | covered | 3 / 3 | modelled | 3 / 3 |
 | [DELETE … RETURNING old / new references](https://www.postgresql.org/docs/18/sql-delete.html) | covered | 1 / 1 | modelled | 1 / 1 |
 | [DELETE … RETURNING WITH ( { OLD \| NEW } AS output_alias [, ...] )](https://www.postgresql.org/docs/18/sql-delete.html) | covered | 2 / 2 | modelled | 2 / 2 |
 | [WITH … DELETE](https://www.postgresql.org/docs/18/sql-delete.html) | covered | 2 / 2 | modelled | 2 / 2 |
-
-<details><summary>Probes blocked by setup</summary>
-
-- DELETE … WHERE CURRENT OF cursor_name: `DELETE FROM st_t WHERE CURRENT OF st_cur;` — Expected EXTERNAL (other DECLARE statements are not supported) at 1:172, found "st_cur CURSOR FO"
-
-</details>
 
 ## MERGE
 
@@ -1734,218 +1715,73 @@ Model defects: none.
 
 | Form | Status | Parsed | Model | Modelled |
 | ---- | ------ | ------ | ----- | -------- |
-| [COPY table_name TO STDOUT](https://www.postgresql.org/docs/18/sql-copy.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [COPY table_name ( column_name [, ...] ) TO …](https://www.postgresql.org/docs/18/sql-copy.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [COPY ( query ) TO …](https://www.postgresql.org/docs/18/sql-copy.html) | missing | 0 / 7 | not modelled | 0 / 7 |
-| [COPY … TO 'filename'](https://www.postgresql.org/docs/18/sql-copy.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [COPY … TO PROGRAM 'command'](https://www.postgresql.org/docs/18/sql-copy.html) | missing | 0 / 1 | not modelled | 0 / 1 |
-| [COPY table_name FROM STDIN](https://www.postgresql.org/docs/18/sql-copy.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [COPY table_name FROM 'filename'](https://www.postgresql.org/docs/18/sql-copy.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [COPY table_name FROM PROGRAM 'command'](https://www.postgresql.org/docs/18/sql-copy.html) | missing | 0 / 1 | not modelled | 0 / 1 |
-| [COPY … FROM … WHERE condition](https://www.postgresql.org/docs/18/sql-copy.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [COPY … [ WITH ] ( option [, ...] )](https://www.postgresql.org/docs/18/sql-copy.html) | missing | 0 / 3 | not modelled | 0 / 3 |
-| [COPY option FORMAT format_name](https://www.postgresql.org/docs/18/sql-copy.html) | missing | 0 / 3 | not modelled | 0 / 3 |
-| [COPY option FREEZE [ boolean ]](https://www.postgresql.org/docs/18/sql-copy.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [COPY option DELIMITER 'delimiter_character'](https://www.postgresql.org/docs/18/sql-copy.html) | missing | 0 / 1 | not modelled | 0 / 1 |
-| [COPY option NULL 'null_string'](https://www.postgresql.org/docs/18/sql-copy.html) | missing | 0 / 1 | not modelled | 0 / 1 |
-| [COPY option DEFAULT 'default_string'](https://www.postgresql.org/docs/18/sql-copy.html) | missing | 0 / 1 | not modelled | 0 / 1 |
-| [COPY option HEADER [ boolean \| MATCH ]](https://www.postgresql.org/docs/18/sql-copy.html) | missing | 0 / 3 | not modelled | 0 / 3 |
-| [COPY option QUOTE 'quote_character'](https://www.postgresql.org/docs/18/sql-copy.html) | missing | 0 / 1 | not modelled | 0 / 1 |
-| [COPY option ESCAPE 'escape_character'](https://www.postgresql.org/docs/18/sql-copy.html) | missing | 0 / 1 | not modelled | 0 / 1 |
-| [COPY option FORCE_QUOTE { ( column_name [, ...] ) \| * }](https://www.postgresql.org/docs/18/sql-copy.html) | missing | 0 / 3 | not modelled | 0 / 3 |
-| [COPY option FORCE_NOT_NULL { ( column_name [, ...] ) \| * }](https://www.postgresql.org/docs/18/sql-copy.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [COPY option FORCE_NULL { ( column_name [, ...] ) \| * }](https://www.postgresql.org/docs/18/sql-copy.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [COPY option ON_ERROR error_action](https://www.postgresql.org/docs/18/sql-copy.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [COPY option REJECT_LIMIT maxerror](https://www.postgresql.org/docs/18/sql-copy.html) | missing | 0 / 1 | not modelled | 0 / 1 |
-| [COPY option ENCODING 'encoding_name'](https://www.postgresql.org/docs/18/sql-copy.html) | missing | 0 / 1 | not modelled | 0 / 1 |
-| [COPY option LOG_VERBOSITY verbosity](https://www.postgresql.org/docs/18/sql-copy.html) | missing | 0 / 3 | not modelled | 0 / 3 |
-| [COPY legacy options: [ WITH ] BINARY](https://www.postgresql.org/docs/18/sql-copy.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [COPY legacy options: DELIMITER [ AS ] / NULL [ AS ]](https://www.postgresql.org/docs/18/sql-copy.html) | missing | 0 / 4 | not modelled | 0 / 4 |
-| [COPY legacy options: CSV [ HEADER ] [ QUOTE [ AS ] ] [ ESCAPE [ AS ] ]](https://www.postgresql.org/docs/18/sql-copy.html) | missing | 0 / 4 | not modelled | 0 / 4 |
-| [COPY legacy options: FORCE QUOTE { column_name [, ...] \| * }](https://www.postgresql.org/docs/18/sql-copy.html) | missing | 0 / 3 | not modelled | 0 / 3 |
-| [COPY legacy options: FORCE NOT NULL column_name [, ...]](https://www.postgresql.org/docs/18/sql-copy.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [COPY BINARY table_name (pre-7.3 syntax)](https://www.postgresql.org/docs/18/sql-copy.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [COPY … [ USING ] DELIMITERS 'delimiter_character' (pre-7.3 syntax)](https://www.postgresql.org/docs/18/sql-copy.html) | missing | 0 / 3 | not modelled | 0 / 3 |
-| [COPY … WITH NULL AS 'null_string' (pre-7.3 syntax)](https://www.postgresql.org/docs/18/sql-copy.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-
-<details><summary>Probes not parsed yet</summary>
-
-- COPY table_name TO STDOUT: `COPY st_t TO STDOUT;`
-- COPY table_name TO STDOUT: `COPY public.st_t TO STDOUT;`
-- COPY table_name ( column_name [, ...] ) TO …: `COPY st_t (a) TO STDOUT;`
-- COPY table_name ( column_name [, ...] ) TO …: `COPY st_t (b, a) TO STDOUT;`
-- COPY ( query ) TO …: `COPY (SELECT a FROM st_t) TO STDOUT;`
-- COPY ( query ) TO …: `COPY (VALUES (1)) TO STDOUT;`
-- COPY ( query ) TO …: `COPY (WITH w AS (SELECT a FROM st_t) SELECT a FROM w) TO STDOUT;`
-- COPY ( query ) TO …: `COPY (INSERT INTO st_t VALUES (3) RETURNING a) TO STDOUT;`
-- COPY ( query ) TO …: `COPY (UPDATE st_t SET b = 'z' RETURNING a) TO STDOUT;`
-- COPY ( query ) TO …: `COPY (DELETE FROM st_t RETURNING a) TO STDOUT;`
-- COPY ( query ) TO …: `COPY (MERGE INTO st_t USING st_u ON st_t.a = st_u.a WHEN MATCHED THEN DELETE RETURNING st_t.a) TO STDOUT;`
-- COPY … TO 'filename': `COPY st_t TO '/dev/null';`
-- COPY … TO 'filename': `COPY (SELECT a FROM st_t) TO '/dev/null';`
-- COPY … TO PROGRAM 'command': `COPY st_t TO PROGRAM 'cat > /dev/null';`
-- COPY table_name FROM STDIN: `COPY st_t FROM STDIN;`
-- COPY table_name FROM STDIN: `COPY st_t (a, b) FROM STDIN;`
-- COPY table_name FROM 'filename': `COPY st_t FROM '/dev/null';`
-- COPY table_name FROM 'filename': `COPY st_t (a) FROM '/dev/null';`
-- COPY table_name FROM PROGRAM 'command': `COPY st_t FROM PROGRAM 'cat /dev/null';`
-- COPY … FROM … WHERE condition: `COPY st_t FROM '/dev/null' WHERE a > 0;`
-- COPY … FROM … WHERE condition: `COPY st_t FROM '/dev/null' (FORMAT csv) WHERE a > 0;`
-- COPY … [ WITH ] ( option [, ...] ): `COPY st_t TO STDOUT WITH (FORMAT csv);`
-- COPY … [ WITH ] ( option [, ...] ): `COPY st_t TO STDOUT (FORMAT csv);`
-- COPY … [ WITH ] ( option [, ...] ): `COPY st_t TO STDOUT (FORMAT csv, HEADER, DELIMITER ';');`
-- COPY option FORMAT format_name: `COPY st_t TO STDOUT (FORMAT text);`
-- COPY option FORMAT format_name: `COPY st_t TO STDOUT (FORMAT binary);`
-- COPY option FORMAT format_name: `COPY st_t TO STDOUT (FORMAT 'csv');`
-- COPY option FREEZE [ boolean ]: `COPY st_t FROM '/dev/null' (FREEZE);`
-- COPY option FREEZE [ boolean ]: `COPY st_t FROM '/dev/null' (FREEZE true);`
-- COPY option DELIMITER 'delimiter_character': `COPY st_t TO STDOUT (DELIMITER '\|');`
-- COPY option NULL 'null_string': `COPY st_t TO STDOUT (NULL 'NIL');`
-- COPY option DEFAULT 'default_string': `COPY st_t FROM '/dev/null' (DEFAULT '\D');`
-- COPY option HEADER [ boolean \| MATCH ]: `COPY st_t TO STDOUT (FORMAT csv, HEADER);`
-- COPY option HEADER [ boolean \| MATCH ]: `COPY st_t TO STDOUT (FORMAT csv, HEADER false);`
-- COPY option HEADER [ boolean \| MATCH ]: `COPY st_t FROM '/tmp/uncutsql_st_header.csv' (FORMAT csv, HEADER MATCH);`
-- COPY option QUOTE 'quote_character': `COPY st_t TO STDOUT (FORMAT csv, QUOTE '''');`
-- COPY option ESCAPE 'escape_character': `COPY st_t TO STDOUT (FORMAT csv, ESCAPE '\');`
-- COPY option FORCE_QUOTE { ( column_name [, ...] ) \| * }: `COPY st_t TO STDOUT (FORMAT csv, FORCE_QUOTE (b));`
-- COPY option FORCE_QUOTE { ( column_name [, ...] ) \| * }: `COPY st_t TO STDOUT (FORMAT csv, FORCE_QUOTE (a, b));`
-- COPY option FORCE_QUOTE { ( column_name [, ...] ) \| * }: `COPY st_t TO STDOUT (FORMAT csv, FORCE_QUOTE *);`
-- COPY option FORCE_NOT_NULL { ( column_name [, ...] ) \| * }: `COPY st_t FROM '/dev/null' (FORMAT csv, FORCE_NOT_NULL (b));`
-- COPY option FORCE_NOT_NULL { ( column_name [, ...] ) \| * }: `COPY st_t FROM '/dev/null' (FORMAT csv, FORCE_NOT_NULL *);`
-- COPY option FORCE_NULL { ( column_name [, ...] ) \| * }: `COPY st_t FROM '/dev/null' (FORMAT csv, FORCE_NULL (a, b));`
-- COPY option FORCE_NULL { ( column_name [, ...] ) \| * }: `COPY st_t FROM '/dev/null' (FORMAT csv, FORCE_NULL *);`
-- COPY option ON_ERROR error_action: `COPY st_t FROM '/dev/null' (ON_ERROR stop);`
-- COPY option ON_ERROR error_action: `COPY st_t FROM '/dev/null' (ON_ERROR ignore);`
-- COPY option REJECT_LIMIT maxerror: `COPY st_t FROM '/dev/null' (ON_ERROR ignore, REJECT_LIMIT 10);`
-- COPY option ENCODING 'encoding_name': `COPY st_t TO STDOUT (ENCODING 'UTF8');`
-- COPY option LOG_VERBOSITY verbosity: `COPY st_t FROM '/dev/null' (ON_ERROR ignore, LOG_VERBOSITY verbose);`
-- COPY option LOG_VERBOSITY verbosity: `COPY st_t FROM '/dev/null' (LOG_VERBOSITY default);`
-- COPY option LOG_VERBOSITY verbosity: `COPY st_t FROM '/dev/null' (ON_ERROR ignore, LOG_VERBOSITY silent);`
-- COPY legacy options: [ WITH ] BINARY: `COPY st_t TO STDOUT WITH BINARY;`
-- COPY legacy options: [ WITH ] BINARY: `COPY st_t TO STDOUT BINARY;`
-- COPY legacy options: DELIMITER [ AS ] / NULL [ AS ]: `COPY st_t TO STDOUT WITH DELIMITER AS '\|';`
-- COPY legacy options: DELIMITER [ AS ] / NULL [ AS ]: `COPY st_t TO STDOUT DELIMITER '\|';`
-- COPY legacy options: DELIMITER [ AS ] / NULL [ AS ]: `COPY st_t TO STDOUT WITH NULL AS 'NIL';`
-- COPY legacy options: DELIMITER [ AS ] / NULL [ AS ]: `COPY st_t TO STDOUT NULL 'NIL' DELIMITER '\|';`
-- COPY legacy options: CSV [ HEADER ] [ QUOTE [ AS ] ] [ ESCAPE [ AS ] ]: `COPY st_t TO STDOUT WITH CSV;`
-- COPY legacy options: CSV [ HEADER ] [ QUOTE [ AS ] ] [ ESCAPE [ AS ] ]: `COPY st_t TO STDOUT CSV HEADER;`
-- COPY legacy options: CSV [ HEADER ] [ QUOTE [ AS ] ] [ ESCAPE [ AS ] ]: `COPY st_t TO STDOUT WITH CSV QUOTE AS '''' ESCAPE AS '\';`
-- COPY legacy options: CSV [ HEADER ] [ QUOTE [ AS ] ] [ ESCAPE [ AS ] ]: `COPY st_t TO STDOUT CSV QUOTE '"' ESCAPE '"';`
-- COPY legacy options: FORCE QUOTE { column_name [, ...] \| * }: `COPY st_t TO STDOUT CSV FORCE QUOTE b;`
-- COPY legacy options: FORCE QUOTE { column_name [, ...] \| * }: `COPY st_t TO STDOUT CSV FORCE QUOTE a, b;`
-- COPY legacy options: FORCE QUOTE { column_name [, ...] \| * }: `COPY st_t TO STDOUT WITH CSV FORCE QUOTE *;`
-- COPY legacy options: FORCE NOT NULL column_name [, ...]: `COPY st_t FROM '/dev/null' CSV FORCE NOT NULL b;`
-- COPY legacy options: FORCE NOT NULL column_name [, ...]: `COPY st_t FROM '/dev/null' WITH CSV FORCE NOT NULL a, b;`
-- COPY BINARY table_name (pre-7.3 syntax): `COPY BINARY st_t TO STDOUT;`
-- COPY BINARY table_name (pre-7.3 syntax): `COPY BINARY st_t TO '/dev/null';`
-- COPY … [ USING ] DELIMITERS 'delimiter_character' (pre-7.3 syntax): `COPY st_t TO STDOUT USING DELIMITERS '\|';`
-- COPY … [ USING ] DELIMITERS 'delimiter_character' (pre-7.3 syntax): `COPY st_t TO STDOUT DELIMITERS '\|';`
-- COPY … [ USING ] DELIMITERS 'delimiter_character' (pre-7.3 syntax): `COPY st_t FROM '/dev/null' USING DELIMITERS '\|';`
-- COPY … WITH NULL AS 'null_string' (pre-7.3 syntax): `COPY st_t TO STDOUT DELIMITERS '\|' WITH NULL AS 'NIL';`
-- COPY … WITH NULL AS 'null_string' (pre-7.3 syntax): `COPY st_t FROM '/dev/null' WITH NULL AS 'NIL';`
-
-</details>
+| [COPY table_name TO STDOUT](https://www.postgresql.org/docs/18/sql-copy.html) | covered | 2 / 2 | modelled | 2 / 2 |
+| [COPY table_name ( column_name [, ...] ) TO …](https://www.postgresql.org/docs/18/sql-copy.html) | covered | 2 / 2 | modelled | 2 / 2 |
+| [COPY ( query ) TO …](https://www.postgresql.org/docs/18/sql-copy.html) | covered | 7 / 7 | modelled | 7 / 7 |
+| [COPY … TO 'filename'](https://www.postgresql.org/docs/18/sql-copy.html) | covered | 2 / 2 | modelled | 2 / 2 |
+| [COPY … TO PROGRAM 'command'](https://www.postgresql.org/docs/18/sql-copy.html) | covered | 1 / 1 | modelled | 1 / 1 |
+| [COPY table_name FROM STDIN](https://www.postgresql.org/docs/18/sql-copy.html) | covered | 2 / 2 | modelled | 2 / 2 |
+| [COPY table_name FROM 'filename'](https://www.postgresql.org/docs/18/sql-copy.html) | covered | 2 / 2 | modelled | 2 / 2 |
+| [COPY table_name FROM PROGRAM 'command'](https://www.postgresql.org/docs/18/sql-copy.html) | covered | 1 / 1 | modelled | 1 / 1 |
+| [COPY … FROM … WHERE condition](https://www.postgresql.org/docs/18/sql-copy.html) | covered | 2 / 2 | modelled | 2 / 2 |
+| [COPY … [ WITH ] ( option [, ...] )](https://www.postgresql.org/docs/18/sql-copy.html) | covered | 3 / 3 | modelled | 3 / 3 |
+| [COPY option FORMAT format_name](https://www.postgresql.org/docs/18/sql-copy.html) | covered | 3 / 3 | modelled | 3 / 3 |
+| [COPY option FREEZE [ boolean ]](https://www.postgresql.org/docs/18/sql-copy.html) | covered | 2 / 2 | modelled | 2 / 2 |
+| [COPY option DELIMITER 'delimiter_character'](https://www.postgresql.org/docs/18/sql-copy.html) | covered | 1 / 1 | modelled | 1 / 1 |
+| [COPY option NULL 'null_string'](https://www.postgresql.org/docs/18/sql-copy.html) | covered | 1 / 1 | modelled | 1 / 1 |
+| [COPY option DEFAULT 'default_string'](https://www.postgresql.org/docs/18/sql-copy.html) | covered | 1 / 1 | modelled | 1 / 1 |
+| [COPY option HEADER [ boolean \| MATCH ]](https://www.postgresql.org/docs/18/sql-copy.html) | covered | 3 / 3 | modelled | 3 / 3 |
+| [COPY option QUOTE 'quote_character'](https://www.postgresql.org/docs/18/sql-copy.html) | covered | 1 / 1 | modelled | 1 / 1 |
+| [COPY option ESCAPE 'escape_character'](https://www.postgresql.org/docs/18/sql-copy.html) | covered | 1 / 1 | modelled | 1 / 1 |
+| [COPY option FORCE_QUOTE { ( column_name [, ...] ) \| * }](https://www.postgresql.org/docs/18/sql-copy.html) | covered | 3 / 3 | modelled | 3 / 3 |
+| [COPY option FORCE_NOT_NULL { ( column_name [, ...] ) \| * }](https://www.postgresql.org/docs/18/sql-copy.html) | covered | 2 / 2 | modelled | 2 / 2 |
+| [COPY option FORCE_NULL { ( column_name [, ...] ) \| * }](https://www.postgresql.org/docs/18/sql-copy.html) | covered | 2 / 2 | modelled | 2 / 2 |
+| [COPY option ON_ERROR error_action](https://www.postgresql.org/docs/18/sql-copy.html) | covered | 2 / 2 | modelled | 2 / 2 |
+| [COPY option REJECT_LIMIT maxerror](https://www.postgresql.org/docs/18/sql-copy.html) | covered | 1 / 1 | modelled | 1 / 1 |
+| [COPY option ENCODING 'encoding_name'](https://www.postgresql.org/docs/18/sql-copy.html) | covered | 1 / 1 | modelled | 1 / 1 |
+| [COPY option LOG_VERBOSITY verbosity](https://www.postgresql.org/docs/18/sql-copy.html) | covered | 3 / 3 | modelled | 3 / 3 |
+| [COPY legacy options: [ WITH ] BINARY](https://www.postgresql.org/docs/18/sql-copy.html) | covered | 2 / 2 | modelled | 2 / 2 |
+| [COPY legacy options: DELIMITER [ AS ] / NULL [ AS ]](https://www.postgresql.org/docs/18/sql-copy.html) | covered | 4 / 4 | modelled | 4 / 4 |
+| [COPY legacy options: CSV [ HEADER ] [ QUOTE [ AS ] ] [ ESCAPE [ AS ] ]](https://www.postgresql.org/docs/18/sql-copy.html) | covered | 4 / 4 | modelled | 4 / 4 |
+| [COPY legacy options: FORCE QUOTE { column_name [, ...] \| * }](https://www.postgresql.org/docs/18/sql-copy.html) | covered | 3 / 3 | modelled | 3 / 3 |
+| [COPY legacy options: FORCE NOT NULL column_name [, ...]](https://www.postgresql.org/docs/18/sql-copy.html) | covered | 2 / 2 | modelled | 2 / 2 |
+| [COPY BINARY table_name (pre-7.3 syntax)](https://www.postgresql.org/docs/18/sql-copy.html) | covered | 2 / 2 | modelled | 2 / 2 |
+| [COPY … [ USING ] DELIMITERS 'delimiter_character' (pre-7.3 syntax)](https://www.postgresql.org/docs/18/sql-copy.html) | covered | 3 / 3 | modelled | 3 / 3 |
+| [COPY … WITH NULL AS 'null_string' (pre-7.3 syntax)](https://www.postgresql.org/docs/18/sql-copy.html) | covered | 2 / 2 | modelled | 2 / 2 |
 
 ## Transactions
 
 | Form | Status | Parsed | Model | Modelled |
 | ---- | ------ | ------ | ----- | -------- |
-| [BEGIN [ WORK \| TRANSACTION ]](https://www.postgresql.org/docs/18/sql-begin.html) | partial | 1 / 3 | partial | 1 / 3 |
-| [BEGIN … ISOLATION LEVEL { SERIALIZABLE \| REPEATABLE READ \| READ COMMITTED \| READ UNCOMMITTED }](https://www.postgresql.org/docs/18/sql-begin.html) | missing | 0 / 5 | not modelled | 0 / 5 |
-| [BEGIN … READ WRITE \| READ ONLY](https://www.postgresql.org/docs/18/sql-begin.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [BEGIN … [ NOT ] DEFERRABLE](https://www.postgresql.org/docs/18/sql-begin.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [BEGIN transaction_mode, transaction_mode](https://www.postgresql.org/docs/18/sql-begin.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [transaction_mode transaction_mode (space-separated)](https://www.postgresql.org/docs/18/sql-begin.html) | missing | 0 / 3 | not modelled | 0 / 3 |
-| [SET TRANSACTION transaction_mode transaction_mode (space-separated)](https://www.postgresql.org/docs/18/sql-set-transaction.html) | missing | 0 / 1 | not modelled | 0 / 1 |
-| [START TRANSACTION](https://www.postgresql.org/docs/18/sql-start-transaction.html) | missing | 0 / 5 | not modelled | 0 / 5 |
-| [COMMIT [ WORK \| TRANSACTION ]](https://www.postgresql.org/docs/18/sql-commit.html) | partial | 1 / 3 | partial | 1 / 3 |
-| [COMMIT … AND [ NO ] CHAIN](https://www.postgresql.org/docs/18/sql-commit.html) | missing | 0 / 3 | not modelled | 0 / 3 |
-| [END [ WORK \| TRANSACTION ] [ AND [ NO ] CHAIN ]](https://www.postgresql.org/docs/18/sql-end.html) | missing | 0 / 5 | not modelled | 0 / 5 |
-| [ROLLBACK [ WORK \| TRANSACTION ] [ AND [ NO ] CHAIN ]](https://www.postgresql.org/docs/18/sql-rollback.html) | missing | 0 / 5 | not modelled | 0 / 5 |
-| [ABORT [ WORK \| TRANSACTION ] [ AND [ NO ] CHAIN ]](https://www.postgresql.org/docs/18/sql-abort.html) | missing | 0 / 5 | not modelled | 0 / 5 |
-| [SAVEPOINT savepoint_name](https://www.postgresql.org/docs/18/sql-savepoint.html) | missing | 0 / 1 | not modelled | 0 / 1 |
-| [RELEASE [ SAVEPOINT ] savepoint_name](https://www.postgresql.org/docs/18/sql-release-savepoint.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [ROLLBACK [ WORK \| TRANSACTION ] TO [ SAVEPOINT ] savepoint_name](https://www.postgresql.org/docs/18/sql-rollback-to.html) | missing | 0 / 4 | not modelled | 0 / 4 |
-| [SET TRANSACTION transaction_mode [, ...]](https://www.postgresql.org/docs/18/sql-set-transaction.html) | missing | 0 / 9 | not modelled | 0 / 9 |
-| [SET TRANSACTION SNAPSHOT snapshot_id](https://www.postgresql.org/docs/18/sql-set-transaction.html) | missing | 0 / 1 | not modelled | 0 / 1 |
-| [SET SESSION CHARACTERISTICS AS TRANSACTION transaction_mode [, ...]](https://www.postgresql.org/docs/18/sql-set-transaction.html) | missing | 0 / 3 | not modelled | 0 / 3 |
-| [SET CONSTRAINTS ALL { DEFERRED \| IMMEDIATE }](https://www.postgresql.org/docs/18/sql-set-constraints.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [SET CONSTRAINTS name [, ...] { DEFERRED \| IMMEDIATE }](https://www.postgresql.org/docs/18/sql-set-constraints.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [PREPARE TRANSACTION transaction_id](https://www.postgresql.org/docs/18/sql-prepare-transaction.html) | missing | 0 / 1 | not modelled | 0 / 1 |
-| [COMMIT PREPARED transaction_id](https://www.postgresql.org/docs/18/sql-commit-prepared.html) | missing | 0 / 1 | not modelled | 0 / 1 |
-| [ROLLBACK PREPARED transaction_id](https://www.postgresql.org/docs/18/sql-rollback-prepared.html) | missing | 0 / 1 | not modelled | 0 / 1 |
+| [BEGIN [ WORK \| TRANSACTION ]](https://www.postgresql.org/docs/18/sql-begin.html) | covered | 3 / 3 | modelled | 3 / 3 |
+| [BEGIN … ISOLATION LEVEL { SERIALIZABLE \| REPEATABLE READ \| READ COMMITTED \| READ UNCOMMITTED }](https://www.postgresql.org/docs/18/sql-begin.html) | covered | 5 / 5 | modelled | 5 / 5 |
+| [BEGIN … READ WRITE \| READ ONLY](https://www.postgresql.org/docs/18/sql-begin.html) | covered | 2 / 2 | modelled | 2 / 2 |
+| [BEGIN … [ NOT ] DEFERRABLE](https://www.postgresql.org/docs/18/sql-begin.html) | covered | 2 / 2 | modelled | 2 / 2 |
+| [BEGIN transaction_mode, transaction_mode](https://www.postgresql.org/docs/18/sql-begin.html) | covered | 2 / 2 | modelled | 2 / 2 |
+| [transaction_mode transaction_mode (space-separated)](https://www.postgresql.org/docs/18/sql-begin.html) | covered | 3 / 3 | modelled | 3 / 3 |
+| [SET TRANSACTION transaction_mode transaction_mode (space-separated)](https://www.postgresql.org/docs/18/sql-set-transaction.html) | covered | 1 / 1 | modelled | 1 / 1 |
+| [START TRANSACTION](https://www.postgresql.org/docs/18/sql-start-transaction.html) | covered | 5 / 5 | modelled | 5 / 5 |
+| [COMMIT [ WORK \| TRANSACTION ]](https://www.postgresql.org/docs/18/sql-commit.html) | covered | 3 / 3 | modelled | 3 / 3 |
+| [COMMIT … AND [ NO ] CHAIN](https://www.postgresql.org/docs/18/sql-commit.html) | covered | 3 / 3 | modelled | 3 / 3 |
+| [END [ WORK \| TRANSACTION ] [ AND [ NO ] CHAIN ]](https://www.postgresql.org/docs/18/sql-end.html) | covered | 5 / 5 | modelled | 5 / 5 |
+| [ROLLBACK [ WORK \| TRANSACTION ] [ AND [ NO ] CHAIN ]](https://www.postgresql.org/docs/18/sql-rollback.html) | covered | 5 / 5 | modelled | 5 / 5 |
+| [ABORT [ WORK \| TRANSACTION ] [ AND [ NO ] CHAIN ]](https://www.postgresql.org/docs/18/sql-abort.html) | covered | 5 / 5 | modelled | 5 / 5 |
+| [SAVEPOINT savepoint_name](https://www.postgresql.org/docs/18/sql-savepoint.html) | covered | 1 / 1 | modelled | 1 / 1 |
+| [RELEASE [ SAVEPOINT ] savepoint_name](https://www.postgresql.org/docs/18/sql-release-savepoint.html) | covered | 2 / 2 | modelled | 2 / 2 |
+| [ROLLBACK [ WORK \| TRANSACTION ] TO [ SAVEPOINT ] savepoint_name](https://www.postgresql.org/docs/18/sql-rollback-to.html) | covered | 4 / 4 | modelled | 4 / 4 |
+| [SET TRANSACTION transaction_mode [, ...]](https://www.postgresql.org/docs/18/sql-set-transaction.html) | covered | 9 / 9 | modelled | 9 / 9 |
+| [SET TRANSACTION SNAPSHOT snapshot_id](https://www.postgresql.org/docs/18/sql-set-transaction.html) | covered | 1 / 1 | modelled | 1 / 1 |
+| [SET SESSION CHARACTERISTICS AS TRANSACTION transaction_mode [, ...]](https://www.postgresql.org/docs/18/sql-set-transaction.html) | covered | 3 / 3 | modelled | 3 / 3 |
+| [SET CONSTRAINTS ALL { DEFERRED \| IMMEDIATE }](https://www.postgresql.org/docs/18/sql-set-constraints.html) | covered | 2 / 2 | modelled | 2 / 2 |
+| [SET CONSTRAINTS name [, ...] { DEFERRED \| IMMEDIATE }](https://www.postgresql.org/docs/18/sql-set-constraints.html) | covered | 2 / 2 | modelled | 2 / 2 |
+| [PREPARE TRANSACTION transaction_id](https://www.postgresql.org/docs/18/sql-prepare-transaction.html) | covered | 1 / 1 | modelled | 1 / 1 |
+| [COMMIT PREPARED transaction_id](https://www.postgresql.org/docs/18/sql-commit-prepared.html) | covered | 1 / 1 | modelled | 1 / 1 |
+| [ROLLBACK PREPARED transaction_id](https://www.postgresql.org/docs/18/sql-rollback-prepared.html) | covered | 1 / 1 | modelled | 1 / 1 |
 
-<details><summary>Probes not parsed yet</summary>
+<details><summary>Refused by design</summary>
 
-- BEGIN [ WORK \| TRANSACTION ]: `BEGIN WORK;`
-- BEGIN [ WORK \| TRANSACTION ]: `BEGIN TRANSACTION;`
-- BEGIN … ISOLATION LEVEL { SERIALIZABLE \| REPEATABLE READ \| READ COMMITTED \| READ UNCOMMITTED }: `BEGIN ISOLATION LEVEL SERIALIZABLE;`
-- BEGIN … ISOLATION LEVEL { SERIALIZABLE \| REPEATABLE READ \| READ COMMITTED \| READ UNCOMMITTED }: `BEGIN ISOLATION LEVEL REPEATABLE READ;`
-- BEGIN … ISOLATION LEVEL { SERIALIZABLE \| REPEATABLE READ \| READ COMMITTED \| READ UNCOMMITTED }: `BEGIN ISOLATION LEVEL READ COMMITTED;`
-- BEGIN … ISOLATION LEVEL { SERIALIZABLE \| REPEATABLE READ \| READ COMMITTED \| READ UNCOMMITTED }: `BEGIN ISOLATION LEVEL READ UNCOMMITTED;`
-- BEGIN … ISOLATION LEVEL { SERIALIZABLE \| REPEATABLE READ \| READ COMMITTED \| READ UNCOMMITTED }: `BEGIN TRANSACTION ISOLATION LEVEL SERIALIZABLE;`
-- BEGIN … READ WRITE \| READ ONLY: `BEGIN READ WRITE;`
-- BEGIN … READ WRITE \| READ ONLY: `BEGIN WORK READ ONLY;`
-- BEGIN … [ NOT ] DEFERRABLE: `BEGIN DEFERRABLE;`
-- BEGIN … [ NOT ] DEFERRABLE: `BEGIN NOT DEFERRABLE;`
-- BEGIN transaction_mode, transaction_mode: `BEGIN ISOLATION LEVEL SERIALIZABLE, READ ONLY, DEFERRABLE;`
-- BEGIN transaction_mode, transaction_mode: `BEGIN TRANSACTION READ WRITE, ISOLATION LEVEL READ COMMITTED;`
-- transaction_mode transaction_mode (space-separated): `BEGIN ISOLATION LEVEL SERIALIZABLE READ ONLY DEFERRABLE;`
-- transaction_mode transaction_mode (space-separated): `START TRANSACTION READ ONLY ISOLATION LEVEL REPEATABLE READ;`
-- transaction_mode transaction_mode (space-separated): `SET SESSION CHARACTERISTICS AS TRANSACTION READ ONLY NOT DEFERRABLE;`
-- SET TRANSACTION transaction_mode transaction_mode (space-separated): `SET TRANSACTION ISOLATION LEVEL SERIALIZABLE READ ONLY;`
-- START TRANSACTION: `START TRANSACTION;`
-- START TRANSACTION: `START TRANSACTION ISOLATION LEVEL REPEATABLE READ;`
-- START TRANSACTION: `START TRANSACTION READ ONLY;`
-- START TRANSACTION: `START TRANSACTION NOT DEFERRABLE;`
-- START TRANSACTION: `START TRANSACTION ISOLATION LEVEL SERIALIZABLE, READ ONLY, DEFERRABLE;`
-- COMMIT [ WORK \| TRANSACTION ]: `COMMIT WORK;`
-- COMMIT [ WORK \| TRANSACTION ]: `COMMIT TRANSACTION;`
-- COMMIT … AND [ NO ] CHAIN: `COMMIT AND CHAIN;`
-- COMMIT … AND [ NO ] CHAIN: `COMMIT AND NO CHAIN;`
-- COMMIT … AND [ NO ] CHAIN: `COMMIT WORK AND CHAIN;`
-- END [ WORK \| TRANSACTION ] [ AND [ NO ] CHAIN ]: `END;`
-- END [ WORK \| TRANSACTION ] [ AND [ NO ] CHAIN ]: `END WORK;`
-- END [ WORK \| TRANSACTION ] [ AND [ NO ] CHAIN ]: `END TRANSACTION;`
-- END [ WORK \| TRANSACTION ] [ AND [ NO ] CHAIN ]: `END AND CHAIN;`
-- END [ WORK \| TRANSACTION ] [ AND [ NO ] CHAIN ]: `END AND NO CHAIN;`
-- ROLLBACK [ WORK \| TRANSACTION ] [ AND [ NO ] CHAIN ]: `ROLLBACK;`
-- ROLLBACK [ WORK \| TRANSACTION ] [ AND [ NO ] CHAIN ]: `ROLLBACK WORK;`
-- ROLLBACK [ WORK \| TRANSACTION ] [ AND [ NO ] CHAIN ]: `ROLLBACK TRANSACTION;`
-- ROLLBACK [ WORK \| TRANSACTION ] [ AND [ NO ] CHAIN ]: `ROLLBACK AND CHAIN;`
-- ROLLBACK [ WORK \| TRANSACTION ] [ AND [ NO ] CHAIN ]: `ROLLBACK AND NO CHAIN;`
-- ABORT [ WORK \| TRANSACTION ] [ AND [ NO ] CHAIN ]: `ABORT;`
-- ABORT [ WORK \| TRANSACTION ] [ AND [ NO ] CHAIN ]: `ABORT WORK;`
-- ABORT [ WORK \| TRANSACTION ] [ AND [ NO ] CHAIN ]: `ABORT TRANSACTION;`
-- ABORT [ WORK \| TRANSACTION ] [ AND [ NO ] CHAIN ]: `ABORT AND CHAIN;`
-- ABORT [ WORK \| TRANSACTION ] [ AND [ NO ] CHAIN ]: `ABORT AND NO CHAIN;`
-- SAVEPOINT savepoint_name: `SAVEPOINT st_sp;`
-- RELEASE [ SAVEPOINT ] savepoint_name: `RELEASE SAVEPOINT st_sp;`
-- RELEASE [ SAVEPOINT ] savepoint_name: `RELEASE st_sp;`
-- ROLLBACK [ WORK \| TRANSACTION ] TO [ SAVEPOINT ] savepoint_name: `ROLLBACK TO SAVEPOINT st_sp;`
-- ROLLBACK [ WORK \| TRANSACTION ] TO [ SAVEPOINT ] savepoint_name: `ROLLBACK TO st_sp;`
-- ROLLBACK [ WORK \| TRANSACTION ] TO [ SAVEPOINT ] savepoint_name: `ROLLBACK WORK TO SAVEPOINT st_sp;`
-- ROLLBACK [ WORK \| TRANSACTION ] TO [ SAVEPOINT ] savepoint_name: `ROLLBACK TRANSACTION TO st_sp;`
-- SET TRANSACTION transaction_mode [, ...]: `SET TRANSACTION ISOLATION LEVEL SERIALIZABLE;`
-- SET TRANSACTION transaction_mode [, ...]: `SET TRANSACTION ISOLATION LEVEL REPEATABLE READ;`
-- SET TRANSACTION transaction_mode [, ...]: `SET TRANSACTION ISOLATION LEVEL READ COMMITTED;`
-- SET TRANSACTION transaction_mode [, ...]: `SET TRANSACTION ISOLATION LEVEL READ UNCOMMITTED;`
-- SET TRANSACTION transaction_mode [, ...]: `SET TRANSACTION READ WRITE;`
-- SET TRANSACTION transaction_mode [, ...]: `SET TRANSACTION READ ONLY;`
-- SET TRANSACTION transaction_mode [, ...]: `SET TRANSACTION DEFERRABLE;`
-- SET TRANSACTION transaction_mode [, ...]: `SET TRANSACTION NOT DEFERRABLE;`
-- SET TRANSACTION transaction_mode [, ...]: `SET TRANSACTION ISOLATION LEVEL SERIALIZABLE, READ ONLY, DEFERRABLE;`
-- SET TRANSACTION SNAPSHOT snapshot_id: `SET TRANSACTION SNAPSHOT '00000003-0000001B-1';`
-- SET SESSION CHARACTERISTICS AS TRANSACTION transaction_mode [, ...]: `SET SESSION CHARACTERISTICS AS TRANSACTION ISOLATION LEVEL SERIALIZABLE;`
-- SET SESSION CHARACTERISTICS AS TRANSACTION transaction_mode [, ...]: `SET SESSION CHARACTERISTICS AS TRANSACTION READ ONLY;`
-- SET SESSION CHARACTERISTICS AS TRANSACTION transaction_mode [, ...]: `SET SESSION CHARACTERISTICS AS TRANSACTION ISOLATION LEVEL READ COMMITTED, READ WRITE, NOT DEFERRABLE;`
-- SET CONSTRAINTS ALL { DEFERRED \| IMMEDIATE }: `SET CONSTRAINTS ALL DEFERRED;`
-- SET CONSTRAINTS ALL { DEFERRED \| IMMEDIATE }: `SET CONSTRAINTS ALL IMMEDIATE;`
-- SET CONSTRAINTS name [, ...] { DEFERRED \| IMMEDIATE }: `SET CONSTRAINTS st_k1 DEFERRED;`
-- SET CONSTRAINTS name [, ...] { DEFERRED \| IMMEDIATE }: `SET CONSTRAINTS st_k1, public.st_k2 IMMEDIATE;`
-- PREPARE TRANSACTION transaction_id: `PREPARE TRANSACTION 'st_gid';`
-- COMMIT PREPARED transaction_id: `COMMIT PREPARED 'st_gid';`
-- ROLLBACK PREPARED transaction_id: `ROLLBACK PREPARED 'st_gid';`
+- COMMIT PREPARED transaction_id: `COMMIT PREPARED 'st_gid';` — OpaqueStatement: this document holds no prepared transaction 'st_gid': another session holds changes no check can see; write the statements in a plain transaction
+- ROLLBACK PREPARED transaction_id: `ROLLBACK PREPARED 'st_gid';` — OpaqueStatement: this document holds no prepared transaction 'st_gid': another session holds changes no check can see; write the statements in a plain transaction
 
 </details>
 
@@ -1953,108 +1789,39 @@ Model defects: none.
 
 | Form | Status | Parsed | Model | Modelled |
 | ---- | ------ | ------ | ----- | -------- |
-| [SET configuration_parameter { TO \| = } value](https://www.postgresql.org/docs/18/sql-set.html) | missing | 0 / 11 | not modelled | 0 / 11 |
-| [SET configuration_parameter { TO \| = } DEFAULT](https://www.postgresql.org/docs/18/sql-set.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [SET SESSION configuration_parameter …](https://www.postgresql.org/docs/18/sql-set.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [SET LOCAL configuration_parameter …](https://www.postgresql.org/docs/18/sql-set.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [SET [ SESSION \| LOCAL ] TIME ZONE { value \| 'value' \| LOCAL \| DEFAULT }](https://www.postgresql.org/docs/18/sql-set.html) | missing | 0 / 10 | not modelled | 0 / 10 |
-| [SET SCHEMA 'value'](https://www.postgresql.org/docs/18/sql-set.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [SET NAMES 'value'](https://www.postgresql.org/docs/18/sql-set.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [SET NAMES DEFAULT](https://www.postgresql.org/docs/18/sql-set.html) | missing | 0 / 1 | not modelled | 0 / 1 |
-| [SET SEED](https://www.postgresql.org/docs/18/sql-set.html) | missing | 0 / 2 | not modelled | 0 / 2 |
+| [SET configuration_parameter { TO \| = } value](https://www.postgresql.org/docs/18/sql-set.html) | covered | 11 / 11 | modelled | 11 / 11 |
+| [SET configuration_parameter { TO \| = } DEFAULT](https://www.postgresql.org/docs/18/sql-set.html) | covered | 2 / 2 | modelled | 2 / 2 |
+| [SET SESSION configuration_parameter …](https://www.postgresql.org/docs/18/sql-set.html) | covered | 2 / 2 | modelled | 2 / 2 |
+| [SET LOCAL configuration_parameter …](https://www.postgresql.org/docs/18/sql-set.html) | covered | 2 / 2 | modelled | 2 / 2 |
+| [SET [ SESSION \| LOCAL ] TIME ZONE { value \| 'value' \| LOCAL \| DEFAULT }](https://www.postgresql.org/docs/18/sql-set.html) | covered | 10 / 10 | modelled | 10 / 10 |
+| [SET SCHEMA 'value'](https://www.postgresql.org/docs/18/sql-set.html) | covered | 2 / 2 | modelled | 2 / 2 |
+| [SET NAMES 'value'](https://www.postgresql.org/docs/18/sql-set.html) | covered | 2 / 2 | modelled | 2 / 2 |
+| [SET NAMES DEFAULT](https://www.postgresql.org/docs/18/sql-set.html) | covered | 1 / 1 | modelled | 1 / 1 |
+| [SET SEED](https://www.postgresql.org/docs/18/sql-set.html) | covered | 2 / 2 | modelled | 2 / 2 |
 | [SET [ SESSION \| LOCAL ] ROLE role_name](https://www.postgresql.org/docs/18/sql-set-role.html) | covered | 3 / 3 | modelled | 3 / 3 |
 | [SET [ SESSION \| LOCAL ] ROLE NONE](https://www.postgresql.org/docs/18/sql-set-role.html) | covered | 3 / 3 | modelled | 3 / 3 |
 | [RESET ROLE](https://www.postgresql.org/docs/18/sql-set-role.html) | covered | 1 / 1 | modelled | 1 / 1 |
 | [SET [ SESSION \| LOCAL ] SESSION AUTHORIZATION user_name](https://www.postgresql.org/docs/18/sql-set-session-authorization.html) | covered | 4 / 4 | modelled | 4 / 4 |
 | [SET [ SESSION \| LOCAL ] SESSION AUTHORIZATION DEFAULT](https://www.postgresql.org/docs/18/sql-set-session-authorization.html) | covered | 3 / 3 | modelled | 3 / 3 |
 | [RESET SESSION AUTHORIZATION](https://www.postgresql.org/docs/18/sql-set-session-authorization.html) | covered | 1 / 1 | modelled | 1 / 1 |
-| [RESET configuration_parameter](https://www.postgresql.org/docs/18/sql-reset.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [RESET ALL](https://www.postgresql.org/docs/18/sql-reset.html) | missing | 0 / 1 | not modelled | 0 / 1 |
-| [RESET TIME ZONE](https://www.postgresql.org/docs/18/sql-reset.html) | missing | 0 / 1 | not modelled | 0 / 1 |
-| [SHOW name](https://www.postgresql.org/docs/18/sql-show.html) | missing | 0 / 4 | not modelled | 0 / 4 |
-| [SHOW TIME ZONE](https://www.postgresql.org/docs/18/sql-set.html) | missing | 0 / 1 | not modelled | 0 / 1 |
-| [SHOW TRANSACTION ISOLATION LEVEL](https://www.postgresql.org/docs/18/sql-show.html) | missing | 0 / 1 | not modelled | 0 / 1 |
-| [SHOW SESSION AUTHORIZATION](https://www.postgresql.org/docs/18/sql-show.html) | missing | 0 / 1 | not modelled | 0 / 1 |
-| [SHOW ALL](https://www.postgresql.org/docs/18/sql-show.html) | missing | 0 / 1 | not modelled | 0 / 1 |
-
-<details><summary>Probes not parsed yet</summary>
-
-- SET configuration_parameter { TO \| = } value: `SET work_mem TO '8MB';`
-- SET configuration_parameter { TO \| = } value: `SET work_mem = '8MB';`
-- SET configuration_parameter { TO \| = } value: `SET statement_timeout TO 1000;`
-- SET configuration_parameter { TO \| = } value: `SET enable_seqscan TO off;`
-- SET configuration_parameter { TO \| = } value: `SET enable_seqscan = on;`
-- SET configuration_parameter { TO \| = } value: `SET search_path TO public, pg_catalog;`
-- SET configuration_parameter { TO \| = } value: `SET datestyle TO postgres, dmy;`
-- SET configuration_parameter { TO \| = } value: `SET search_path = "$user", public;`
-- SET configuration_parameter { TO \| = } value: `SET st.custom TO 'x';`
-- SET configuration_parameter { TO \| = } value: `SET extra_float_digits = -1;`
-- SET configuration_parameter { TO \| = } value: `SET seq_page_cost = 1.5;`
-- SET configuration_parameter { TO \| = } DEFAULT: `SET work_mem TO DEFAULT;`
-- SET configuration_parameter { TO \| = } DEFAULT: `SET work_mem = DEFAULT;`
-- SET SESSION configuration_parameter …: `SET SESSION work_mem TO '8MB';`
-- SET SESSION configuration_parameter …: `SET SESSION search_path = DEFAULT;`
-- SET LOCAL configuration_parameter …: `SET LOCAL work_mem TO '8MB';`
-- SET LOCAL configuration_parameter …: `SET LOCAL search_path = public;`
-- SET [ SESSION \| LOCAL ] TIME ZONE { value \| 'value' \| LOCAL \| DEFAULT }: `SET TIME ZONE 'Europe/Rome';`
-- SET [ SESSION \| LOCAL ] TIME ZONE { value \| 'value' \| LOCAL \| DEFAULT }: `SET TIME ZONE -7;`
-- SET [ SESSION \| LOCAL ] TIME ZONE { value \| 'value' \| LOCAL \| DEFAULT }: `SET TIME ZONE 5.5;`
-- SET [ SESSION \| LOCAL ] TIME ZONE { value \| 'value' \| LOCAL \| DEFAULT }: `SET TIME ZONE INTERVAL '-08:00' HOUR TO MINUTE;`
-- SET [ SESSION \| LOCAL ] TIME ZONE { value \| 'value' \| LOCAL \| DEFAULT }: `SET TIME ZONE INTERVAL '+02:00';`
-- SET [ SESSION \| LOCAL ] TIME ZONE { value \| 'value' \| LOCAL \| DEFAULT }: `SET TIME ZONE LOCAL;`
-- SET [ SESSION \| LOCAL ] TIME ZONE { value \| 'value' \| LOCAL \| DEFAULT }: `SET TIME ZONE DEFAULT;`
-- SET [ SESSION \| LOCAL ] TIME ZONE { value \| 'value' \| LOCAL \| DEFAULT }: `SET SESSION TIME ZONE 'UTC';`
-- SET [ SESSION \| LOCAL ] TIME ZONE { value \| 'value' \| LOCAL \| DEFAULT }: `SET LOCAL TIME ZONE 'UTC';`
-- SET [ SESSION \| LOCAL ] TIME ZONE { value \| 'value' \| LOCAL \| DEFAULT }: `SET TIME ZONE UTC;`
-- SET SCHEMA 'value': `SET SCHEMA 'public';`
-- SET SCHEMA 'value': `SET LOCAL SCHEMA 'public';`
-- SET NAMES 'value': `SET NAMES 'UTF8';`
-- SET NAMES 'value': `SET SESSION NAMES 'UTF8';`
-- SET NAMES DEFAULT: `SET NAMES DEFAULT;`
-- SET SEED: `SET seed TO 0.5;`
-- SET SEED: `SET seed = -0.25;`
-- RESET configuration_parameter: `RESET work_mem;`
-- RESET configuration_parameter: `RESET st.custom;`
-- RESET ALL: `RESET ALL;`
-- RESET TIME ZONE: `RESET TIME ZONE;`
-- SHOW name: `SHOW work_mem;`
-- SHOW name: `SHOW server_version;`
-- SHOW name: `SHOW search_path;`
-- SHOW name: `SHOW st.custom;`
-- SHOW TIME ZONE: `SHOW TIME ZONE;`
-- SHOW TRANSACTION ISOLATION LEVEL: `SHOW TRANSACTION ISOLATION LEVEL;`
-- SHOW SESSION AUTHORIZATION: `SHOW SESSION AUTHORIZATION;`
-- SHOW ALL: `SHOW ALL;`
-
-</details>
+| [RESET configuration_parameter](https://www.postgresql.org/docs/18/sql-reset.html) | covered | 2 / 2 | modelled | 2 / 2 |
+| [RESET ALL](https://www.postgresql.org/docs/18/sql-reset.html) | covered | 1 / 1 | modelled | 1 / 1 |
+| [RESET TIME ZONE](https://www.postgresql.org/docs/18/sql-reset.html) | covered | 1 / 1 | modelled | 1 / 1 |
+| [SHOW name](https://www.postgresql.org/docs/18/sql-show.html) | covered | 4 / 4 | modelled | 4 / 4 |
+| [SHOW TIME ZONE](https://www.postgresql.org/docs/18/sql-set.html) | covered | 1 / 1 | modelled | 1 / 1 |
+| [SHOW TRANSACTION ISOLATION LEVEL](https://www.postgresql.org/docs/18/sql-show.html) | covered | 1 / 1 | modelled | 1 / 1 |
+| [SHOW SESSION AUTHORIZATION](https://www.postgresql.org/docs/18/sql-show.html) | covered | 1 / 1 | modelled | 1 / 1 |
+| [SHOW ALL](https://www.postgresql.org/docs/18/sql-show.html) | covered | 1 / 1 | modelled | 1 / 1 |
 
 ## Session: DISCARD, LOAD, notifications
 
 | Form | Status | Parsed | Model | Modelled |
 | ---- | ------ | ------ | ----- | -------- |
-| [DISCARD { ALL \| PLANS \| SEQUENCES \| TEMPORARY \| TEMP }](https://www.postgresql.org/docs/18/sql-discard.html) | missing | 0 / 5 | not modelled | 0 / 5 |
-| [LOAD 'filename'](https://www.postgresql.org/docs/18/sql-load.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [LISTEN channel](https://www.postgresql.org/docs/18/sql-listen.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [NOTIFY channel [ , payload ]](https://www.postgresql.org/docs/18/sql-notify.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [UNLISTEN { channel \| * }](https://www.postgresql.org/docs/18/sql-unlisten.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-
-<details><summary>Probes not parsed yet</summary>
-
-- DISCARD { ALL \| PLANS \| SEQUENCES \| TEMPORARY \| TEMP }: `DISCARD ALL;`
-- DISCARD { ALL \| PLANS \| SEQUENCES \| TEMPORARY \| TEMP }: `DISCARD PLANS;`
-- DISCARD { ALL \| PLANS \| SEQUENCES \| TEMPORARY \| TEMP }: `DISCARD SEQUENCES;`
-- DISCARD { ALL \| PLANS \| SEQUENCES \| TEMPORARY \| TEMP }: `DISCARD TEMPORARY;`
-- DISCARD { ALL \| PLANS \| SEQUENCES \| TEMPORARY \| TEMP }: `DISCARD TEMP;`
-- LOAD 'filename': `LOAD 'plpgsql';`
-- LOAD 'filename': `LOAD '$libdir/plpgsql';`
-- LISTEN channel: `LISTEN st_channel;`
-- LISTEN channel: `LISTEN "St Channel";`
-- NOTIFY channel [ , payload ]: `NOTIFY st_channel;`
-- NOTIFY channel [ , payload ]: `NOTIFY st_channel, 'payload';`
-- UNLISTEN { channel \| * }: `UNLISTEN st_channel;`
-- UNLISTEN { channel \| * }: `UNLISTEN *;`
-
-</details>
+| [DISCARD { ALL \| PLANS \| SEQUENCES \| TEMPORARY \| TEMP }](https://www.postgresql.org/docs/18/sql-discard.html) | covered | 5 / 5 | modelled | 5 / 5 |
+| [LOAD 'filename'](https://www.postgresql.org/docs/18/sql-load.html) | covered | 2 / 2 | modelled | 2 / 2 |
+| [LISTEN channel](https://www.postgresql.org/docs/18/sql-listen.html) | covered | 2 / 2 | modelled | 2 / 2 |
+| [NOTIFY channel [ , payload ]](https://www.postgresql.org/docs/18/sql-notify.html) | covered | 2 / 2 | modelled | 2 / 2 |
+| [UNLISTEN { channel \| * }](https://www.postgresql.org/docs/18/sql-unlisten.html) | covered | 2 / 2 | modelled | 2 / 2 |
 
 ## Prepared statements
 
@@ -2062,130 +1829,56 @@ Model defects: none.
 | ---- | ------ | ------ | ----- | -------- |
 | [PREPARE name AS statement](https://www.postgresql.org/docs/18/sql-prepare.html) | covered | 8 / 8 | modelled | 8 / 8 |
 | [PREPARE name ( data_type [, ...] ) AS statement](https://www.postgresql.org/docs/18/sql-prepare.html) | covered | 2 / 2 | modelled | 2 / 2 |
-| [EXECUTE name [ ( parameter [, ...] ) ]](https://www.postgresql.org/docs/18/sql-execute.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [DEALLOCATE [ PREPARE ] { name \| ALL }](https://www.postgresql.org/docs/18/sql-deallocate.html) | missing | 0 / 4 | not modelled | 0 / 4 |
-
-<details><summary>Probes not parsed yet</summary>
-
-- EXECUTE name [ ( parameter [, ...] ) ]: `EXECUTE st_q0;`
-- EXECUTE name [ ( parameter [, ...] ) ]: `EXECUTE st_q2 (1, 'x');`
-- DEALLOCATE [ PREPARE ] { name \| ALL }: `DEALLOCATE st_q0;`
-- DEALLOCATE [ PREPARE ] { name \| ALL }: `DEALLOCATE PREPARE st_q0;`
-- DEALLOCATE [ PREPARE ] { name \| ALL }: `DEALLOCATE ALL;`
-- DEALLOCATE [ PREPARE ] { name \| ALL }: `DEALLOCATE PREPARE ALL;`
-
-</details>
+| [EXECUTE name [ ( parameter [, ...] ) ]](https://www.postgresql.org/docs/18/sql-execute.html) | covered | 2 / 2 | modelled | 2 / 2 |
+| [DEALLOCATE [ PREPARE ] { name \| ALL }](https://www.postgresql.org/docs/18/sql-deallocate.html) | covered | 4 / 4 | modelled | 4 / 4 |
 
 ## Cursors
 
 | Form | Status | Parsed | Model | Modelled |
 | ---- | ------ | ------ | ----- | -------- |
-| [DECLARE name CURSOR FOR query](https://www.postgresql.org/docs/18/sql-declare.html) | missing | 0 / 4 | not modelled | 0 / 4 |
-| [DECLARE name BINARY CURSOR](https://www.postgresql.org/docs/18/sql-declare.html) | missing | 0 / 1 | not modelled | 0 / 1 |
-| [DECLARE name { ASENSITIVE \| INSENSITIVE } CURSOR](https://www.postgresql.org/docs/18/sql-declare.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [DECLARE name [ NO ] SCROLL CURSOR](https://www.postgresql.org/docs/18/sql-declare.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [DECLARE name CURSOR { WITH \| WITHOUT } HOLD](https://www.postgresql.org/docs/18/sql-declare.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [DECLARE with every option](https://www.postgresql.org/docs/18/sql-declare.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [DECLARE … WITH HOLD outside a transaction block](https://www.postgresql.org/docs/18/sql-declare.html) | missing | 0 / 1 | not modelled | 0 / 1 |
-| [FETCH cursor_name](https://www.postgresql.org/docs/18/sql-fetch.html) | missing | 0 / 3 | not modelled | 0 / 3 |
-| [FETCH { NEXT \| PRIOR \| FIRST \| LAST } [ FROM \| IN ] cursor_name](https://www.postgresql.org/docs/18/sql-fetch.html) | missing | 0 / 5 | not modelled | 0 / 5 |
-| [FETCH { ABSOLUTE \| RELATIVE } count](https://www.postgresql.org/docs/18/sql-fetch.html) | missing | 0 / 5 | not modelled | 0 / 5 |
-| [FETCH count](https://www.postgresql.org/docs/18/sql-fetch.html) | missing | 0 / 3 | not modelled | 0 / 3 |
-| [FETCH ALL](https://www.postgresql.org/docs/18/sql-fetch.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [FETCH FORWARD [ count \| ALL ]](https://www.postgresql.org/docs/18/sql-fetch.html) | missing | 0 / 3 | not modelled | 0 / 3 |
-| [FETCH BACKWARD [ count \| ALL ]](https://www.postgresql.org/docs/18/sql-fetch.html) | missing | 0 / 3 | not modelled | 0 / 3 |
-| [MOVE cursor_name](https://www.postgresql.org/docs/18/sql-move.html) | missing | 0 / 3 | not modelled | 0 / 3 |
-| [MOVE { NEXT \| PRIOR \| FIRST \| LAST } [ FROM \| IN ] cursor_name](https://www.postgresql.org/docs/18/sql-move.html) | missing | 0 / 4 | not modelled | 0 / 4 |
-| [MOVE { ABSOLUTE \| RELATIVE } count](https://www.postgresql.org/docs/18/sql-move.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [MOVE count](https://www.postgresql.org/docs/18/sql-move.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [MOVE ALL](https://www.postgresql.org/docs/18/sql-move.html) | missing | 0 / 1 | not modelled | 0 / 1 |
-| [MOVE FORWARD [ count \| ALL ]](https://www.postgresql.org/docs/18/sql-move.html) | missing | 0 / 3 | not modelled | 0 / 3 |
-| [MOVE BACKWARD [ count \| ALL ]](https://www.postgresql.org/docs/18/sql-move.html) | missing | 0 / 3 | not modelled | 0 / 3 |
-| [CLOSE { name \| ALL }](https://www.postgresql.org/docs/18/sql-close.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-
-<details><summary>Probes not parsed yet</summary>
-
-- DECLARE name CURSOR FOR query: `DECLARE st_c CURSOR FOR SELECT a FROM st_t;`
-- DECLARE name CURSOR FOR query: `DECLARE st_c CURSOR FOR VALUES (1), (2);`
-- DECLARE name CURSOR FOR query: `DECLARE st_c CURSOR FOR TABLE st_t;`
-- DECLARE name CURSOR FOR query: `DECLARE st_c CURSOR FOR SELECT a FROM st_t FOR UPDATE;`
-- DECLARE name BINARY CURSOR: `DECLARE st_c BINARY CURSOR FOR SELECT a FROM st_t;`
-- DECLARE name { ASENSITIVE \| INSENSITIVE } CURSOR: `DECLARE st_c ASENSITIVE CURSOR FOR SELECT a FROM st_t;`
-- DECLARE name { ASENSITIVE \| INSENSITIVE } CURSOR: `DECLARE st_c INSENSITIVE CURSOR FOR SELECT a FROM st_t;`
-- DECLARE name [ NO ] SCROLL CURSOR: `DECLARE st_c SCROLL CURSOR FOR SELECT a FROM st_t;`
-- DECLARE name [ NO ] SCROLL CURSOR: `DECLARE st_c NO SCROLL CURSOR FOR SELECT a FROM st_t;`
-- DECLARE name CURSOR { WITH \| WITHOUT } HOLD: `DECLARE st_c CURSOR WITH HOLD FOR SELECT a FROM st_t;`
-- DECLARE name CURSOR { WITH \| WITHOUT } HOLD: `DECLARE st_c CURSOR WITHOUT HOLD FOR SELECT a FROM st_t;`
-- DECLARE with every option: `DECLARE st_c BINARY INSENSITIVE SCROLL CURSOR WITH HOLD FOR SELECT a FROM st_t;`
-- DECLARE with every option: `DECLARE st_c BINARY ASENSITIVE NO SCROLL CURSOR WITHOUT HOLD FOR SELECT a FROM st_t;`
-- DECLARE … WITH HOLD outside a transaction block: `DECLARE st_h CURSOR WITH HOLD FOR SELECT a FROM st_t;`
-- FETCH cursor_name: `FETCH st_cur;`
-- FETCH cursor_name: `FETCH FROM st_cur;`
-- FETCH cursor_name: `FETCH IN st_cur;`
-- FETCH { NEXT \| PRIOR \| FIRST \| LAST } [ FROM \| IN ] cursor_name: `FETCH NEXT FROM st_cur;`
-- FETCH { NEXT \| PRIOR \| FIRST \| LAST } [ FROM \| IN ] cursor_name: `FETCH NEXT st_cur;`
-- FETCH { NEXT \| PRIOR \| FIRST \| LAST } [ FROM \| IN ] cursor_name: `FETCH PRIOR FROM st_cur;`
-- FETCH { NEXT \| PRIOR \| FIRST \| LAST } [ FROM \| IN ] cursor_name: `FETCH FIRST FROM st_cur;`
-- FETCH { NEXT \| PRIOR \| FIRST \| LAST } [ FROM \| IN ] cursor_name: `FETCH LAST IN st_cur;`
-- FETCH { ABSOLUTE \| RELATIVE } count: `FETCH ABSOLUTE 2 FROM st_cur;`
-- FETCH { ABSOLUTE \| RELATIVE } count: `FETCH ABSOLUTE -1 FROM st_cur;`
-- FETCH { ABSOLUTE \| RELATIVE } count: `FETCH RELATIVE 1 FROM st_cur;`
-- FETCH { ABSOLUTE \| RELATIVE } count: `FETCH RELATIVE -1 IN st_cur;`
-- FETCH { ABSOLUTE \| RELATIVE } count: `FETCH RELATIVE 0 st_cur;`
-- FETCH count: `FETCH 2 FROM st_cur;`
-- FETCH count: `FETCH -1 FROM st_cur;`
-- FETCH count: `FETCH 2 st_cur;`
-- FETCH ALL: `FETCH ALL FROM st_cur;`
-- FETCH ALL: `FETCH ALL st_cur;`
-- FETCH FORWARD [ count \| ALL ]: `FETCH FORWARD FROM st_cur;`
-- FETCH FORWARD [ count \| ALL ]: `FETCH FORWARD 2 FROM st_cur;`
-- FETCH FORWARD [ count \| ALL ]: `FETCH FORWARD ALL IN st_cur;`
-- FETCH BACKWARD [ count \| ALL ]: `FETCH BACKWARD FROM st_cur;`
-- FETCH BACKWARD [ count \| ALL ]: `FETCH BACKWARD 2 FROM st_cur;`
-- FETCH BACKWARD [ count \| ALL ]: `FETCH BACKWARD ALL IN st_cur;`
-- MOVE cursor_name: `MOVE st_cur;`
-- MOVE cursor_name: `MOVE FROM st_cur;`
-- MOVE cursor_name: `MOVE IN st_cur;`
-- MOVE { NEXT \| PRIOR \| FIRST \| LAST } [ FROM \| IN ] cursor_name: `MOVE NEXT FROM st_cur;`
-- MOVE { NEXT \| PRIOR \| FIRST \| LAST } [ FROM \| IN ] cursor_name: `MOVE PRIOR FROM st_cur;`
-- MOVE { NEXT \| PRIOR \| FIRST \| LAST } [ FROM \| IN ] cursor_name: `MOVE FIRST IN st_cur;`
-- MOVE { NEXT \| PRIOR \| FIRST \| LAST } [ FROM \| IN ] cursor_name: `MOVE LAST st_cur;`
-- MOVE { ABSOLUTE \| RELATIVE } count: `MOVE ABSOLUTE 2 FROM st_cur;`
-- MOVE { ABSOLUTE \| RELATIVE } count: `MOVE RELATIVE -1 FROM st_cur;`
-- MOVE count: `MOVE 2 FROM st_cur;`
-- MOVE count: `MOVE -1 IN st_cur;`
-- MOVE ALL: `MOVE ALL FROM st_cur;`
-- MOVE FORWARD [ count \| ALL ]: `MOVE FORWARD FROM st_cur;`
-- MOVE FORWARD [ count \| ALL ]: `MOVE FORWARD 2 FROM st_cur;`
-- MOVE FORWARD [ count \| ALL ]: `MOVE FORWARD ALL FROM st_cur;`
-- MOVE BACKWARD [ count \| ALL ]: `MOVE BACKWARD FROM st_cur;`
-- MOVE BACKWARD [ count \| ALL ]: `MOVE BACKWARD 2 FROM st_cur;`
-- MOVE BACKWARD [ count \| ALL ]: `MOVE BACKWARD ALL FROM st_cur;`
-- CLOSE { name \| ALL }: `CLOSE st_cur;`
-- CLOSE { name \| ALL }: `CLOSE ALL;`
-
-</details>
+| [DECLARE name CURSOR FOR query](https://www.postgresql.org/docs/18/sql-declare.html) | covered | 4 / 4 | modelled | 4 / 4 |
+| [DECLARE name BINARY CURSOR](https://www.postgresql.org/docs/18/sql-declare.html) | covered | 1 / 1 | modelled | 1 / 1 |
+| [DECLARE name { ASENSITIVE \| INSENSITIVE } CURSOR](https://www.postgresql.org/docs/18/sql-declare.html) | covered | 2 / 2 | modelled | 2 / 2 |
+| [DECLARE name [ NO ] SCROLL CURSOR](https://www.postgresql.org/docs/18/sql-declare.html) | covered | 2 / 2 | modelled | 2 / 2 |
+| [DECLARE name CURSOR { WITH \| WITHOUT } HOLD](https://www.postgresql.org/docs/18/sql-declare.html) | covered | 2 / 2 | modelled | 2 / 2 |
+| [DECLARE with every option](https://www.postgresql.org/docs/18/sql-declare.html) | covered | 2 / 2 | modelled | 2 / 2 |
+| [DECLARE … WITH HOLD outside a transaction block](https://www.postgresql.org/docs/18/sql-declare.html) | covered | 1 / 1 | modelled | 1 / 1 |
+| [FETCH cursor_name](https://www.postgresql.org/docs/18/sql-fetch.html) | covered | 3 / 3 | modelled | 3 / 3 |
+| [FETCH { NEXT \| PRIOR \| FIRST \| LAST } [ FROM \| IN ] cursor_name](https://www.postgresql.org/docs/18/sql-fetch.html) | covered | 5 / 5 | modelled | 5 / 5 |
+| [FETCH { ABSOLUTE \| RELATIVE } count](https://www.postgresql.org/docs/18/sql-fetch.html) | covered | 5 / 5 | modelled | 5 / 5 |
+| [FETCH count](https://www.postgresql.org/docs/18/sql-fetch.html) | covered | 3 / 3 | modelled | 3 / 3 |
+| [FETCH ALL](https://www.postgresql.org/docs/18/sql-fetch.html) | covered | 2 / 2 | modelled | 2 / 2 |
+| [FETCH FORWARD [ count \| ALL ]](https://www.postgresql.org/docs/18/sql-fetch.html) | covered | 3 / 3 | modelled | 3 / 3 |
+| [FETCH BACKWARD [ count \| ALL ]](https://www.postgresql.org/docs/18/sql-fetch.html) | covered | 3 / 3 | modelled | 3 / 3 |
+| [MOVE cursor_name](https://www.postgresql.org/docs/18/sql-move.html) | covered | 3 / 3 | modelled | 3 / 3 |
+| [MOVE { NEXT \| PRIOR \| FIRST \| LAST } [ FROM \| IN ] cursor_name](https://www.postgresql.org/docs/18/sql-move.html) | covered | 4 / 4 | modelled | 4 / 4 |
+| [MOVE { ABSOLUTE \| RELATIVE } count](https://www.postgresql.org/docs/18/sql-move.html) | covered | 2 / 2 | modelled | 2 / 2 |
+| [MOVE count](https://www.postgresql.org/docs/18/sql-move.html) | covered | 2 / 2 | modelled | 2 / 2 |
+| [MOVE ALL](https://www.postgresql.org/docs/18/sql-move.html) | covered | 1 / 1 | modelled | 1 / 1 |
+| [MOVE FORWARD [ count \| ALL ]](https://www.postgresql.org/docs/18/sql-move.html) | covered | 3 / 3 | modelled | 3 / 3 |
+| [MOVE BACKWARD [ count \| ALL ]](https://www.postgresql.org/docs/18/sql-move.html) | covered | 3 / 3 | modelled | 3 / 3 |
+| [CLOSE { name \| ALL }](https://www.postgresql.org/docs/18/sql-close.html) | covered | 2 / 2 | modelled | 2 / 2 |
 
 ## DO and CALL
 
 | Form | Status | Parsed | Model | Modelled |
 | ---- | ------ | ------ | ----- | -------- |
-| [DO code](https://www.postgresql.org/docs/18/sql-do.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [DO LANGUAGE lang_name code](https://www.postgresql.org/docs/18/sql-do.html) | missing | 0 / 1 | not modelled | 0 / 1 |
-| [DO code LANGUAGE lang_name](https://www.postgresql.org/docs/18/sql-do.html) | missing | 0 / 1 | not modelled | 0 / 1 |
-| [CALL name ( [ argument ] [, ...] )](https://www.postgresql.org/docs/18/sql-call.html) | missing | 0 / 5 | not modelled | 0 / 5 |
+| [DO code](https://www.postgresql.org/docs/18/sql-do.html) | covered | 2 / 2 | modelled | 2 / 2 |
+| [DO LANGUAGE lang_name code](https://www.postgresql.org/docs/18/sql-do.html) | covered | 1 / 1 | modelled | 1 / 1 |
+| [DO code LANGUAGE lang_name](https://www.postgresql.org/docs/18/sql-do.html) | covered | 1 / 1 | modelled | 1 / 1 |
+| [CALL name ( [ argument ] [, ...] )](https://www.postgresql.org/docs/18/sql-call.html) | covered | 5 / 5 | modelled | 5 / 5 |
 
-<details><summary>Probes not parsed yet</summary>
+<details><summary>Refused by design</summary>
 
-- DO code: `DO $$BEGIN PERFORM 1; END$$;`
-- DO code: `DO 'BEGIN NULL; END';`
-- DO LANGUAGE lang_name code: `DO LANGUAGE plpgsql $$BEGIN NULL; END$$;`
-- DO code LANGUAGE lang_name: `DO $$BEGIN NULL; END$$ LANGUAGE plpgsql;`
-- CALL name ( [ argument ] [, ...] ): `CALL st_p();`
-- CALL name ( [ argument ] [, ...] ): `CALL st_p2(1);`
-- CALL name ( [ argument ] [, ...] ): `CALL public.st_p2(1);`
-- CALL name ( [ argument ] [, ...] ): `CALL st_p2(x => 1);`
-- CALL name ( [ argument ] [, ...] ): `CALL st_p3(1, NULL);`
+- DO code: `DO $$BEGIN PERFORM 1; END$$;` — OpaqueStatement: DO: the body is code in another language, which replay does not read; write the statements directly
+- DO code: `DO 'BEGIN NULL; END';` — OpaqueStatement: DO: the body is code in another language, which replay does not read; write the statements directly
+- DO LANGUAGE lang_name code: `DO LANGUAGE plpgsql $$BEGIN NULL; END$$;` — OpaqueStatement: DO: the body is code in another language, which replay does not read; write the statements directly
+- DO code LANGUAGE lang_name: `DO $$BEGIN NULL; END$$ LANGUAGE plpgsql;` — OpaqueStatement: DO: the body is code in another language, which replay does not read; write the statements directly
+- CALL name ( [ argument ] [, ...] ): `CALL st_p();` — OpaqueStatement: CALL public.st_p: a procedure may commit or roll back inside, which replay cannot see; write the statements directly
+- CALL name ( [ argument ] [, ...] ): `CALL st_p2(1);` — OpaqueStatement: CALL public.st_p2: a procedure may commit or roll back inside, which replay cannot see; write the statements directly
+- CALL name ( [ argument ] [, ...] ): `CALL public.st_p2(1);` — OpaqueStatement: CALL public.st_p2: a procedure may commit or roll back inside, which replay cannot see; write the statements directly
+- CALL name ( [ argument ] [, ...] ): `CALL st_p2(x => 1);` — OpaqueStatement: CALL public.st_p2: a procedure may commit or roll back inside, which replay cannot see; write the statements directly
+- CALL name ( [ argument ] [, ...] ): `CALL st_p3(1, NULL);` — OpaqueStatement: CALL public.st_p3: a procedure may commit or roll back inside, which replay cannot see; write the statements directly
 
 </details>
 
@@ -2193,280 +1886,87 @@ Model defects: none.
 
 | Form | Status | Parsed | Model | Modelled |
 | ---- | ------ | ------ | ----- | -------- |
-| [VACUUM](https://www.postgresql.org/docs/18/sql-vacuum.html) | missing | 0 / 1 | not modelled | 0 / 1 |
-| [VACUUM table_and_columns [, ...]](https://www.postgresql.org/docs/18/sql-vacuum.html) | missing | 0 / 3 | not modelled | 0 / 3 |
-| [VACUUM [ ONLY ] table_name [ * ]](https://www.postgresql.org/docs/18/sql-vacuum.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [VACUUM … table_name ( column_name [, ...] )](https://www.postgresql.org/docs/18/sql-vacuum.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [VACUUM [ FULL ] [ FREEZE ] [ VERBOSE ] [ ANALYZE ] (legacy syntax)](https://www.postgresql.org/docs/18/sql-vacuum.html) | missing | 0 / 6 | not modelled | 0 / 6 |
-| [VACUUM ( option [, ...] )](https://www.postgresql.org/docs/18/sql-vacuum.html) | missing | 0 / 3 | not modelled | 0 / 3 |
-| [VACUUM option VERBOSE [ boolean ]](https://www.postgresql.org/docs/18/sql-vacuum.html) | missing | 0 / 7 | not modelled | 0 / 7 |
-| [VACUUM option FULL [ boolean ]](https://www.postgresql.org/docs/18/sql-vacuum.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [VACUUM option FREEZE [ boolean ]](https://www.postgresql.org/docs/18/sql-vacuum.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [VACUUM option ANALYZE [ boolean ]](https://www.postgresql.org/docs/18/sql-vacuum.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [VACUUM option DISABLE_PAGE_SKIPPING [ boolean ]](https://www.postgresql.org/docs/18/sql-vacuum.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [VACUUM option SKIP_LOCKED [ boolean ]](https://www.postgresql.org/docs/18/sql-vacuum.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [VACUUM option INDEX_CLEANUP { AUTO \| ON \| OFF }](https://www.postgresql.org/docs/18/sql-vacuum.html) | missing | 0 / 4 | not modelled | 0 / 4 |
-| [VACUUM option PROCESS_MAIN [ boolean ]](https://www.postgresql.org/docs/18/sql-vacuum.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [VACUUM option PROCESS_TOAST [ boolean ]](https://www.postgresql.org/docs/18/sql-vacuum.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [VACUUM option TRUNCATE [ boolean ]](https://www.postgresql.org/docs/18/sql-vacuum.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [VACUUM option PARALLEL integer](https://www.postgresql.org/docs/18/sql-vacuum.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [VACUUM option SKIP_DATABASE_STATS [ boolean ]](https://www.postgresql.org/docs/18/sql-vacuum.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [VACUUM option ONLY_DATABASE_STATS [ boolean ]](https://www.postgresql.org/docs/18/sql-vacuum.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [VACUUM option BUFFER_USAGE_LIMIT size](https://www.postgresql.org/docs/18/sql-vacuum.html) | missing | 0 / 3 | not modelled | 0 / 3 |
-| [ANALYZE](https://www.postgresql.org/docs/18/sql-analyze.html) | missing | 0 / 1 | not modelled | 0 / 1 |
-| [ANALYZE table_and_columns [, ...]](https://www.postgresql.org/docs/18/sql-analyze.html) | missing | 0 / 4 | not modelled | 0 / 4 |
-| [ANALYZE [ ONLY ] table_name [ * ]](https://www.postgresql.org/docs/18/sql-analyze.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [ANALYZE VERBOSE (legacy syntax)](https://www.postgresql.org/docs/18/sql-analyze.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [ANALYSE (alternative spelling)](https://www.postgresql.org/docs/18/sql-analyze.html) | missing | 0 / 6 | not modelled | 0 / 6 |
-| [ANALYZE ( option [, ...] )](https://www.postgresql.org/docs/18/sql-analyze.html) | missing | 0 / 6 | not modelled | 0 / 6 |
-
-<details><summary>Probes not parsed yet</summary>
-
-- VACUUM: `VACUUM;`
-- VACUUM table_and_columns [, ...]: `VACUUM st_t;`
-- VACUUM table_and_columns [, ...]: `VACUUM st_t, st_u;`
-- VACUUM table_and_columns [, ...]: `VACUUM public.st_t;`
-- VACUUM [ ONLY ] table_name [ * ]: `VACUUM ONLY st_t;`
-- VACUUM [ ONLY ] table_name [ * ]: `VACUUM st_t *;`
-- VACUUM … table_name ( column_name [, ...] ): `VACUUM ANALYZE st_t (a);`
-- VACUUM … table_name ( column_name [, ...] ): `VACUUM (ANALYZE) st_t (a, b), st_u (c);`
-- VACUUM [ FULL ] [ FREEZE ] [ VERBOSE ] [ ANALYZE ] (legacy syntax): `VACUUM FULL;`
-- VACUUM [ FULL ] [ FREEZE ] [ VERBOSE ] [ ANALYZE ] (legacy syntax): `VACUUM FREEZE st_t;`
-- VACUUM [ FULL ] [ FREEZE ] [ VERBOSE ] [ ANALYZE ] (legacy syntax): `VACUUM VERBOSE st_t;`
-- VACUUM [ FULL ] [ FREEZE ] [ VERBOSE ] [ ANALYZE ] (legacy syntax): `VACUUM ANALYZE;`
-- VACUUM [ FULL ] [ FREEZE ] [ VERBOSE ] [ ANALYZE ] (legacy syntax): `VACUUM FULL FREEZE VERBOSE ANALYZE st_t;`
-- VACUUM [ FULL ] [ FREEZE ] [ VERBOSE ] [ ANALYZE ] (legacy syntax): `VACUUM FULL ANALYZE st_t (a);`
-- VACUUM ( option [, ...] ): `VACUUM (VERBOSE) st_t;`
-- VACUUM ( option [, ...] ): `VACUUM (FULL, VERBOSE, ANALYZE) st_t;`
-- VACUUM ( option [, ...] ): `VACUUM (VERBOSE);`
-- VACUUM option VERBOSE [ boolean ]: `VACUUM (VERBOSE true) st_t;`
-- VACUUM option VERBOSE [ boolean ]: `VACUUM (VERBOSE false) st_t;`
-- VACUUM option VERBOSE [ boolean ]: `VACUUM (VERBOSE on) st_t;`
-- VACUUM option VERBOSE [ boolean ]: `VACUUM (VERBOSE off) st_t;`
-- VACUUM option VERBOSE [ boolean ]: `VACUUM (VERBOSE 1) st_t;`
-- VACUUM option VERBOSE [ boolean ]: `VACUUM (VERBOSE 0) st_t;`
-- VACUUM option VERBOSE [ boolean ]: `VACUUM (VERBOSE 'true') st_t;`
-- VACUUM option FULL [ boolean ]: `VACUUM (FULL) st_t;`
-- VACUUM option FULL [ boolean ]: `VACUUM (FULL false) st_t;`
-- VACUUM option FREEZE [ boolean ]: `VACUUM (FREEZE) st_t;`
-- VACUUM option FREEZE [ boolean ]: `VACUUM (FREEZE true) st_t;`
-- VACUUM option ANALYZE [ boolean ]: `VACUUM (ANALYZE) st_t;`
-- VACUUM option ANALYZE [ boolean ]: `VACUUM (ANALYZE false) st_t;`
-- VACUUM option DISABLE_PAGE_SKIPPING [ boolean ]: `VACUUM (DISABLE_PAGE_SKIPPING) st_t;`
-- VACUUM option DISABLE_PAGE_SKIPPING [ boolean ]: `VACUUM (DISABLE_PAGE_SKIPPING false) st_t;`
-- VACUUM option SKIP_LOCKED [ boolean ]: `VACUUM (SKIP_LOCKED) st_t;`
-- VACUUM option SKIP_LOCKED [ boolean ]: `VACUUM (SKIP_LOCKED true) st_t;`
-- VACUUM option INDEX_CLEANUP { AUTO \| ON \| OFF }: `VACUUM (INDEX_CLEANUP AUTO) st_t;`
-- VACUUM option INDEX_CLEANUP { AUTO \| ON \| OFF }: `VACUUM (INDEX_CLEANUP ON) st_t;`
-- VACUUM option INDEX_CLEANUP { AUTO \| ON \| OFF }: `VACUUM (INDEX_CLEANUP OFF) st_t;`
-- VACUUM option INDEX_CLEANUP { AUTO \| ON \| OFF }: `VACUUM (INDEX_CLEANUP) st_t;`
-- VACUUM option PROCESS_MAIN [ boolean ]: `VACUUM (PROCESS_MAIN) st_t;`
-- VACUUM option PROCESS_MAIN [ boolean ]: `VACUUM (PROCESS_MAIN false) st_t;`
-- VACUUM option PROCESS_TOAST [ boolean ]: `VACUUM (PROCESS_TOAST) st_t;`
-- VACUUM option PROCESS_TOAST [ boolean ]: `VACUUM (PROCESS_TOAST false) st_t;`
-- VACUUM option TRUNCATE [ boolean ]: `VACUUM (TRUNCATE) st_t;`
-- VACUUM option TRUNCATE [ boolean ]: `VACUUM (TRUNCATE false) st_t;`
-- VACUUM option PARALLEL integer: `VACUUM (PARALLEL 2) st_t;`
-- VACUUM option PARALLEL integer: `VACUUM (PARALLEL 0) st_t;`
-- VACUUM option SKIP_DATABASE_STATS [ boolean ]: `VACUUM (SKIP_DATABASE_STATS) st_t;`
-- VACUUM option SKIP_DATABASE_STATS [ boolean ]: `VACUUM (SKIP_DATABASE_STATS false) st_t;`
-- VACUUM option ONLY_DATABASE_STATS [ boolean ]: `VACUUM (ONLY_DATABASE_STATS);`
-- VACUUM option ONLY_DATABASE_STATS [ boolean ]: `VACUUM (ONLY_DATABASE_STATS true, VERBOSE);`
-- VACUUM option BUFFER_USAGE_LIMIT size: `VACUUM (BUFFER_USAGE_LIMIT '256kB') st_t;`
-- VACUUM option BUFFER_USAGE_LIMIT size: `VACUUM (BUFFER_USAGE_LIMIT 512) st_t;`
-- VACUUM option BUFFER_USAGE_LIMIT size: `VACUUM (BUFFER_USAGE_LIMIT 0) st_t;`
-- ANALYZE: `ANALYZE;`
-- ANALYZE table_and_columns [, ...]: `ANALYZE st_t;`
-- ANALYZE table_and_columns [, ...]: `ANALYZE st_t (a);`
-- ANALYZE table_and_columns [, ...]: `ANALYZE st_t (a, b), st_u;`
-- ANALYZE table_and_columns [, ...]: `ANALYZE public.st_t;`
-- ANALYZE [ ONLY ] table_name [ * ]: `ANALYZE ONLY st_t;`
-- ANALYZE [ ONLY ] table_name [ * ]: `ANALYZE st_t *;`
-- ANALYZE VERBOSE (legacy syntax): `ANALYZE VERBOSE;`
-- ANALYZE VERBOSE (legacy syntax): `ANALYZE VERBOSE st_t (a);`
-- ANALYSE (alternative spelling): `ANALYSE;`
-- ANALYSE (alternative spelling): `ANALYSE st_t;`
-- ANALYSE (alternative spelling): `ANALYSE VERBOSE st_t;`
-- ANALYSE (alternative spelling): `ANALYSE (VERBOSE) st_t;`
-- ANALYSE (alternative spelling): `VACUUM ANALYSE st_t;`
-- ANALYSE (alternative spelling): `VACUUM (ANALYSE) st_t;`
-- ANALYZE ( option [, ...] ): `ANALYZE (VERBOSE) st_t;`
-- ANALYZE ( option [, ...] ): `ANALYZE (VERBOSE false) st_t;`
-- ANALYZE ( option [, ...] ): `ANALYZE (SKIP_LOCKED) st_t;`
-- ANALYZE ( option [, ...] ): `ANALYZE (SKIP_LOCKED true, VERBOSE) st_t;`
-- ANALYZE ( option [, ...] ): `ANALYZE (BUFFER_USAGE_LIMIT '1MB') st_t;`
-- ANALYZE ( option [, ...] ): `ANALYZE (VERBOSE);`
-
-</details>
+| [VACUUM](https://www.postgresql.org/docs/18/sql-vacuum.html) | covered | 1 / 1 | modelled | 1 / 1 |
+| [VACUUM table_and_columns [, ...]](https://www.postgresql.org/docs/18/sql-vacuum.html) | covered | 3 / 3 | modelled | 3 / 3 |
+| [VACUUM [ ONLY ] table_name [ * ]](https://www.postgresql.org/docs/18/sql-vacuum.html) | covered | 2 / 2 | modelled | 2 / 2 |
+| [VACUUM … table_name ( column_name [, ...] )](https://www.postgresql.org/docs/18/sql-vacuum.html) | covered | 2 / 2 | modelled | 2 / 2 |
+| [VACUUM [ FULL ] [ FREEZE ] [ VERBOSE ] [ ANALYZE ] (legacy syntax)](https://www.postgresql.org/docs/18/sql-vacuum.html) | covered | 6 / 6 | modelled | 6 / 6 |
+| [VACUUM ( option [, ...] )](https://www.postgresql.org/docs/18/sql-vacuum.html) | covered | 3 / 3 | modelled | 3 / 3 |
+| [VACUUM option VERBOSE [ boolean ]](https://www.postgresql.org/docs/18/sql-vacuum.html) | covered | 7 / 7 | modelled | 7 / 7 |
+| [VACUUM option FULL [ boolean ]](https://www.postgresql.org/docs/18/sql-vacuum.html) | covered | 2 / 2 | modelled | 2 / 2 |
+| [VACUUM option FREEZE [ boolean ]](https://www.postgresql.org/docs/18/sql-vacuum.html) | covered | 2 / 2 | modelled | 2 / 2 |
+| [VACUUM option ANALYZE [ boolean ]](https://www.postgresql.org/docs/18/sql-vacuum.html) | covered | 2 / 2 | modelled | 2 / 2 |
+| [VACUUM option DISABLE_PAGE_SKIPPING [ boolean ]](https://www.postgresql.org/docs/18/sql-vacuum.html) | covered | 2 / 2 | modelled | 2 / 2 |
+| [VACUUM option SKIP_LOCKED [ boolean ]](https://www.postgresql.org/docs/18/sql-vacuum.html) | covered | 2 / 2 | modelled | 2 / 2 |
+| [VACUUM option INDEX_CLEANUP { AUTO \| ON \| OFF }](https://www.postgresql.org/docs/18/sql-vacuum.html) | covered | 4 / 4 | modelled | 4 / 4 |
+| [VACUUM option PROCESS_MAIN [ boolean ]](https://www.postgresql.org/docs/18/sql-vacuum.html) | covered | 2 / 2 | modelled | 2 / 2 |
+| [VACUUM option PROCESS_TOAST [ boolean ]](https://www.postgresql.org/docs/18/sql-vacuum.html) | covered | 2 / 2 | modelled | 2 / 2 |
+| [VACUUM option TRUNCATE [ boolean ]](https://www.postgresql.org/docs/18/sql-vacuum.html) | covered | 2 / 2 | modelled | 2 / 2 |
+| [VACUUM option PARALLEL integer](https://www.postgresql.org/docs/18/sql-vacuum.html) | covered | 2 / 2 | modelled | 2 / 2 |
+| [VACUUM option SKIP_DATABASE_STATS [ boolean ]](https://www.postgresql.org/docs/18/sql-vacuum.html) | covered | 2 / 2 | modelled | 2 / 2 |
+| [VACUUM option ONLY_DATABASE_STATS [ boolean ]](https://www.postgresql.org/docs/18/sql-vacuum.html) | covered | 2 / 2 | modelled | 2 / 2 |
+| [VACUUM option BUFFER_USAGE_LIMIT size](https://www.postgresql.org/docs/18/sql-vacuum.html) | covered | 3 / 3 | modelled | 3 / 3 |
+| [ANALYZE](https://www.postgresql.org/docs/18/sql-analyze.html) | covered | 1 / 1 | modelled | 1 / 1 |
+| [ANALYZE table_and_columns [, ...]](https://www.postgresql.org/docs/18/sql-analyze.html) | covered | 4 / 4 | modelled | 4 / 4 |
+| [ANALYZE [ ONLY ] table_name [ * ]](https://www.postgresql.org/docs/18/sql-analyze.html) | covered | 2 / 2 | modelled | 2 / 2 |
+| [ANALYZE VERBOSE (legacy syntax)](https://www.postgresql.org/docs/18/sql-analyze.html) | covered | 2 / 2 | modelled | 2 / 2 |
+| [ANALYSE (alternative spelling)](https://www.postgresql.org/docs/18/sql-analyze.html) | covered | 6 / 6 | modelled | 6 / 6 |
+| [ANALYZE ( option [, ...] )](https://www.postgresql.org/docs/18/sql-analyze.html) | covered | 6 / 6 | modelled | 6 / 6 |
 
 ## Maintenance: CLUSTER, REINDEX, CHECKPOINT
 
 | Form | Status | Parsed | Model | Modelled |
 | ---- | ------ | ------ | ----- | -------- |
-| [CLUSTER table_name USING index_name](https://www.postgresql.org/docs/18/sql-cluster.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [CLUSTER table_name](https://www.postgresql.org/docs/18/sql-cluster.html) | missing | 0 / 1 | not modelled | 0 / 1 |
-| [CLUSTER (all previously clustered tables)](https://www.postgresql.org/docs/18/sql-cluster.html) | missing | 0 / 1 | not modelled | 0 / 1 |
-| [CLUSTER VERBOSE (legacy syntax)](https://www.postgresql.org/docs/18/sql-cluster.html) | missing | 0 / 3 | not modelled | 0 / 3 |
-| [CLUSTER ( option [, ...] )](https://www.postgresql.org/docs/18/sql-cluster.html) | missing | 0 / 3 | not modelled | 0 / 3 |
-| [CLUSTER index_name ON table_name (pre-8.3 syntax)](https://www.postgresql.org/docs/18/sql-cluster.html) | missing | 0 / 1 | not modelled | 0 / 1 |
-| [REINDEX INDEX name](https://www.postgresql.org/docs/18/sql-reindex.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [REINDEX TABLE name](https://www.postgresql.org/docs/18/sql-reindex.html) | missing | 0 / 1 | not modelled | 0 / 1 |
-| [REINDEX SCHEMA name](https://www.postgresql.org/docs/18/sql-reindex.html) | missing | 0 / 1 | not modelled | 0 / 1 |
-| [REINDEX DATABASE [ name ]](https://www.postgresql.org/docs/18/sql-reindex.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [REINDEX SYSTEM [ name ]](https://www.postgresql.org/docs/18/sql-reindex.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [REINDEX … CONCURRENTLY name](https://www.postgresql.org/docs/18/sql-reindex.html) | missing | 0 / 5 | not modelled | 0 / 5 |
-| [REINDEX option CONCURRENTLY [ boolean ]](https://www.postgresql.org/docs/18/sql-reindex.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [REINDEX option TABLESPACE new_tablespace](https://www.postgresql.org/docs/18/sql-reindex.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [REINDEX option VERBOSE [ boolean ]](https://www.postgresql.org/docs/18/sql-reindex.html) | missing | 0 / 4 | not modelled | 0 / 4 |
-| [CHECKPOINT](https://www.postgresql.org/docs/18/sql-checkpoint.html) | missing | 0 / 1 | not modelled | 0 / 1 |
-
-<details><summary>Probes not parsed yet</summary>
-
-- CLUSTER table_name USING index_name: `CLUSTER st_t USING st_t_a;`
-- CLUSTER table_name USING index_name: `CLUSTER public.st_t USING st_t_a;`
-- CLUSTER table_name: `CLUSTER st_t;`
-- CLUSTER (all previously clustered tables): `CLUSTER;`
-- CLUSTER VERBOSE (legacy syntax): `CLUSTER VERBOSE st_t USING st_t_a;`
-- CLUSTER VERBOSE (legacy syntax): `CLUSTER VERBOSE;`
-- CLUSTER VERBOSE (legacy syntax): `CLUSTER VERBOSE st_t;`
-- CLUSTER ( option [, ...] ): `CLUSTER (VERBOSE) st_t USING st_t_a;`
-- CLUSTER ( option [, ...] ): `CLUSTER (VERBOSE false) st_t;`
-- CLUSTER ( option [, ...] ): `CLUSTER (VERBOSE);`
-- CLUSTER index_name ON table_name (pre-8.3 syntax): `CLUSTER st_t_a ON st_t;`
-- REINDEX INDEX name: `REINDEX INDEX st_t_a;`
-- REINDEX INDEX name: `REINDEX INDEX public.st_t_a;`
-- REINDEX TABLE name: `REINDEX TABLE st_t;`
-- REINDEX SCHEMA name: `REINDEX SCHEMA public;`
-- REINDEX DATABASE [ name ]: `REINDEX DATABASE;`
-- REINDEX DATABASE [ name ]: `REINDEX DATABASE uncutsql_syntax_probe;`
-- REINDEX SYSTEM [ name ]: `REINDEX SYSTEM;`
-- REINDEX SYSTEM [ name ]: `REINDEX SYSTEM uncutsql_syntax_probe;`
-- REINDEX … CONCURRENTLY name: `REINDEX INDEX CONCURRENTLY st_t_a;`
-- REINDEX … CONCURRENTLY name: `REINDEX TABLE CONCURRENTLY st_t;`
-- REINDEX … CONCURRENTLY name: `REINDEX SCHEMA CONCURRENTLY public;`
-- REINDEX … CONCURRENTLY name: `REINDEX DATABASE CONCURRENTLY;`
-- REINDEX … CONCURRENTLY name: `REINDEX DATABASE CONCURRENTLY uncutsql_syntax_probe;`
-- REINDEX option CONCURRENTLY [ boolean ]: `REINDEX (CONCURRENTLY) TABLE st_t;`
-- REINDEX option CONCURRENTLY [ boolean ]: `REINDEX (CONCURRENTLY false) INDEX st_t_a;`
-- REINDEX option TABLESPACE new_tablespace: `REINDEX (TABLESPACE pg_default) TABLE st_t;`
-- REINDEX option TABLESPACE new_tablespace: `REINDEX (TABLESPACE pg_default) INDEX st_t_a;`
-- REINDEX option VERBOSE [ boolean ]: `REINDEX (VERBOSE) TABLE st_t;`
-- REINDEX option VERBOSE [ boolean ]: `REINDEX (VERBOSE false) INDEX st_t_a;`
-- REINDEX option VERBOSE [ boolean ]: `REINDEX (VERBOSE, TABLESPACE pg_default, CONCURRENTLY) TABLE st_t;`
-- REINDEX option VERBOSE [ boolean ]: `REINDEX (VERBOSE) SYSTEM;`
-- CHECKPOINT: `CHECKPOINT;`
-
-</details>
+| [CLUSTER table_name USING index_name](https://www.postgresql.org/docs/18/sql-cluster.html) | covered | 2 / 2 | modelled | 2 / 2 |
+| [CLUSTER table_name](https://www.postgresql.org/docs/18/sql-cluster.html) | covered | 1 / 1 | modelled | 1 / 1 |
+| [CLUSTER (all previously clustered tables)](https://www.postgresql.org/docs/18/sql-cluster.html) | covered | 1 / 1 | modelled | 1 / 1 |
+| [CLUSTER VERBOSE (legacy syntax)](https://www.postgresql.org/docs/18/sql-cluster.html) | covered | 3 / 3 | modelled | 3 / 3 |
+| [CLUSTER ( option [, ...] )](https://www.postgresql.org/docs/18/sql-cluster.html) | covered | 3 / 3 | modelled | 3 / 3 |
+| [CLUSTER index_name ON table_name (pre-8.3 syntax)](https://www.postgresql.org/docs/18/sql-cluster.html) | covered | 1 / 1 | modelled | 1 / 1 |
+| [REINDEX INDEX name](https://www.postgresql.org/docs/18/sql-reindex.html) | covered | 2 / 2 | modelled | 2 / 2 |
+| [REINDEX TABLE name](https://www.postgresql.org/docs/18/sql-reindex.html) | covered | 1 / 1 | modelled | 1 / 1 |
+| [REINDEX SCHEMA name](https://www.postgresql.org/docs/18/sql-reindex.html) | covered | 1 / 1 | modelled | 1 / 1 |
+| [REINDEX DATABASE [ name ]](https://www.postgresql.org/docs/18/sql-reindex.html) | covered | 2 / 2 | modelled | 2 / 2 |
+| [REINDEX SYSTEM [ name ]](https://www.postgresql.org/docs/18/sql-reindex.html) | covered | 2 / 2 | modelled | 2 / 2 |
+| [REINDEX … CONCURRENTLY name](https://www.postgresql.org/docs/18/sql-reindex.html) | covered | 5 / 5 | modelled | 5 / 5 |
+| [REINDEX option CONCURRENTLY [ boolean ]](https://www.postgresql.org/docs/18/sql-reindex.html) | covered | 2 / 2 | modelled | 2 / 2 |
+| [REINDEX option TABLESPACE new_tablespace](https://www.postgresql.org/docs/18/sql-reindex.html) | covered | 2 / 2 | modelled | 2 / 2 |
+| [REINDEX option VERBOSE [ boolean ]](https://www.postgresql.org/docs/18/sql-reindex.html) | covered | 4 / 4 | modelled | 4 / 4 |
+| [CHECKPOINT](https://www.postgresql.org/docs/18/sql-checkpoint.html) | covered | 1 / 1 | modelled | 1 / 1 |
 
 ## EXPLAIN
 
 | Form | Status | Parsed | Model | Modelled |
 | ---- | ------ | ------ | ----- | -------- |
-| [EXPLAIN statement](https://www.postgresql.org/docs/18/sql-explain.html) | missing | 0 / 12 | not modelled | 0 / 12 |
-| [EXPLAIN [ ANALYZE ] [ VERBOSE ] statement (legacy syntax)](https://www.postgresql.org/docs/18/sql-explain.html) | missing | 0 / 3 | not modelled | 0 / 3 |
-| [EXPLAIN ANALYSE (alternative spelling)](https://www.postgresql.org/docs/18/sql-explain.html) | missing | 0 / 3 | not modelled | 0 / 3 |
-| [EXPLAIN ( option [, ...] ) statement](https://www.postgresql.org/docs/18/sql-explain.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [EXPLAIN option ANALYZE [ boolean ]](https://www.postgresql.org/docs/18/sql-explain.html) | missing | 0 / 3 | not modelled | 0 / 3 |
-| [EXPLAIN option VERBOSE [ boolean ]](https://www.postgresql.org/docs/18/sql-explain.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [EXPLAIN option COSTS [ boolean ]](https://www.postgresql.org/docs/18/sql-explain.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [EXPLAIN option SETTINGS [ boolean ]](https://www.postgresql.org/docs/18/sql-explain.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [EXPLAIN option GENERIC_PLAN [ boolean ]](https://www.postgresql.org/docs/18/sql-explain.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [EXPLAIN option BUFFERS [ boolean ]](https://www.postgresql.org/docs/18/sql-explain.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [EXPLAIN option SERIALIZE [ { NONE \| TEXT \| BINARY } ]](https://www.postgresql.org/docs/18/sql-explain.html) | missing | 0 / 4 | not modelled | 0 / 4 |
-| [EXPLAIN option WAL [ boolean ]](https://www.postgresql.org/docs/18/sql-explain.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [EXPLAIN option TIMING [ boolean ]](https://www.postgresql.org/docs/18/sql-explain.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [EXPLAIN option SUMMARY [ boolean ]](https://www.postgresql.org/docs/18/sql-explain.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [EXPLAIN option MEMORY [ boolean ]](https://www.postgresql.org/docs/18/sql-explain.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [EXPLAIN option FORMAT { TEXT \| XML \| JSON \| YAML }](https://www.postgresql.org/docs/18/sql-explain.html) | missing | 0 / 4 | not modelled | 0 / 4 |
-
-<details><summary>Probes not parsed yet</summary>
-
-- EXPLAIN statement: `EXPLAIN SELECT a FROM st_t;`
-- EXPLAIN statement: `EXPLAIN VALUES (1);`
-- EXPLAIN statement: `EXPLAIN TABLE st_t;`
-- EXPLAIN statement: `EXPLAIN INSERT INTO st_t VALUES (1, 'x');`
-- EXPLAIN statement: `EXPLAIN UPDATE st_t SET b = 'z';`
-- EXPLAIN statement: `EXPLAIN DELETE FROM st_t;`
-- EXPLAIN statement: `EXPLAIN MERGE INTO st_t USING st_u ON st_t.a = st_u.a WHEN MATCHED THEN DELETE;`
-- EXPLAIN statement: `EXPLAIN WITH w AS (SELECT a FROM st_t) SELECT a FROM w;`
-- EXPLAIN statement: `EXPLAIN CREATE TABLE st_new AS SELECT a FROM st_t;`
-- EXPLAIN statement: `EXPLAIN CREATE MATERIALIZED VIEW st_mv AS SELECT a FROM st_t;`
-- EXPLAIN statement: `EXPLAIN DECLARE st_c CURSOR FOR SELECT a FROM st_t;`
-- EXPLAIN statement: `EXPLAIN EXECUTE st_q;`
-- EXPLAIN [ ANALYZE ] [ VERBOSE ] statement (legacy syntax): `EXPLAIN ANALYZE SELECT a FROM st_t;`
-- EXPLAIN [ ANALYZE ] [ VERBOSE ] statement (legacy syntax): `EXPLAIN VERBOSE SELECT a FROM st_t;`
-- EXPLAIN [ ANALYZE ] [ VERBOSE ] statement (legacy syntax): `EXPLAIN ANALYZE VERBOSE SELECT a FROM st_t;`
-- EXPLAIN ANALYSE (alternative spelling): `EXPLAIN ANALYSE SELECT a FROM st_t;`
-- EXPLAIN ANALYSE (alternative spelling): `EXPLAIN ANALYSE VERBOSE SELECT a FROM st_t;`
-- EXPLAIN ANALYSE (alternative spelling): `EXPLAIN (ANALYSE) SELECT a FROM st_t;`
-- EXPLAIN ( option [, ...] ) statement: `EXPLAIN (ANALYZE, VERBOSE, BUFFERS, FORMAT JSON) SELECT a FROM st_t;`
-- EXPLAIN ( option [, ...] ) statement: `EXPLAIN (COSTS false) SELECT a FROM st_t;`
-- EXPLAIN option ANALYZE [ boolean ]: `EXPLAIN (ANALYZE) SELECT a FROM st_t;`
-- EXPLAIN option ANALYZE [ boolean ]: `EXPLAIN (ANALYZE true) SELECT a FROM st_t;`
-- EXPLAIN option ANALYZE [ boolean ]: `EXPLAIN (ANALYZE off) SELECT a FROM st_t;`
-- EXPLAIN option VERBOSE [ boolean ]: `EXPLAIN (VERBOSE) SELECT a FROM st_t;`
-- EXPLAIN option VERBOSE [ boolean ]: `EXPLAIN (VERBOSE false) SELECT a FROM st_t;`
-- EXPLAIN option COSTS [ boolean ]: `EXPLAIN (COSTS) SELECT a FROM st_t;`
-- EXPLAIN option COSTS [ boolean ]: `EXPLAIN (COSTS off) SELECT a FROM st_t;`
-- EXPLAIN option SETTINGS [ boolean ]: `EXPLAIN (SETTINGS) SELECT a FROM st_t;`
-- EXPLAIN option SETTINGS [ boolean ]: `EXPLAIN (SETTINGS false) SELECT a FROM st_t;`
-- EXPLAIN option GENERIC_PLAN [ boolean ]: `EXPLAIN (GENERIC_PLAN) SELECT a FROM st_t WHERE a = $1;`
-- EXPLAIN option GENERIC_PLAN [ boolean ]: `EXPLAIN (GENERIC_PLAN true) SELECT a FROM st_t WHERE a = $1;`
-- EXPLAIN option BUFFERS [ boolean ]: `EXPLAIN (BUFFERS) SELECT a FROM st_t;`
-- EXPLAIN option BUFFERS [ boolean ]: `EXPLAIN (BUFFERS false) SELECT a FROM st_t;`
-- EXPLAIN option SERIALIZE [ { NONE \| TEXT \| BINARY } ]: `EXPLAIN (ANALYZE, SERIALIZE) SELECT a FROM st_t;`
-- EXPLAIN option SERIALIZE [ { NONE \| TEXT \| BINARY } ]: `EXPLAIN (ANALYZE, SERIALIZE NONE) SELECT a FROM st_t;`
-- EXPLAIN option SERIALIZE [ { NONE \| TEXT \| BINARY } ]: `EXPLAIN (ANALYZE, SERIALIZE TEXT) SELECT a FROM st_t;`
-- EXPLAIN option SERIALIZE [ { NONE \| TEXT \| BINARY } ]: `EXPLAIN (ANALYZE, SERIALIZE BINARY) SELECT a FROM st_t;`
-- EXPLAIN option WAL [ boolean ]: `EXPLAIN (ANALYZE, WAL) SELECT a FROM st_t;`
-- EXPLAIN option WAL [ boolean ]: `EXPLAIN (ANALYZE, WAL false) SELECT a FROM st_t;`
-- EXPLAIN option TIMING [ boolean ]: `EXPLAIN (ANALYZE, TIMING) SELECT a FROM st_t;`
-- EXPLAIN option TIMING [ boolean ]: `EXPLAIN (ANALYZE, TIMING off) SELECT a FROM st_t;`
-- EXPLAIN option SUMMARY [ boolean ]: `EXPLAIN (SUMMARY) SELECT a FROM st_t;`
-- EXPLAIN option SUMMARY [ boolean ]: `EXPLAIN (SUMMARY false) SELECT a FROM st_t;`
-- EXPLAIN option MEMORY [ boolean ]: `EXPLAIN (MEMORY) SELECT a FROM st_t;`
-- EXPLAIN option MEMORY [ boolean ]: `EXPLAIN (MEMORY false) SELECT a FROM st_t;`
-- EXPLAIN option FORMAT { TEXT \| XML \| JSON \| YAML }: `EXPLAIN (FORMAT TEXT) SELECT a FROM st_t;`
-- EXPLAIN option FORMAT { TEXT \| XML \| JSON \| YAML }: `EXPLAIN (FORMAT XML) SELECT a FROM st_t;`
-- EXPLAIN option FORMAT { TEXT \| XML \| JSON \| YAML }: `EXPLAIN (FORMAT JSON) SELECT a FROM st_t;`
-- EXPLAIN option FORMAT { TEXT \| XML \| JSON \| YAML }: `EXPLAIN (FORMAT YAML) SELECT a FROM st_t;`
-
-</details>
+| [EXPLAIN statement](https://www.postgresql.org/docs/18/sql-explain.html) | covered | 12 / 12 | modelled | 12 / 12 |
+| [EXPLAIN [ ANALYZE ] [ VERBOSE ] statement (legacy syntax)](https://www.postgresql.org/docs/18/sql-explain.html) | covered | 3 / 3 | modelled | 3 / 3 |
+| [EXPLAIN ANALYSE (alternative spelling)](https://www.postgresql.org/docs/18/sql-explain.html) | covered | 3 / 3 | modelled | 3 / 3 |
+| [EXPLAIN ( option [, ...] ) statement](https://www.postgresql.org/docs/18/sql-explain.html) | covered | 2 / 2 | modelled | 2 / 2 |
+| [EXPLAIN option ANALYZE [ boolean ]](https://www.postgresql.org/docs/18/sql-explain.html) | covered | 3 / 3 | modelled | 3 / 3 |
+| [EXPLAIN option VERBOSE [ boolean ]](https://www.postgresql.org/docs/18/sql-explain.html) | covered | 2 / 2 | modelled | 2 / 2 |
+| [EXPLAIN option COSTS [ boolean ]](https://www.postgresql.org/docs/18/sql-explain.html) | covered | 2 / 2 | modelled | 2 / 2 |
+| [EXPLAIN option SETTINGS [ boolean ]](https://www.postgresql.org/docs/18/sql-explain.html) | covered | 2 / 2 | modelled | 2 / 2 |
+| [EXPLAIN option GENERIC_PLAN [ boolean ]](https://www.postgresql.org/docs/18/sql-explain.html) | covered | 2 / 2 | modelled | 2 / 2 |
+| [EXPLAIN option BUFFERS [ boolean ]](https://www.postgresql.org/docs/18/sql-explain.html) | covered | 2 / 2 | modelled | 2 / 2 |
+| [EXPLAIN option SERIALIZE [ { NONE \| TEXT \| BINARY } ]](https://www.postgresql.org/docs/18/sql-explain.html) | covered | 4 / 4 | modelled | 4 / 4 |
+| [EXPLAIN option WAL [ boolean ]](https://www.postgresql.org/docs/18/sql-explain.html) | covered | 2 / 2 | modelled | 2 / 2 |
+| [EXPLAIN option TIMING [ boolean ]](https://www.postgresql.org/docs/18/sql-explain.html) | covered | 2 / 2 | modelled | 2 / 2 |
+| [EXPLAIN option SUMMARY [ boolean ]](https://www.postgresql.org/docs/18/sql-explain.html) | covered | 2 / 2 | modelled | 2 / 2 |
+| [EXPLAIN option MEMORY [ boolean ]](https://www.postgresql.org/docs/18/sql-explain.html) | covered | 2 / 2 | modelled | 2 / 2 |
+| [EXPLAIN option FORMAT { TEXT \| XML \| JSON \| YAML }](https://www.postgresql.org/docs/18/sql-explain.html) | covered | 4 / 4 | modelled | 4 / 4 |
 
 ## LOCK and REFRESH MATERIALIZED VIEW
 
 | Form | Status | Parsed | Model | Modelled |
 | ---- | ------ | ------ | ----- | -------- |
-| [LOCK [ TABLE ] name](https://www.postgresql.org/docs/18/sql-lock.html) | missing | 0 / 3 | not modelled | 0 / 3 |
-| [LOCK [ TABLE ] [ ONLY ] name [ * ]](https://www.postgresql.org/docs/18/sql-lock.html) | missing | 0 / 3 | not modelled | 0 / 3 |
-| [LOCK name [, ...]](https://www.postgresql.org/docs/18/sql-lock.html) | missing | 0 / 2 | not modelled | 0 / 2 |
-| [LOCK … IN lockmode MODE](https://www.postgresql.org/docs/18/sql-lock.html) | partial | 1 / 8 | partial | 1 / 8 |
-| [LOCK … NOWAIT](https://www.postgresql.org/docs/18/sql-lock.html) | missing | 0 / 2 | not modelled | 0 / 2 |
+| [LOCK [ TABLE ] name](https://www.postgresql.org/docs/18/sql-lock.html) | covered | 3 / 3 | modelled | 3 / 3 |
+| [LOCK [ TABLE ] [ ONLY ] name [ * ]](https://www.postgresql.org/docs/18/sql-lock.html) | covered | 3 / 3 | modelled | 3 / 3 |
+| [LOCK name [, ...]](https://www.postgresql.org/docs/18/sql-lock.html) | covered | 2 / 2 | modelled | 2 / 2 |
+| [LOCK … IN lockmode MODE](https://www.postgresql.org/docs/18/sql-lock.html) | covered | 8 / 8 | modelled | 8 / 8 |
+| [LOCK … NOWAIT](https://www.postgresql.org/docs/18/sql-lock.html) | covered | 2 / 2 | modelled | 2 / 2 |
 | [REFRESH MATERIALIZED VIEW name](https://www.postgresql.org/docs/18/sql-refreshmaterializedview.html) | covered | 2 / 2 | modelled | 2 / 2 |
 | [REFRESH MATERIALIZED VIEW CONCURRENTLY name](https://www.postgresql.org/docs/18/sql-refreshmaterializedview.html) | covered | 2 / 2 | modelled | 2 / 2 |
 | [REFRESH MATERIALIZED VIEW … WITH [ NO ] DATA](https://www.postgresql.org/docs/18/sql-refreshmaterializedview.html) | covered | 2 / 2 | modelled | 2 / 2 |
-
-<details><summary>Probes not parsed yet</summary>
-
-- LOCK [ TABLE ] name: `LOCK st_t;`
-- LOCK [ TABLE ] name: `LOCK TABLE st_t;`
-- LOCK [ TABLE ] name: `LOCK TABLE public.st_t;`
-- LOCK [ TABLE ] [ ONLY ] name [ * ]: `LOCK TABLE ONLY st_t;`
-- LOCK [ TABLE ] [ ONLY ] name [ * ]: `LOCK st_t *;`
-- LOCK [ TABLE ] [ ONLY ] name [ * ]: `LOCK ONLY st_t;`
-- LOCK name [, ...]: `LOCK TABLE st_t, st_u;`
-- LOCK name [, ...]: `LOCK st_t, ONLY st_u;`
-- LOCK … IN lockmode MODE: `LOCK TABLE st_t IN ACCESS SHARE MODE;`
-- LOCK … IN lockmode MODE: `LOCK TABLE st_t IN ROW SHARE MODE;`
-- LOCK … IN lockmode MODE: `LOCK TABLE st_t IN ROW EXCLUSIVE MODE;`
-- LOCK … IN lockmode MODE: `LOCK TABLE st_t IN SHARE UPDATE EXCLUSIVE MODE;`
-- LOCK … IN lockmode MODE: `LOCK TABLE st_t IN SHARE MODE;`
-- LOCK … IN lockmode MODE: `LOCK TABLE st_t IN SHARE ROW EXCLUSIVE MODE;`
-- LOCK … IN lockmode MODE: `LOCK TABLE st_t IN EXCLUSIVE MODE;`
-- LOCK … NOWAIT: `LOCK TABLE st_t NOWAIT;`
-- LOCK … NOWAIT: `LOCK TABLE st_t IN SHARE MODE NOWAIT;`
-
-</details>
 
 ## Lexical structure
 

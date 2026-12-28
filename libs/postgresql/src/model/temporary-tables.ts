@@ -2,11 +2,15 @@
 // table is kept apart from the structure, which never holds it.
 import { tableKey } from "@uncutsql/core";
 import type { DatabaseSequence, DatabaseTable } from "@uncutsql/core";
+import { isRecord } from "@uncutsql/core/utils";
 
 import type { Statement } from "../codecs/schema.ts";
 import type { LockTable } from "../codecs/session-data.ts";
-import { relationKindOf } from "./alterations.ts";
+import { namedConstraints } from "../migration/names.ts";
+import { holderOfName, relationKindOf } from "./alterations.ts";
 import type { Refusal, Structure } from "./alterations.ts";
+import { hasOwnIndex } from "./constraints.ts";
+import { isForeignTable } from "./foreign-tables.ts";
 import { relationIdentity } from "./identity.ts";
 import { isMaterialized } from "./views.ts";
 
@@ -39,7 +43,7 @@ export type TemporarySequences = Map<string, TemporarySequence>;
 
 /** The temporary sequence `[schema.]name` names: `pg_temp` is searched before `public`. */
 export const temporarySequenceOf = (
-  sequences: TemporarySequences,
+  sequences: ReadonlyMap<string, TemporarySequence>,
   schema: string | undefined,
   name: string,
 ): TemporarySequence | undefined =>
@@ -100,6 +104,84 @@ export const temporaryTarget = (
   }
 };
 
+/** The tags whose `name` is a relation they read or write. */
+const namingTags: ReadonlySet<unknown> = new Set([
+  "CopyFrom",
+  "CopyTo",
+  "Delete",
+  "Insert",
+  "Merge",
+  "Update",
+]);
+
+/** `DISCARD TEMP` and `DISCARD ALL`, which drop every temporary table, view and sequence. */
+export const dropsTemporaries = (statement: Statement): boolean =>
+  statement._tag === "Discard" && (statement.target === "TEMP" || statement.target === "ALL");
+
+/**
+ * Whether `statement` creates a temporary object, names one of them or drops them all, which stops
+ * `PREPARE TRANSACTION` (ADR 0075 planner decision T11).
+ */
+export const usesTemporaries = (
+  statement: Statement,
+  temporaries: Temporaries,
+  sequences: TemporarySequences,
+): boolean => {
+  // With nothing to drop, `DISCARD TEMP` opens no temporary relation.
+  if (dropsTemporaries(statement)) {
+    return temporaries.size > 0 || sequences.size > 0;
+  }
+  // `REINDEX` names a temporary table or index apart; `ANALYZE` without a table list processes the
+  // temporary tables (not the views, which it skips). `CLUSTER` is matched by `visit` below.
+  if (
+    (statement._tag === "Reindex" &&
+      statement.kind === "TABLE" &&
+      statement.name !== undefined &&
+      temporaryOf(temporaries, statement.schema, statement.name) !== undefined) ||
+    (statement._tag === "Reindex" &&
+      statement.kind === "INDEX" &&
+      (statement.schema === undefined || statement.schema === temporarySchema) &&
+      [...temporaries.values()].some(
+        ({ table }) =>
+          table.indexes?.some((index) => index.name === statement.name) === true ||
+          namedConstraints(table).some(
+            (item) => item.name === statement.name && hasOwnIndex(item.kind),
+          ),
+      )) ||
+    (statement._tag === "Analyze" &&
+      statement.tables === undefined &&
+      [...temporaries.values()].some(({ view }) => view !== true))
+  ) {
+    return true;
+  }
+  const named = ({ name, schema }: Readonly<Record<string, unknown>>): boolean =>
+    typeof name === "string" &&
+    (schema === temporarySchema ||
+      temporaryOf(temporaries, schema as string | undefined, name) !== undefined ||
+      temporarySequenceOf(sequences, schema as string | undefined, name) !== undefined);
+  const visit = (node: unknown): boolean => {
+    if (Array.isArray(node)) {
+      return node.some(visit);
+    }
+    if (!isRecord(node)) {
+      return false;
+    }
+    const { _tag, persistence, schema, table, tables, temporary } = node;
+    return (
+      _tag === "CreateTemporaryTable" ||
+      temporary === true ||
+      persistence === "TEMP" ||
+      persistence === "TEMPORARY" ||
+      schema === temporarySchema ||
+      (typeof table === "string" && named({ name: table, schema })) ||
+      (namingTags.has(_tag) && named(node)) ||
+      (Array.isArray(tables) && tables.some((item) => isRecord(item) && named(item))) ||
+      Object.values(node).some(visit)
+    );
+  };
+  return visit(statement);
+};
+
 export const externalTable = (state: Structure, key: string): DatabaseTable | undefined =>
   state.externalTables.find((item) => tableKey(item.identity) === key);
 
@@ -114,21 +196,36 @@ export const undeclared = (state: Structure, key: string, label: string): Refusa
     : { code: "WrongObjectKind", reason: `${label} is ${other}, not a table` };
 };
 
-/** Why `LOCK TABLE` names nothing it can lock: a table or a view. */
+/**
+ * Why `LOCK TABLE` cannot lock `table`, one of its names: PostgreSQL locks a table, a partitioned
+ * table or a view.
+ */
 export const lockRefusal = (
   state: Structure,
   temporaries: Temporaries,
-  statement: LockTable,
+  { name, schema }: LockTable["tables"][number],
 ): Refusal | undefined => {
-  if (temporaryOf(temporaries, statement.schema, statement.name) !== undefined) {
+  if (temporaryOf(temporaries, schema, name) !== undefined) {
     return undefined;
   }
-  const identity = relationIdentity(statement.schema, statement.name);
+  const refused = { code: "WrongObjectKind", reason: `cannot lock relation "${name}"` };
+  if (
+    state.temporarySequences !== undefined &&
+    temporarySequenceOf(state.temporarySequences, schema, name) !== undefined
+  ) {
+    return refused;
+  }
+  const identity = relationIdentity(schema, name);
   const key = tableKey(identity);
   const view = state.views.get(key);
-  return state.relations.has(key) ||
-    externalTable(state, key) !== undefined ||
-    (view !== undefined && !isMaterialized(view))
-    ? undefined
+  const table = state.relations.get(key) ?? externalTable(state, key);
+  if (
+    (view !== undefined && !isMaterialized(view)) ||
+    (table !== undefined && !isForeignTable(table))
+  ) {
+    return undefined;
+  }
+  return holderOfName(state, identity) !== undefined || state.types?.get(key)?.kind === "composite"
+    ? refused
     : undeclared(state, key, `${identity.schema}.${identity.name}`);
 };

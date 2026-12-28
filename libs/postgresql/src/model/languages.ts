@@ -58,6 +58,23 @@ export const languageSource = (name: string, scope: LanguageScope): LanguageSour
   return extension === undefined ? undefined : { extension, kind: "extension" };
 };
 
+/** Whether `DO` can run a block of the language: it has an inline handler. */
+export const runsInline = (source: LanguageSource): boolean => {
+  switch (source.kind) {
+    case "builtin":
+      return false;
+    case "declared":
+      return source.language.definition[inlineKey] !== undefined;
+    case "extension":
+      return (
+        source.extension === defaultExtension.name ||
+        extensionByName(source.extension)!.functions.some((fn) =>
+          fn.name.endsWith("_inline_handler"),
+        )
+      );
+  }
+};
+
 /**
  * How a routine's `LANGUAGE name` resolves, in the order of ADR 0073 Decision 6.5: `sql`, `internal`
  * and `c`, a declared language, a language of a declared catalog extension; else `plpgsql` is

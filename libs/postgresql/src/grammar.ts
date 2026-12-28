@@ -30,6 +30,8 @@ import {
   dropConversionRule,
 } from "./codecs/conversion.ts";
 import type { AlterConversion, CreateConversion, DropConversion } from "./codecs/conversion.ts";
+import { copyRule } from "./codecs/copy.ts";
+import type { CopyStatement } from "./codecs/copy.ts";
 import { createAggregateRule } from "./codecs/create-aggregate.ts";
 import type { CreateAggregate } from "./codecs/create-aggregate.ts";
 import {
@@ -87,6 +89,8 @@ import { alterTypeRule, createTypeRule } from "./codecs/create-type.ts";
 import type { AlterType, CreateType } from "./codecs/create-type.ts";
 import { createViewRule } from "./codecs/create-view.ts";
 import type { CreateView } from "./codecs/create-view.ts";
+import { closeCursorRule, declareCursorRule, fetchRule } from "./codecs/cursor.ts";
+import type { CloseStatement, DeclareCursor, Fetch } from "./codecs/cursor.ts";
 import { deleteRule, returningRule, truncateRule, updateRule } from "./codecs/data-statements.ts";
 import type { Delete, Truncate, Update } from "./codecs/data-statements.ts";
 import { alterDatabaseRule, createDatabaseRule, dropDatabaseRule } from "./codecs/database.ts";
@@ -149,6 +153,8 @@ import type {
   CreateEventTrigger,
   DropEventTrigger,
 } from "./codecs/event-trigger.ts";
+import { explainRule } from "./codecs/explain.ts";
+import type { Explain } from "./codecs/explain.ts";
 import { expressionFamily } from "./codecs/expression/expression-family.ts";
 import type { ExpressionFamily } from "./codecs/expression/expression-family.ts";
 import {
@@ -194,6 +200,14 @@ import { alterLargeObjectRule } from "./codecs/large-object.ts";
 import type { AlterLargeObject } from "./codecs/large-object.ts";
 import { postgresNames } from "./codecs/lexical.ts";
 import type { PostgresNames } from "./codecs/lexical.ts";
+import {
+  analyzeRule,
+  checkpointRule,
+  clusterRule,
+  reindexRule,
+  vacuumRule,
+} from "./codecs/maintenance.ts";
+import type { Analyze, Checkpoint, Cluster, Reindex, Vacuum } from "./codecs/maintenance.ts";
 import { mergeRule } from "./codecs/merge.ts";
 import type { Merge } from "./codecs/merge.ts";
 import {
@@ -216,6 +230,8 @@ import { dropOwnedRule, reassignOwnedRule } from "./codecs/owned.ts";
 import type { DropOwned, ReassignOwned } from "./codecs/owned.ts";
 import { alterPolicyRule, createPolicyRule, dropPolicyRule } from "./codecs/policy.ts";
 import type { AlterPolicy, CreatePolicy, DropPolicy } from "./codecs/policy.ts";
+import { deallocateRule, executeRule } from "./codecs/prepared.ts";
+import type { DeallocateStatement, Execute } from "./codecs/prepared.ts";
 import {
   alterPublicationRule,
   createPublicationRule,
@@ -232,6 +248,8 @@ import { refreshMaterializedViewRule } from "./codecs/refresh-materialized-view.
 import type { RefreshMaterializedView } from "./codecs/refresh-materialized-view.ts";
 import { alterRoleRule, createRoleRule, dropRoleRule } from "./codecs/role.ts";
 import type { AlterRoleStatement, CreateRole, DropRole } from "./codecs/role.ts";
+import { callRule, doRule } from "./codecs/routine-calls.ts";
+import type { Call, Do } from "./codecs/routine-calls.ts";
 import { alterRuleRule, createRuleRule, dropRuleRule } from "./codecs/rule.ts";
 import type { AlterRuleRename, CreateRule, DropRule } from "./codecs/rule.ts";
 import {
@@ -244,24 +262,27 @@ import type { PostgresqlStatementMembers, Statement } from "./codecs/schema.ts";
 import { securityLabelRule } from "./codecs/security-label.ts";
 import type { SecurityLabel } from "./codecs/security-label.ts";
 import {
-  beginRule,
-  commitRule,
+  discardRule,
+  listenRule,
+  loadRule,
+  notifyRule,
+  unlistenRule,
+} from "./codecs/session-commands.ts";
+import type { Discard, Listen, Load, Notify, Unlisten } from "./codecs/session-commands.ts";
+import {
   insertRule,
   lockTableRule,
   prepareRule,
   queryStatementRule,
   sequencePositionCopyRule,
 } from "./codecs/session-data.ts";
+import type { Insert, LockTable, Prepare, SequencePositionCopy } from "./codecs/session-data.ts";
+import { resetSettingRule, setSettingRule, showSettingRule } from "./codecs/session-setting.ts";
 import type {
-  Begin,
-  Commit,
-  Insert,
-  LockTable,
-  Prepare,
-  SequencePositionCopy,
-} from "./codecs/session-data.ts";
-import { resetRoleRule, setRoleRule } from "./codecs/session-role.ts";
-import type { ResetRoleStatement, SetRoleStatement } from "./codecs/session-role.ts";
+  ResetSettingStatement,
+  SetSettingStatement,
+  ShowSettingStatement,
+} from "./codecs/session-setting.ts";
 import {
   alterStatisticsRule,
   createStatisticsRule,
@@ -294,6 +315,24 @@ import {
   dropTextSearchRule,
 } from "./codecs/text-search.ts";
 import type { AlterTextSearch, CreateTextSearch, DropTextSearch } from "./codecs/text-search.ts";
+import {
+  beginRule,
+  commitRule,
+  prepareTransactionRule,
+  releaseRule,
+  rollbackRule,
+  savepointRule,
+  setTransactionRule,
+} from "./codecs/transaction.ts";
+import type {
+  Begin,
+  CommitStatement,
+  PrepareTransaction,
+  Release,
+  RollbackStatement,
+  Savepoint,
+  SetTransactionStatement,
+} from "./codecs/transaction.ts";
 import { createTransformRule, dropTransformRule } from "./codecs/transform.ts";
 import type { CreateTransform, DropTransform } from "./codecs/transform.ts";
 import { typeName as typeNameRule } from "./codecs/type-name.ts";
@@ -355,9 +394,14 @@ export interface PostgresqlGrammar {
   readonly alterUserMapping: Codec<AlterUserMapping>;
   /** `ALTER VIEW [IF EXISTS] [schema.]name action`, with one action. */
   readonly alterView: Codec<AlterView>;
+  readonly analyze: Codec<Analyze>;
   /** `BEGIN`. */
   readonly begin: Codec<Begin>;
+  readonly call: Codec<Call>;
+  readonly checkpoint: Codec<Checkpoint>;
   /** One column constraint, with its optional `CONSTRAINT name`. */
+  readonly closeCursor: Codec<CloseStatement>;
+  readonly cluster: Codec<Cluster>;
   readonly columnConstraint: Codec<ColumnConstraint>;
   /** The column constraint forms, by `_tag`. A frozen record. */
   readonly columnConstraints: PostgresqlColumnConstraintMembers;
@@ -366,7 +410,9 @@ export interface PostgresqlGrammar {
   /** `COMMENT ON target IS string`: the syntax of ADR 0029 Decision 1. */
   readonly commentOn: Codec<CommentOn>;
   /** `COMMIT`. */
-  readonly commit: Codec<Commit>;
+  readonly commit: Codec<CommitStatement>;
+  /** `COPY … FROM` and `COPY … TO`. */
+  readonly copy: Codec<CopyStatement>;
   readonly createAccessMethod: Codec<CreateAccessMethod>;
   /**
    * `CREATE [OR REPLACE] FUNCTION [schema.]name (arguments) [RETURNS …] option …`: the syntax
@@ -432,6 +478,8 @@ export interface PostgresqlGrammar {
   /** `CREATE VIEW [schema.]name [(column [, …])] AS query`. */
   readonly createView: Codec<CreateView>;
   /** `DECLARE EXTERNAL PUBLICATION name`. */
+  readonly deallocate: Codec<DeallocateStatement>;
+  readonly declareCursor: Codec<DeclareCursor>;
   readonly declareExternalDatabase: Codec<DeclareExternalDatabase>;
   /** `DECLARE EXTERNAL EXTENSION name [WITH] SCHEMA schema [VERSION version]`. */
   readonly declareExternalExtension: Codec<DeclareExternalExtension>;
@@ -457,6 +505,8 @@ export interface PostgresqlGrammar {
   readonly defaultExpression: Codec<Expression>;
   /** `DELETE FROM [ONLY] [schema.]name [[AS] alias] [USING item] [WHERE condition]`. */
   readonly deleteStatement: Codec<Delete>;
+  readonly discard: Codec<Discard>;
+  readonly doStatement: Codec<Do>;
   readonly dropAccessMethod: Codec<DropAccessMethod>;
   /** `DROP CAST [IF EXISTS] (source AS target) [CASCADE | RESTRICT]`. */
   readonly dropCast: Codec<DropCast>;
@@ -513,7 +563,11 @@ export interface PostgresqlGrammar {
   /** `DROP [MATERIALIZED] VIEW [schema.]name`. */
   readonly dropView: Codec<DropView>;
   /** The full expression of ADR 0003 Decision 4, subqueries included. */
+  readonly execute: Codec<Execute>;
+  /** `EXPLAIN [(option, …)] statement`, and the legacy `ANALYZE` and `VERBOSE` words. */
+  readonly explain: Codec<Explain>;
   readonly expression: Codec<Expression>;
+  readonly fetch: Codec<Fetch>;
   readonly grantPrivileges: Codec<GrantPrivileges>;
   readonly grantRole: Codec<GrantRole>;
   readonly importForeignSchema: Codec<ImportForeignSchema>;
@@ -521,12 +575,16 @@ export interface PostgresqlGrammar {
   readonly insert: Codec<Insert>;
   /** A frozen copy of the grammar's key words. */
   readonly lexicon: PostgresLexicon;
+  readonly listen: Codec<Listen>;
+  readonly load: Codec<Load>;
   /** `LOCK TABLE [schema.]name IN ACCESS EXCLUSIVE MODE`. */
   readonly lockTable: Codec<LockTable>;
   /** `MERGE INTO target USING source ON condition when … [RETURNING …]`. */
   readonly merge: Codec<Merge>;
   readonly names: PostgresNames;
+  readonly notify: Codec<Notify>;
   readonly prepare: Codec<Prepare>;
+  readonly prepareTransaction: Codec<PrepareTransaction>;
   /**
    * The query of ADR 0003 Decision 4, used by views and statements: SELECT cores, `VALUES`,
    * `TABLE`, joins, set operators, then `ORDER BY`, `LIMIT` and `OFFSET`. It reads expressions, whose subqueries read it back.
@@ -536,18 +594,24 @@ export interface PostgresqlGrammar {
   readonly reassignOwned: Codec<ReassignOwned>;
   /** `REFRESH MATERIALIZED VIEW [CONCURRENTLY] [schema.]name [WITH [NO] DATA]`. */
   readonly refreshMaterializedView: Codec<RefreshMaterializedView>;
-  /** `RESET ROLE` and `RESET SESSION AUTHORIZATION`; no other `RESET`. */
-  readonly resetRole: Codec<ResetRoleStatement>;
+  readonly reindex: Codec<Reindex>;
+  readonly release: Codec<Release>;
+  /** `RESET` of a setting, of the role or of the session user. */
+  readonly resetSetting: Codec<ResetSettingStatement>;
   /** `REVOKE [… OPTION FOR] role, … FROM role_spec, … [GRANTED BY …] [CASCADE | RESTRICT]`. */
   readonly revokePrivileges: Codec<RevokePrivileges>;
   readonly revokeRole: Codec<RevokeRole>;
+  readonly rollback: Codec<RollbackStatement>;
+  readonly savepoint: Codec<Savepoint>;
   /** A schema document: statements separated by `;`, with empty statements allowed. */
   readonly schema: Codec<readonly Statement[]>;
   /** The identity position copy, `SELECT setval(…) FROM sequence`. */
   readonly securityLabel: Codec<SecurityLabel>;
   readonly sequencePositionCopy: Codec<SequencePositionCopy>;
-  /** `SET ROLE` and `SET SESSION AUTHORIZATION`; no other `SET`. */
-  readonly setRole: Codec<SetRoleStatement>;
+  /** `SET` of a setting, of the role or of the session user; no transaction form. */
+  readonly setSetting: Codec<SetSettingStatement>;
+  readonly setTransaction: Codec<SetTransactionStatement>;
+  readonly showSetting: Codec<ShowSettingStatement>;
   /** One statement without terminator, dispatched on the key word after `CREATE`. */
   readonly statement: Codec<Statement>;
   /** The statement kinds, by key word. A frozen record. */
@@ -559,8 +623,10 @@ export interface PostgresqlGrammar {
   /** `TRUNCATE [TABLE] [schema.]name, …`. */
   readonly truncate: Codec<Truncate>;
   readonly typeName: Codec<TypeName>;
+  readonly unlisten: Codec<Unlisten>;
   /** `UPDATE [ONLY] [schema.]name [[AS] alias] SET … [FROM item] [WHERE condition]`. */
   readonly update: Codec<Update>;
+  readonly vacuum: Codec<Vacuum>;
 }
 
 /** The factories an assembly calls. Internal: tests instrument them; there is no override. */
@@ -668,6 +734,11 @@ export const assemblePostgresqlGrammar = (rules: PostgresqlGrammarRules): Postgr
   );
   const begin = beginRule();
   const commit = commitRule();
+  const prepareTransaction = prepareTransactionRule();
+  const release = releaseRule(names);
+  const rollback = rollbackRule(names);
+  const savepoint = savepointRule(names);
+  const setTransaction = setTransactionRule(names);
   const bareLabel = bareLabelRule(lexicon);
   const returning = returningRule({
     names,
@@ -739,19 +810,44 @@ export const assemblePostgresqlGrammar = (rules: PostgresqlGrammarRules): Postgr
   const truncate = truncateRule(names);
   const refreshMaterializedView = refreshMaterializedViewRule(names);
   const lockTable = lockTableRule(names);
+  const execute = executeRule({ expression, names });
+  const deallocate = deallocateRule(names);
+  const declareCursor = declareCursorRule({ names, query });
+  const fetch = fetchRule(names);
+  const closeCursor = closeCursorRule(names);
+  const analyze = analyzeRule(names);
+  const cluster = clusterRule(names);
+  const listen = listenRule(names);
+  const notify = notifyRule(names);
+  const reindex = reindexRule(names);
+  const unlisten = unlistenRule(names);
+  const vacuum = vacuumRule(names);
+  const checkpoint = checkpointRule();
+  const call = callRule(primary);
+  const doStatement = doRule(names);
+  const discard = discardRule();
+  const load = loadRule();
   const sequencePositionCopy = sequencePositionCopyRule({ expression, names });
   const queryStatement = placed(queryStatementRule(query));
-  const prepare = prepareRule({
+  const preparable = preparableRule({
+    delete: deleteStatement,
+    insert,
+    merge,
+    queryStatement,
+    update: updateStatement,
+    withClause,
+  });
+  const prepare = prepareRule({ names, statement: preparable, typeName: type });
+  const copy = copyRule({ expression, names, statement: preparable });
+  const createView = placed(createViewRule({ names, query }));
+  const explain = explainRule({
+    createTableAs,
+    createView,
+    declareCursor,
+    execute,
     names,
-    statement: preparableRule({
-      delete: deleteStatement,
-      insert,
-      merge,
-      queryStatement,
-      update: updateStatement,
-      withClause,
-    }),
-    typeName: type,
+    preparable,
+    refreshMaterializedView,
   });
   // A `BEGIN ATOMIC` body reads the dialect's full statement rule, tied here once.
   const bodyStatement: Codec<Statement> = lazy(() => statement);
@@ -772,7 +868,6 @@ export const assemblePostgresqlGrammar = (rules: PostgresqlGrammarRules): Postgr
     names,
     whenExpression: withoutSubqueries(expression, "trigger WHEN conditions"),
   });
-  const createView = placed(createViewRule({ names, query }));
   const grantPrivileges = grantPrivilegesRule({ names, typeName: type });
   const createSchema = createSchemaRule({
     createIndex,
@@ -834,8 +929,9 @@ export const assemblePostgresqlGrammar = (rules: PostgresqlGrammarRules): Postgr
   const alterLargeObject = alterLargeObjectRule(names);
   const reassignOwned = reassignOwnedRule(names);
   const dropOwned = dropOwnedRule(names);
-  const setRole = setRoleRule(names);
-  const resetRole = resetRoleRule();
+  const setSetting = setSettingRule(names);
+  const resetSetting = resetSettingRule(names);
+  const showSetting = showSettingRule(names);
   const grantRole = grantRoleRule(names);
   const revokeRole = revokeRoleRule(names);
   const alterUserMapping = alterUserMappingRule(names);
@@ -974,9 +1070,15 @@ export const assemblePostgresqlGrammar = (rules: PostgresqlGrammarRules): Postgr
       alterType,
       alterUserMapping,
       alterView,
+      analyze,
       begin,
+      call,
+      checkpoint,
+      closeCursor,
+      cluster,
       commentOn,
       commit,
+      copy,
       createAccessMethod,
       createAggregate,
       createCast,
@@ -1011,6 +1113,8 @@ export const assemblePostgresqlGrammar = (rules: PostgresqlGrammarRules): Postgr
       createType,
       createUserMapping,
       createView,
+      deallocate,
+      declareCursor,
       declareExternalDatabase,
       declareExternalExtension,
       declareExternalForeignDataWrapper,
@@ -1022,6 +1126,8 @@ export const assemblePostgresqlGrammar = (rules: PostgresqlGrammarRules): Postgr
       declareExternalTablespace,
       declareExternalType,
       deleteStatement,
+      discard,
+      doStatement,
       dropAccessMethod,
       dropCast,
       dropCollation,
@@ -1054,24 +1160,39 @@ export const assemblePostgresqlGrammar = (rules: PostgresqlGrammarRules): Postgr
       dropType,
       dropUserMapping,
       dropView,
+      execute,
+      explain,
+      fetch,
       grantPrivileges,
       grantRole,
       importForeignSchema,
       insert,
+      listen,
+      load,
       lockTable,
       merge,
+      notify,
       prepare,
+      prepareTransaction,
       queryStatement,
       reassignOwned,
       refreshMaterializedView,
-      resetRole,
+      reindex,
+      release,
+      resetSetting,
       revokePrivileges,
       revokeRole,
+      rollback,
+      savepoint,
       securityLabel,
       sequencePositionCopy,
-      setRole,
+      setSetting,
+      setTransaction,
+      showSetting,
       truncate,
+      unlisten,
       update: updateStatement,
+      vacuum,
       withClause,
     }),
   );
@@ -1107,12 +1228,18 @@ export const assemblePostgresqlGrammar = (rules: PostgresqlGrammarRules): Postgr
     alterType,
     alterUserMapping,
     alterView,
+    analyze,
     begin,
+    call,
+    checkpoint,
+    closeCursor,
+    cluster,
     columnConstraint,
     columnConstraints,
     columnDefinition,
     commentOn,
     commit,
+    copy,
     createAccessMethod,
     createAggregate,
     createCast,
@@ -1147,6 +1274,8 @@ export const assemblePostgresqlGrammar = (rules: PostgresqlGrammarRules): Postgr
     createType,
     createUserMapping,
     createView,
+    deallocate,
+    declareCursor,
     declareExternalDatabase,
     declareExternalExtension,
     declareExternalForeignDataWrapper,
@@ -1159,6 +1288,8 @@ export const assemblePostgresqlGrammar = (rules: PostgresqlGrammarRules): Postgr
     declareExternalType,
     defaultExpression,
     deleteStatement,
+    discard,
+    doStatement,
     dropAccessMethod,
     dropCast,
     dropCollation,
@@ -1191,33 +1322,48 @@ export const assemblePostgresqlGrammar = (rules: PostgresqlGrammarRules): Postgr
     dropType,
     dropUserMapping,
     dropView,
+    execute,
+    explain,
     expression,
+    fetch,
     grantPrivileges,
     grantRole,
     importForeignSchema,
     insert,
     lexicon: freezeLexicon(lexicon),
+    listen,
+    load,
     lockTable,
     merge,
     names,
+    notify,
     prepare,
+    prepareTransaction,
     query,
     reassignOwned,
     refreshMaterializedView,
-    resetRole,
+    reindex,
+    release,
+    resetSetting,
     revokePrivileges,
     revokeRole,
+    rollback,
+    savepoint,
     schema: schemaRule(statement),
     securityLabel,
     sequencePositionCopy,
-    setRole,
+    setSetting,
+    setTransaction,
+    showSetting,
     statement,
     statements,
     tableConstraint,
     tableConstraints,
     truncate,
     typeName: type,
+    unlisten,
     update: updateStatement,
+    vacuum,
   });
 };
 
@@ -1243,8 +1389,8 @@ export const schema: Codec<readonly Statement[]> = grammar.schema;
 /** `BEGIN` of the default grammar. */
 export const begin: Codec<Begin> = grammar.begin;
 
-/** `COMMIT` of the default grammar. */
-export const commit: Codec<Commit> = grammar.commit;
+/** `COMMIT` and `COMMIT PREPARED` of the default grammar. */
+export const commit: Codec<CommitStatement> = grammar.commit;
 
 /** `CREATE TEMPORARY TABLE` of the default grammar. */
 export const createTemporaryTable: Codec<CreateTemporaryTable> = grammar.createTemporaryTable;

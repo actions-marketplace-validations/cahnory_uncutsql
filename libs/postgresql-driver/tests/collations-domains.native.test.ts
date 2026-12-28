@@ -1,7 +1,7 @@
 // Collations and domains in the driver (ADR 0057 Decision 5.10, PGE-11-2-b): `inspectDatabase` reads
 // them into the model the replay of the same SQL builds, in the canonical form; the fingerprint
 // reads the texts and properties the canonical form drops; `extract` writes and replays them;
-// `apply` still refuses `PREPARE` (ADR 0046 Decision 2.1). The environment variables of
+// `apply` refuses `LISTEN` (ADR 0075 Decision 13.2). The environment variables of
 // `native.test.ts` apply.
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -266,7 +266,7 @@ const verify = (actual: DatabaseSchema, expected: DatabaseSchema, stage: string)
       : Effect.void,
   );
 
-native("apply runs domains and collations, and refuses PREPARE before anything runs", async () => {
+native("apply runs domains and collations, and refuses LISTEN before anything runs", async () => {
   await server.withDatabase(async (client) => {
     const url = (await server.cluster()).url(client.database!);
     const model = await replayedModel(`CREATE SCHEMA app;
@@ -292,12 +292,12 @@ native("apply runs domains and collations, and refuses PREPARE before anything r
   });
   await server.withDatabase(async (client) => {
     const url = (await server.cluster()).url(client.database!);
-    const migrations = [source(1, "CREATE SCHEMA app", "PREPARE p AS SELECT 1")];
+    const migrations = [source(1, "CREATE SCHEMA app", "LISTEN c")];
     await assert.rejects(
       Effect.runPromise(
         applyMigrations(url, migrations, await replayedModel("CREATE SCHEMA app;"), verify),
       ),
-      /statement 3 is not allowed in a migration: PREPARE p AS SELECT 1/,
+      /statement 3 is not allowed in a migration: .*: LISTEN c$/m,
     );
     const { rows } = await client.query("SELECT 1 FROM pg_namespace WHERE nspname = 'app'");
     assert.equal(rows.length, 0);

@@ -26,32 +26,16 @@ import { nativeServer } from "@uncutsql/postgresql/native-testing";
 
 import { setUpTransaction } from "../src/connection.ts";
 import { applyMigrations, extract, inspectDatabase } from "../src/index.ts";
+import { withTablespace } from "./sessions.ts";
 import { wholeScope } from "./whole-scope.ts";
 
 const server = nativeServer();
 
-/** In place: the server keeps the files in its data directory, so no path is needed. */
 const space = `uncutsql_space_${process.pid}`;
 
 /** Runs `body` on an empty database of a server that has the tablespace. */
 const native = (name: string, body: (client: pg.Client) => Promise<void>): void => {
-  test(name, { skip: server.skip }, async (context) => {
-    await server.withDatabase(async (admin) => {
-      try {
-        await admin.query("SET allow_in_place_tablespaces = on");
-        await admin.query(`CREATE TABLESPACE ${space} LOCATION ''`);
-      } catch (error) {
-        context.skip(`the server refuses an in-place tablespace: ${String(error)}`);
-        return;
-      }
-      try {
-        // Its database is dropped before the tablespace.
-        await server.withDatabase(body);
-      } finally {
-        await admin.query(`DROP TABLESPACE ${space}`);
-      }
-    });
-  });
+  test(name, { skip: server.skip }, (context) => withTablespace(server, space, context, body));
 };
 
 const inspected = async (client: pg.Client) => {
