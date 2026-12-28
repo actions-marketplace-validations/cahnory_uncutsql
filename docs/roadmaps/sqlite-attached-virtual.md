@@ -55,17 +55,17 @@ Accepted with ADR 0077 at SQV-01:
 
 ## Milestones
 
-| ID     | Owner            | Depends on     | Deliverable                                                                      | Relative effort | Status         |
-| ------ | ---------------- | -------------- | -------------------------------------------------------------------------------- | --------------- | -------------- |
-| SQV-01 | Docs             | —              | ADR 0077 accepted, open questions answered, native checks, speed budget          | Low             | ✅ Done        |
-| SQV-02 | SQLite / harness | SQV-01         | Attached schemas in replay; one-document setups; driver message                  | Medium–high     | ✅ Done        |
-| SQV-03 | Core / SQLite    | SQV-01         | The virtual table object in replay; shadow names; unknown modules                | Medium          | ✅ Done        |
-| SQV-04 | SQLite           | SQV-03         | Known modules: arguments, columns, hidden columns, refusals                      | Medium–high     | ✅ Done        |
-| SQV-05 | SQLite           | SQV-02, SQV-04 | Queries and data flows over virtual tables: `MATCH`, hidden columns, writes, fit | Medium–high     | ✅ Done        |
-| SQV-06 | Driver           | SQV-04         | Inspection, `adopt`, `extract`, `compact` with virtual tables; native comparison | Medium          | ✅ Done        |
-| SQV-07 | Core / SQLite    | SQV-05, SQV-06 | `diff` and `generate` of virtual tables                                          | High            | 🔄 In progress |
-| SQV-08 | Codegen          | SQV-05         | Semantic relations and generators for virtual tables                             | Medium          | ⏳ Pending     |
-| SQV-09 | Harness / all    | SQV-02..08     | Rejection probes, 100%, D1 and libSQL, documentation, release                    | Medium          | ⏳ Pending     |
+| ID     | Owner            | Depends on     | Deliverable                                                                      | Relative effort | Status     |
+| ------ | ---------------- | -------------- | -------------------------------------------------------------------------------- | --------------- | ---------- |
+| SQV-01 | Docs             | —              | ADR 0077 accepted, open questions answered, native checks, speed budget          | Low             | ✅ Done    |
+| SQV-02 | SQLite / harness | SQV-01         | Attached schemas in replay; one-document setups; driver message                  | Medium–high     | ✅ Done    |
+| SQV-03 | Core / SQLite    | SQV-01         | The virtual table object in replay; shadow names; unknown modules                | Medium          | ✅ Done    |
+| SQV-04 | SQLite           | SQV-03         | Known modules: arguments, columns, hidden columns, refusals                      | Medium–high     | ✅ Done    |
+| SQV-05 | SQLite           | SQV-02, SQV-04 | Queries and data flows over virtual tables: `MATCH`, hidden columns, writes, fit | Medium–high     | ✅ Done    |
+| SQV-06 | Driver           | SQV-04         | Inspection, `adopt`, `extract`, `compact` with virtual tables; native comparison | Medium          | ✅ Done    |
+| SQV-07 | Core / SQLite    | SQV-05, SQV-06 | `diff` and `generate` of virtual tables                                          | High            | ✅ Done    |
+| SQV-08 | Codegen          | SQV-05         | Semantic relations and generators for virtual tables                             | Medium          | ⏳ Pending |
+| SQV-09 | Harness / all    | SQV-02..08     | Rejection probes, 100%, D1 and libSQL, documentation, release                    | Medium          | ⏳ Pending |
 
 ```mermaid
 flowchart TD
@@ -79,8 +79,7 @@ flowchart TD
     V2 & V7 & V8 --> V9[SQV-09 Rejection probes, 100%, release]
     classDef done fill:#d3f9d8,stroke:#2b8a3e,color:#1b4332
     classDef active fill:#fff3bf,stroke:#e67700,color:#5c3c00
-    class V1,V2,V3,V4,V5,V6 done
-    class V7 active
+    class V1,V2,V3,V4,V5,V6,V7 done
 ```
 
 Green nodes are done, yellow nodes are in progress. The task that starts a milestone marks it in progress, and the task that ticks its last checklist item marks it done.
@@ -188,14 +187,14 @@ Status 2026-12-27: done, with the milestone review's replay corrections (SQV-02-
 
 ### SQV-07 — `diff` and `generate` of virtual tables
 
-Status (2026-12-27): in progress; planner decisions A to G are in [ADR 0077, Decisions recorded at SQV-07](../adr/0077-sqlite-attached-and-virtual-tables.md#decisions-recorded-at-sqv-07). Core and CLI carry the data question (A, B, C, F; [records](../../libs/core/DEVELOPMENT.md#virtual-tables)); Core's loss checks and flow classification cover virtual tables; SQLite generates create, drop, rename, recreate and guards ([records](../../libs/sqlite/DEVELOPMENT.md#virtual-tables-adr-0077-decisions-6-to-8)); SQV-07-5 added row copies, their R*Tree guard and the `migrate` layout; the driver's unknown-module refusal remains.
+Status (2026-12-28): done; planner decisions A to G are in [ADR 0077, Decisions recorded at SQV-07](../adr/0077-sqlite-attached-and-virtual-tables.md#decisions-recorded-at-sqv-07), records in [core](../../libs/core/DEVELOPMENT.md#virtual-tables), [SQLite](../../libs/sqlite/DEVELOPMENT.md#virtual-tables-adr-0077-decisions-6-to-8) and the [driver](../../libs/sqlite-driver/DEVELOPMENT.md#virtual-tables).
 
 - [x] `diff` compares virtual tables by identity, `module` and `definition` (ADR 0077 Decision 10.1).
 - [x] `generate` writes an added virtual table after the relations its arguments name, and a removed one with the data question of a dropped table (`TableDataLoss`) (Decision 10.2).
 - [x] A changed virtual table is a drop and a creation with the same data question, never silent; renames through the rename candidates of tables for the modules that support `RENAME TO`.
 - [x] Row copies as `INSERT … SELECT` of visible columns and `rowid`, checked as data statements; R*Tree copies fit without conversion or are guarded or asked; external-content FTS tables offer drop or `'rebuild'` (Decision 10.3); a contentless one gets the ordinary drop question, and its refill is an author-written draft, never a generated copy (Decision 10.3).
 - [x] Dependents: views and triggers over a dropped or recreated virtual table (`DependentObject`, drop guards) (Decision 10.4); external-content dependencies as Decision 10.4 states.
-- [ ] Unknown modules as Decision 8.4 states: the driver refuses before running a migration whose module `pragma_module_list` does not list.
+- [x] Unknown modules as Decision 8.4 states: the driver refuses before running a migration whose module `pragma_module_list` does not list.
 - [x] Generated migrations for schemas without virtual tables stay byte-identical; the demo's checks show it (Decision 10.5).
 
 **Acceptance:** native tests apply generated migrations that add, change (with each answer), rename and drop FTS5 and R*Tree tables, and compare the result with replay; a generated R*Tree copy that would convert values is guarded.

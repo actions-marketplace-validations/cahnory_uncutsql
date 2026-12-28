@@ -25,12 +25,20 @@ are never skipped.
 
 `tests/replay-native.test.ts` compares static replay of generated files (`Dialect.parse` and
 `toDatabaseSchema`) with the model the driver reads back after replaying them in memory
-(`adopt`), by `diffStructures` ([ADR 0036](../../docs/adr/0036-script-semantics.md)). Virtual table
-scripts are written by hand there, since `generate` does not write virtual tables yet.
+(`adopt`), by `diffStructures` ([ADR 0036](../../docs/adr/0036-script-semantics.md)). Virtual tables
+have generated transitions, and hand-written scripts for what a schema change does not write (`temp`
+tables, rows and FTS commands).
 
 ## Virtual tables
 
 [ADR 0077 Decision 11](../../docs/adr/0077-sqlite-attached-and-virtual-tables.md#decision-11--driver).
+
+**Unknown modules** (Decision 8.4): before running anything, `src/script.ts` refuses a
+`CREATE VIRTUAL TABLE` whose module `pragma_module_list` does not list, compared without ASCII case:
+``statement <n>: UncutSQL checks the migration but this connection has no module `<name>`: <excerpt>``.
+The pragma is read only when the script creates a virtual table. The module is the token after
+`USING`, from `splitScript`. The libSQL driver has its own runner and does not make this check.
+Tests: `tests/operational.test.ts`.
 
 **Inspection** (`withoutShadows` in `src/inspection.ts`, used by `listObjects` and compaction, so
 every profile has it): a table is left out when

@@ -297,6 +297,25 @@ test("new external content is created once its source exists, and never rebuilt 
   }
 });
 
+test("an unknown module's creation and drop are written as recorded and replay", async () => {
+  const table = "CREATE VIRTUAL TABLE t USING nomod(a, b = 'c d');";
+  const create = (await generate("", table, "drop")).sql;
+  const drop = (await generate(table, "", "drop")).sql;
+  assert.match(create, /CREATE VIRTUAL TABLE "main"\."t" USING nomod\(a, b = 'c d'\);/);
+  assert.match(drop, /DROP TABLE "main"\."t";/);
+  for (const [scripts, target] of [
+    [[create], table],
+    [[create, drop], ""],
+  ] as const) {
+    const documents = await Effect.runPromise(Effect.forEach(scripts, dialect.parse));
+    const replayed = await Effect.runPromise(
+      dialect.toDatabaseSchema(dialect.combineSchemas!(documents)),
+    );
+    const diff = await Effect.runPromise(diffStructures(dialect, await model(target), replayed));
+    assert.deepEqual(diff.changes, []);
+  }
+});
+
 test("an unknown module cannot be renamed out of the way of its replacement", async () => {
   await assert.rejects(
     generate(

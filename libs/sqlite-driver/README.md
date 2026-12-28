@@ -68,6 +68,10 @@ it in place.
   is reported as not supported yet. A migration that runs `automerge` on an FTS3 table is refused.
   `PRAGMA page_size` and `PRAGMA data_version` without a value are accepted, because the modules
   read them.
+- A virtual table of a module that the SQLite of your Node.js does not have is checked but not run.
+  `uncutsql check` and `generate` accept the migration; the commands that run it on SQLite refuse it
+  before any of its statements runs, with the statement's number:
+  ``UncutSQL checks the migration but this connection has no module `<name>` ``.
 - `compact` keeps the rows and stored FTS settings of virtual tables, and rebuilds the index of an
   external-content FTS table from its source. It refuses a contentless FTS table that holds rows,
   naming it: the baseline cannot reproduce them.

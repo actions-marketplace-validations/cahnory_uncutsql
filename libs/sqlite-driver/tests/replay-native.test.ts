@@ -381,10 +381,28 @@ const transitions: Readonly<
     before: "CREATE TABLE t (id INTEGER PRIMARY KEY)",
     emits: /ALTER TABLE/,
   },
+  "added virtual tables": {
+    after: `CREATE TABLE t (id INTEGER PRIMARY KEY, body TEXT);
+      CREATE VIRTUAL TABLE docs USING fts5(body, content = 't', content_rowid = 'id');
+      CREATE VIRTUAL TABLE boxes USING rtree(id, x0, x1);`,
+    before: "CREATE TABLE t (id INTEGER PRIMARY KEY, body TEXT)",
+    emits: /CREATE VIRTUAL TABLE/,
+  },
+  "changed virtual table": {
+    after: "CREATE VIRTUAL TABLE docs USING fts5(body, title);",
+    before: "CREATE VIRTUAL TABLE docs USING fts5(body);",
+    emits: /CREATE VIRTUAL TABLE/,
+  },
   "dropped view, index and trigger": {
     after: "CREATE TABLE t (id INTEGER); CREATE TABLE log (id INTEGER)",
     before: `CREATE TABLE t (id INTEGER); CREATE INDEX i ON t (id); CREATE VIEW v AS SELECT id FROM t; ${log}`,
     emits: /DROP TRIGGER/,
+  },
+  "dropped virtual tables": {
+    after: "CREATE TABLE kept (a)",
+    before: `CREATE TABLE kept (a); CREATE VIRTUAL TABLE docs USING fts5(body);
+      CREATE VIRTUAL TABLE boxes USING rtree(id, x0, x1);`,
+    emits: /DROP TABLE "main"\."boxes"/,
   },
   "guarded column drop": {
     after: "CREATE TABLE t (id INTEGER PRIMARY KEY)",
@@ -410,11 +428,23 @@ const transitions: Readonly<
       CREATE INDEX t_value ON t (value); CREATE VIEW v AS SELECT id FROM t; ${log}`,
     emits: /sqlite_sequence/,
   },
+  "renamed R*Tree table": {
+    after: "CREATE VIRTUAL TABLE areas USING rtree(id, x0, x1);",
+    answer: { renameTo: "areas" },
+    before: "CREATE VIRTUAL TABLE boxes USING rtree(id, x0, x1);",
+    emits: /RENAME TO "areas"/,
+  },
   "renamed table": {
     after: family("TEXT").replace(/\bparent\b(?!_)/g, "owner"),
     answer: { renameTo: "owner" },
     before: family("TEXT"),
     emits: /RENAME TO "owner"/,
+  },
+  "renamed virtual table": {
+    after: "CREATE VIRTUAL TABLE pages USING fts5(body);",
+    answer: { renameTo: "pages" },
+    before: "CREATE VIRTUAL TABLE docs USING fts5(body);",
+    emits: /RENAME TO "pages"/,
   },
 };
 
@@ -431,7 +461,8 @@ for (const [name, transition] of Object.entries(transitions)) {
     ));
 }
 
-// Virtual tables are written by hand: `generate` does not write them yet.
+// Scripts written by hand, for what a schema change does not write: `temp` tables, rows and FTS
+// commands.
 const body = (sql: string) => `BEGIN;\n${sql}\nCOMMIT;`;
 
 const virtualFixtures: Readonly<Record<string, readonly string[]>> = {

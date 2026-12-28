@@ -3,10 +3,12 @@ import type { DatabaseSync } from "node:sqlite";
 
 import { Effect } from "effect";
 
+import { lowercaseAscii } from "@uncutsql/core/utils";
 import { skipSqliteTrivia } from "@uncutsql/sqlite/tokens";
 
 import { causeMessage, library, SqliteExecutionError } from "./error.ts";
 import { splitScript } from "./split.ts";
+import type { ScriptStatement } from "./split.ts";
 
 /** One line of at most 80 characters of a statement, without its `;`. */
 const excerpt = (sql: string): string => {
@@ -23,25 +25,64 @@ const refusals: ReadonlyMap<string, string> = new Map([
   ["VACUUM", " cannot run inside the migration transaction"],
 ]);
 
+const keywordAt = ({ tokens }: ScriptStatement, index: number): string | undefined =>
+  tokens[index]?.kind === "word" ? tokens[index].value.toUpperCase() : undefined;
+
+/** The module name of a `CREATE VIRTUAL TABLE` statement, unquoted. */
+const virtualTableModule = (statement: ScriptStatement): string | undefined => {
+  if (keywordAt(statement, 0) !== "CREATE" || keywordAt(statement, 1) !== "VIRTUAL") {
+    return undefined;
+  }
+  // `USING` is reserved: a table or schema with that name is quoted, so not a word.
+  const using = statement.tokens.findIndex((_, index) => keywordAt(statement, index) === "USING");
+  const name = using < 0 ? undefined : statement.tokens[using + 1];
+  if (name === undefined || name.kind === "other") {
+    return undefined;
+  }
+  return name.kind === "string" ? name.value.slice(1, -1).replaceAll("''", "'") : name.value;
+};
+
+const connectionModules = (database: DatabaseSync) =>
+  library(
+    () =>
+      new Set(
+        database
+          .prepare("SELECT name FROM pragma_module_list")
+          .all()
+          .map((row) => lowercaseAscii(String(row["name"]))),
+      ),
+  );
+
 /**
  * Refuses, before anything runs, a statement SQLite cannot run inside a transaction (ADR 0053
- * Decision 5.2), and `ATTACH` and `DETACH` (ADR 0077 Decision 11.1). The script is split without
- * preparing it: a later statement may need an earlier one.
+ * Decision 5.2), `ATTACH` and `DETACH` (ADR 0077 Decision 11.1), and a virtual table whose module
+ * the connection lacks (Decision 8.4). The script is split without preparing it: a later statement
+ * may need an earlier one.
  */
-const checkRunnable = (sql: string): Effect.Effect<void, SqliteExecutionError> => {
-  for (const [index, { sql: statement, tokens }] of splitScript(sql).entries()) {
-    const reason =
-      tokens[0]?.kind === "word" ? refusals.get(tokens[0].value.toUpperCase()) : undefined;
-    if (reason !== undefined) {
-      return Effect.fail(
-        new SqliteExecutionError({
-          message: `statement ${index + 1}${reason}: ${excerpt(statement)}`,
-        }),
-      );
+const checkRunnable = (
+  database: DatabaseSync,
+  sql: string,
+): Effect.Effect<void, SqliteExecutionError> =>
+  Effect.gen(function* () {
+    let modules: ReadonlySet<string> | undefined;
+    for (const [index, statement] of splitScript(sql).entries()) {
+      let reason = refusals.get(keywordAt(statement, 0) ?? "");
+      const module = virtualTableModule(statement);
+      if (module !== undefined) {
+        modules ??= yield* connectionModules(database);
+        if (!modules.has(lowercaseAscii(module))) {
+          reason = `: UncutSQL checks the migration but this connection has no module \`${module}\``;
+        }
+      }
+      if (reason !== undefined) {
+        return yield* Effect.fail(
+          new SqliteExecutionError({
+            message: `statement ${index + 1}${reason}: ${excerpt(statement.sql)}`,
+          }),
+        );
+      }
     }
-  }
-  return Effect.void;
-};
+  });
 
 /** The pragmas that SQLite's virtual table modules read while they run a statement. */
 const modulePragmas: ReadonlySet<string | undefined> = new Set(["data_version", "page_size"]);
@@ -125,7 +166,7 @@ export const executeScriptBody = (
     const fail = (message: string) => Effect.fail(new SqliteExecutionError({ message }));
     return Effect.acquireUseRelease(
       Effect.andThen(
-        checkRunnable(sql),
+        checkRunnable(database, sql),
         library(() => database.setAuthorizer(authorizer)),
       ),
       () =>
