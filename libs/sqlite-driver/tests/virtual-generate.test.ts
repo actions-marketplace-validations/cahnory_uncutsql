@@ -276,6 +276,34 @@ test("a migrated table is read by the fill under its own or a temporary name", a
   removed.database.close();
 });
 
+test("drop, drop_if_empty and migrate of a changed R*Tree table", async () => {
+  const from = tree("rtree");
+  const to = tree("rtree", ", y0, y1");
+  const seed = "INSERT INTO boxes VALUES (4, 1, 2);";
+
+  const dropped = await migrate(from, to, seed, "drop");
+  assert.deepEqual(rows(dropped.database, "SELECT * FROM boxes"), []);
+  dropped.database.close();
+
+  (await migrate(from, to, "", "drop_if_empty")).database.close();
+  const { sql } = await generate(from, to, "drop_if_empty");
+  const full = open(from, seed);
+  assert.throws(() => full.exec(sql), /CHECK constraint failed: drop_if_empty/);
+  full.close();
+
+  const filled = await migrate(
+    from,
+    to,
+    seed,
+    "migrate",
+    "INSERT INTO boxes (id, x0, x1, y0, y1) SELECT id, x0, x1, 0, 0 FROM __uncutsql_old_boxes;",
+  );
+  assert.deepEqual(rows(filled.database, "SELECT * FROM boxes"), [
+    { id: 4, x0: 1, x1: 2, y0: 0, y1: 0 },
+  ]);
+  filled.database.close();
+});
+
 test("new external content is created once its source exists, and never rebuilt for migrate", async () => {
   // A source that contract rebuilds keeps the table in contract.
   for (const [constraint, phase] of [

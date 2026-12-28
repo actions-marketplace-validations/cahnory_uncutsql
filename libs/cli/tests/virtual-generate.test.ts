@@ -54,6 +54,7 @@ test("a copy migration raises no question, and down copies back", async () => {
     ["fts5(a, b)", "fts5(a, b, tokenize = 'porter')"],
     ["fts5(a)", "fts5(a, b)"],
     ["rtree(id, x0, x1)", "rtree_i32(id, x0, x1)"],
+    ["rtree(id, x0, x1)", "rtree_i32(ID, x0, x1)"],
     ["geopoly(a)", "geopoly(a, b)"],
   ]) {
     await project(

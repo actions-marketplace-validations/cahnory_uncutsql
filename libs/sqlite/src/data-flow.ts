@@ -2459,7 +2459,7 @@ const recognizer = (codecs: ProfileCodecs) => {
         taggedNodes(value, "ColumnReference").map((reference) =>
           (reference["parts"] as readonly string[]).at(-1)!,
         );
-      const [replaced, id] = names(join.constraint).toReversed();
+      const [targetId, sourceId] = names(join.constraint);
       const columns = names(query.where);
       const sides = [from.head.table, join.right.table];
       const [old, fresh] = sides.map((table) =>
@@ -2470,7 +2470,7 @@ const recognizer = (codecs: ProfileCodecs) => {
       if (
         !old ||
         !fresh ||
-        id === undefined ||
+        sourceId === undefined ||
         columns.length === 0 ||
         sides.some(
           (table) =>
@@ -2490,7 +2490,7 @@ const recognizer = (codecs: ProfileCodecs) => {
       const select = copyGuardSelect(
         yield* qualified(sides[0]!),
         yield* qualified(sides[1]!),
-        { source: yield* name(id), target: yield* name(replaced!) },
+        { source: yield* name(sourceId), target: yield* name(targetId!) },
         pairs,
       );
       return (yield* written(statement, into + select))
