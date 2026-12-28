@@ -187,7 +187,7 @@ Status 2026-12-27: done, with the milestone review's replay corrections (SQV-02-
 
 ### SQV-07 — `diff` and `generate` of virtual tables
 
-Done (2026-12-28). Records: [planner decisions A to G](../adr/0077-sqlite-attached-and-virtual-tables.md#decisions-recorded-at-sqv-07), [core](../../libs/core/DEVELOPMENT.md#virtual-tables), [SQLite](../../libs/sqlite/DEVELOPMENT.md#virtual-tables-adr-0077-decisions-6-to-8), [driver](../../libs/sqlite-driver/DEVELOPMENT.md#virtual-tables).
+Done (2026-12-28). The published decisions schema covers virtual tables (SQV-07-8). Records: [planner decisions A to G](../adr/0077-sqlite-attached-and-virtual-tables.md#decisions-recorded-at-sqv-07), [core](../../libs/core/DEVELOPMENT.md#virtual-tables), [SQLite](../../libs/sqlite/DEVELOPMENT.md#virtual-tables-adr-0077-decisions-6-to-8), [driver](../../libs/sqlite-driver/DEVELOPMENT.md#virtual-tables).
 
 - [x] `diff` compares virtual tables by identity, `module` and `definition` (ADR 0077 Decision 10.1).
 - [x] `generate` writes an added virtual table after the relations its arguments name, and a removed one with the data question of a dropped table (`TableDataLoss`) (Decision 10.2).
