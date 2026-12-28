@@ -728,6 +728,30 @@ const externals = (value: unknown, path: string): Check =>
     }
   });
 
+const virtualColumn = (value: unknown, path: string): Check =>
+  Result.gen(function* () {
+    const item = yield* record(value, path);
+    yield* fields(item, ["hidden", "key", "name"], path);
+    if (Object.hasOwn(item, "hidden") && item.hidden !== true) {
+      yield* fail(`${path}.hidden`, "true");
+    }
+    yield* text(item.key, `${path}.key`);
+    yield* text(item.name, `${path}.name`);
+  });
+
+const virtualTable = (value: unknown, path: string): Check =>
+  Result.gen(function* () {
+    const item = yield* record(value, path);
+    yield* fields(item, ["columns", "definition", "identity", "module", "name"], path);
+    yield* identity(item.identity, `${path}.identity`);
+    yield* text(item.name, `${path}.name`);
+    yield* text(item.module, `${path}.module`);
+    yield* properties(item.definition, `${path}.definition`);
+    if (Object.hasOwn(item, "columns")) {
+      yield* array(item.columns, `${path}.columns`, virtualColumn);
+    }
+  });
+
 const database = (value: unknown): Result.Result<DatabaseSchema, SchemaModelError> =>
   Result.gen(function* () {
     const database = yield* record(value, "$database");
@@ -737,6 +761,7 @@ const database = (value: unknown): Result.Result<DatabaseSchema, SchemaModelErro
         "namespaces",
         "tables",
         "views",
+        "virtualTables",
         "triggers",
         "sequences",
         "functions",
@@ -856,6 +881,9 @@ const database = (value: unknown): Result.Result<DatabaseSchema, SchemaModelErro
     yield* array(database.tables, "$database.tables", table);
     if (Object.hasOwn(database, "views")) {
       yield* array(database.views, "$database.views", view);
+    }
+    if (Object.hasOwn(database, "virtualTables")) {
+      yield* array(database.virtualTables, "$database.virtualTables", virtualTable);
     }
     if (Object.hasOwn(database, "triggers")) {
       yield* array(database.triggers, "$database.triggers", trigger);

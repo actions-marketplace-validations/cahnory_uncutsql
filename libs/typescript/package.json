@@ -17,7 +17,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./package.json": "./package.json",
-    "./limit-values": "./tests/limit-values.ts"
+    "./limit-values": "./tests/limit-values.ts",
+    "./virtual-tables": "./tests/virtual-tables.ts"
   },
   "publishConfig": {
     "exports": {

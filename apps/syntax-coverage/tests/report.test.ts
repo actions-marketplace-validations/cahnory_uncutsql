@@ -331,7 +331,24 @@ test("oneDocument needs a setup and must match the engine", () => {
   ]);
   assert.deepEqual(
     sqliteFailures(catalogOf({ oneDocument: true, probes: ["SELECT 1;"], setup: "SELECT 1;" })),
-    ["S / T: oneDocument is set but the setup leaves no transaction open in SELECT 1;"],
+    [
+      "S / T: oneDocument is set but the setup leaves no transaction open and no database attached in SELECT 1;",
+    ],
+  );
+});
+
+test("a setup that leaves a database attached needs oneDocument", () => {
+  const attach = "ATTACH ':memory:' AS aux;";
+  const catalogOf = (item: Omit<Item, "form" | "reference">): Catalog => ({
+    ...sample,
+    sections: [{ items: [{ form: "T", reference: "r", ...item }], title: "S" }],
+  });
+  assert.deepEqual(sqliteFailures(catalogOf({ probes: ["SELECT 1;"], setup: attach })), [
+    "S / T: the setup leaves a database attached but oneDocument is not set in SELECT 1;",
+  ]);
+  assert.deepEqual(
+    sqliteFailures(catalogOf({ oneDocument: true, probes: ["SELECT 1;"], setup: attach })),
+    [],
   );
 });
 

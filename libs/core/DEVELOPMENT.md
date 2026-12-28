@@ -200,6 +200,47 @@ optional (see Comments).
 - Breaking: `DatabaseDiff["changes"]` and `MigrationProcedure` gain the variants above, and the
   decoder accepts the `eventTriggers` key. Breaking for exhaustive consumers.
 
+### Virtual tables
+
+[ADR 0077](../../docs/adr/0077-sqlite-attached-and-virtual-tables.md) Decision 6.1.
+`DatabaseSchema.virtualTables` holds `DatabaseVirtualTable { columns?, definition, identity, module,
+name }`. Absent and `[]` are the same value. Core knows no module: `definition` is
+dialect-normalized, and `columns` (`key`, `name`, `hidden?`) is derived from it by the dialect,
+absent for a module it does not know, and never compared. A virtual table has no constraints,
+indexes, triggers or comment, and is created and dropped whole. Core has no canonical order for
+model lists; dialect canonical models refuse virtual tables.
+
+- `validateDatabase`: `RelationNameCollision` (an identity shared with a table, view or virtual
+  table), `UndeclaredNamespace`. A trigger on one is `UnknownTriggerTarget`.
+- `diffDatabases` pairs by identity and compares `module` and `definition`: `VirtualTableAdded`,
+  `VirtualTableRemoved` and `VirtualTableChanged`. `VirtualTableRenamed` comes only from an
+  accepted rename.
+- Hook: `TypeChangeSupport.virtualTables` (ADR 0077, Decisions recorded at SQV-07).
+  `answers(before, after?)` lists what the question of a removed or recreated table offers;
+  `recreated(before, after)` lists kept tables with an equal definition that are dropped and
+  created again, added to the reviewed diff as `VirtualTableChanged`; `renames(table)` allows
+  rename candidates (added tables with an equal `module` and `definition`). Without the hook:
+  `drop`, `drop_if_empty`, `migrate`, no rename.
+- Answers: the question is a `TableMigrationDecision` with `answers`; only listed actions and a
+  listed rename are accepted. `copy` and `rebuild` set `rows` on the change and the procedure;
+  `drop_if_empty` and `migrate` go to `dropGuards` and `migrations`. An empty list asks nothing,
+  unless there is a rename to choose, then `answers` is `["drop"]`.
+- Checks (`data-checks.ts`, `classifyFlows`): a virtual table with known columns is read as a table of
+  its visible, untyped columns. Its drop is `UncarriedTable` unless answered, guarded or carried
+  (`copy` and `rebuild` need the statement; unknown columns need a surviving write that reads it).
+  Only the `copy` statements and the `rebuild` command are plumbing.
+- Procedures: `CreateVirtualTable`, `DropVirtualTable`, `ReplaceVirtualTable { rows? }` and
+  `RenameVirtualTable`. `virtualTableObjects(...models)` lists tables once by identity.
+- Down: an added table is dropped, guarded when `drop_if_empty` is offered. A removed or
+  recreated table with a non-empty list makes down unavailable unless answered `migrate`, or, for a
+  recreation, `copy` or `rebuild` offered again the other way. A table that only down recreates
+  gets `rebuild`, else `copy`, else makes down unavailable if its list is not empty. The
+  pre-filled entry is the reversed `rows`, else `drop_if_empty`, else `drop`.
+- SQLite (and so D1 and libSQL) writes the list. PostgreSQL, MySQL, MariaDB and DuckDB refuse it by
+  name with an `EncodeError` in `fromDatabaseSchema`, lowering and canonical models.
+- Breaking: `DatabaseDiff["changes"]` and `MigrationProcedure` gain the variants above, and the
+  decoder accepts the `virtualTables` key. Breaking for exhaustive consumers.
+
 ### Languages
 
 [ADR 0073](../../docs/adr/0073-postgresql-catalog-objects.md) Decision 2.1.
@@ -826,7 +867,12 @@ defaults, identity generation, and computed values are independent facts.
 Consumers can distinguish a known value (including a known absence) from an
 unknown or conditional fact.
 
-Key columns are ordered and use normalized column keys within their relation.
+A relation's `kind` is `table`, `view` or `virtualTable`. A resolved relation may carry
+`hiddenColumns` (identity, name, read nullability and type, without write facts), absent when empty:
+`SELECT *` does not return them.
+
+Key columns are ordered and use normalized column keys within their relation; a key may name a
+hidden column.
 Foreign-key targets carry a qualified identity even when unresolved. A resolved
 target may be an external table, which is absent from `relations`
 ([ADR 0024](../../docs/adr/0024-postgresql-managed-scope-and-external-objects.md)

@@ -77,6 +77,26 @@ export interface DatabaseView {
   readonly query: SchemaValue;
 }
 
+/**
+ * A virtual table (ADR 0077 Decision 6.1): a relation that shares its name space with tables and
+ * views, has no constraints, indexes, triggers or comment, and is created and dropped whole. Core
+ * knows no module.
+ */
+export interface DatabaseVirtualTable {
+  /** Derived by the dialect from `definition`, absent for a module it does not know. Never compared. */
+  readonly columns?: readonly {
+    readonly hidden?: true;
+    readonly key: string;
+    readonly name: string;
+  }[];
+  /** Dialect-normalized module arguments. Core compares them with `schemaValueEqual` only. */
+  readonly definition: { readonly [key: string]: SchemaValue };
+  readonly identity: TableIdentity;
+  /** The module name, folded as the dialect folds it. */
+  readonly module: string;
+  readonly name: string;
+}
+
 export interface DatabaseTrigger {
   /** Documentation text: non-empty, compared exactly. Absent: no comment. */
   readonly comment?: string;
@@ -644,6 +664,8 @@ export interface DatabaseSchema {
   /** Absent and `[]` are the same value; writers omit the field when it would be empty. */
   readonly types?: readonly DatabaseType[];
   readonly views?: readonly DatabaseView[];
+  /** Absent and `[]` are the same value; writers omit the field when it would be empty. */
+  readonly virtualTables?: readonly DatabaseVirtualTable[];
 }
 
 export const languageKey = (language: Pick<DatabaseLanguage, "name">): string => language.name;
@@ -826,6 +848,20 @@ export const eventTriggerObjects = (
 ): readonly DatabaseEventTrigger[] => [
   ...new Map(
     databases.flatMap((database) => database.eventTriggers ?? []).map((item) => [item.name, item]),
+  ).values(),
+];
+
+/**
+ * The virtual tables of the models, each listed once by its identity. A dialect that does not model
+ * them refuses them.
+ */
+export const virtualTableObjects = (
+  ...databases: readonly DatabaseSchema[]
+): readonly DatabaseVirtualTable[] => [
+  ...new Map(
+    databases
+      .flatMap((database) => database.virtualTables ?? [])
+      .map((item) => [tableKey(item.identity), item]),
   ).values(),
 ];
 

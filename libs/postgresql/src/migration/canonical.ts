@@ -1,7 +1,13 @@
 import { Effect } from "effect";
 
 import { EncodeError } from "@uncutsql/codec";
-import { functionKey, publicationMemberKey, schemaValueEqual, triggerKey } from "@uncutsql/core";
+import {
+  functionKey,
+  publicationMemberKey,
+  schemaValueEqual,
+  triggerKey,
+  virtualTableObjects,
+} from "@uncutsql/core";
 import type {
   Constraint,
   DatabaseCollation,
@@ -91,6 +97,7 @@ import {
   viewIndexesOption,
   viewSyntax,
 } from "../model/views.ts";
+import { virtualTablesUnsupported } from "../model/virtual-tables.ts";
 import {
   checkName,
   excludeElements,
@@ -1268,6 +1275,10 @@ export const canonicalDatabaseSchema = (
   Effect.gen(function* () {
     if (!Array.isArray(model.namespaces)) {
       return yield* refuse("A PostgreSQL database model declares its namespaces");
+    }
+    const virtualTables = virtualTableObjects(model);
+    if (virtualTables.length) {
+      return yield* refuse(virtualTablesUnsupported(virtualTables));
     }
     if (!Array.isArray(model.tables)) {
       return yield* refuse("Database model contains malformed tables");

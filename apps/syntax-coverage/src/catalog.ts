@@ -11,9 +11,9 @@ export interface Item {
   readonly note?: string;
   /**
    * The setup leaves session state the probe uses on the engine: an open transaction or savepoint,
-   * a prepared statement or an open cursor (PostgreSQL); an open transaction (SQLite). Setup and
-   * probe then replay as one document (ADR 0075 Decision 6.6, ADR 0055 Decision 2.2). Checked on
-   * the engine where it can be.
+   * a prepared statement or an open cursor (PostgreSQL); an open transaction or a database attached
+   * beyond `main` and `temp` (SQLite). Setup and probe then replay as one document (ADR 0075
+   * Decision 6.6, ADR 0077 Decision 5.3, ADR 0055 Decision 2.2). Checked on the engine where it can be.
    */
   readonly oneDocument?: true;
   /**

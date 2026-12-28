@@ -227,7 +227,7 @@ test("sqlite: verify warns on a statement that is not modelled yet", () => {
     `${a} CREATE TABLE b (id integer); CREATE TABLE c (id integer);`,
   );
   try {
-    const ctas = "CREATE VIRTUAL TABLE x USING fts5(a);";
+    const ctas = "CREATE TABLE x AS SELECT rowid FROM a;";
     f.rewrite({ 2: append(ctas), 3: append("DROP TABLE missing;") });
     const result = f.run("verify");
     assert.equal(result.status, 0, result.stderr);
@@ -262,8 +262,8 @@ for (const { code, message, statement, verifyStatus } of [
   },
   {
     code: "NotModelledYet",
-    message: "CREATE VIRTUAL TABLE main\\.x USING fts5: virtual tables are not supported yet",
-    statement: "CREATE VIRTUAL TABLE x USING fts5(a);",
+    message: "CREATE TABLE main\\.x AS: .* is not supported yet",
+    statement: "CREATE TABLE x AS SELECT rowid FROM a;",
     verifyStatus: 0,
   },
   {

@@ -1,7 +1,7 @@
 import { Effect } from "effect";
 
 import { EncodeError } from "@uncutsql/codec";
-import { commentObjects, enumObjects } from "@uncutsql/core";
+import { commentObjects, enumObjects, virtualTableObjects } from "@uncutsql/core";
 import type {
   Constraint,
   DatabaseColumn,
@@ -23,6 +23,7 @@ import { constraintNames } from "../model/constraint-names.ts";
 import { charsetOption, charsetOptions, collationOption } from "../model/identity.ts";
 import { supportIndexes } from "../model/indexes.ts";
 import { indexTypeOf, usingOption } from "../model/profile.ts";
+import { virtualTablesUnsupported } from "../model/virtual-tables.ts";
 import { primaryKeyName } from "./names.ts";
 import { mysqlLoweringRules } from "./profile.ts";
 import type { LoweringRules } from "./profile.ts";
@@ -297,6 +298,14 @@ export const canonicalSchemaOf = (
   model: DatabaseSchema,
   defaults: CharsetDefaults,
 ): Effect.Effect<DatabaseSchema, EncodeError> => {
+  const virtualTables = virtualTableObjects(model);
+  if (virtualTables.length) {
+    return Effect.fail(
+      new EncodeError({
+        message: virtualTablesUnsupported(virtualTables, rules.model.subsetName),
+      }),
+    );
+  }
   const enums = enumObjects(model);
   if (enums.length) {
     return Effect.fail(

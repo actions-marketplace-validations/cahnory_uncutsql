@@ -108,7 +108,7 @@ npx uncutsql apply app.sqlite
 
 UncutSQL is built for **SQLite** and **PostgreSQL 18**. They are where the development effort
 goes: the goal is full coverage of their schema SQL. SQLite's [syntax report](docs/syntax-coverage/sqlite.md)
-reads 100% of its catalog and replay models 92.3% of it (all but attached databases and virtual tables); the reports measure both what parses and what replay models. A few SQLite forms outside the catalog are not parsed yet.
+reads and models 100% of its catalog; the reports measure both what parses and what replay models. A few SQLite forms outside the catalog are not parsed yet.
 
 PostgreSQL 18 is fully supported: its [syntax report](docs/syntax-coverage/postgresql.md) parses
 100% of the catalog and replay models 99.8% of it. The two exceptions are `IMPORT FOREIGN SCHEMA`,
@@ -123,6 +123,7 @@ databases and tablespaces are checked in migrations, but `generate` does not man
 |                                            | SQLite         | PostgreSQL 18 |
 | ------------------------------------------ | -------------- | ------------- |
 | Tables, indexes, views                     | ✓              | ✓             |
+| Virtual tables (FTS5, R\*Tree and others)  | ✓              |               |
 | Materialized views, sequences, routines    |                | ✓             |
 | Triggers                                   | ✓              | ✓             |
 | Rules, policies, extended statistics       |                | ✓             |
