@@ -236,8 +236,8 @@ model lists; dialect canonical models refuse virtual tables.
   recreation, `copy` or `rebuild` offered again the other way. A table that only down recreates
   gets `rebuild`, else `copy`, else makes down unavailable if its list is not empty. The
   pre-filled entry is the reversed `rows`, else `drop_if_empty`, else `drop`.
-- SQLite (and so D1 and libSQL), PostgreSQL, MySQL, MariaDB and DuckDB refuse the list by name with
-  an `EncodeError` in `fromDatabaseSchema`, lowering and canonical models.
+- SQLite (and so D1 and libSQL) writes the list. PostgreSQL, MySQL, MariaDB and DuckDB refuse it by
+  name with an `EncodeError` in `fromDatabaseSchema`, lowering and canonical models.
 - Breaking: `DatabaseDiff["changes"]` and `MigrationProcedure` gain the variants above, and the
   decoder accepts the `virtualTables` key. Breaking for exhaustive consumers.
 

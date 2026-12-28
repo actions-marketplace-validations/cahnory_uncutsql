@@ -55,17 +55,17 @@ Accepted with ADR 0077 at SQV-01:
 
 ## Milestones
 
-| ID     | Owner            | Depends on     | Deliverable                                                                      | Relative effort | Status         |
-| ------ | ---------------- | -------------- | -------------------------------------------------------------------------------- | --------------- | -------------- |
-| SQV-01 | Docs             | —              | ADR 0077 accepted, open questions answered, native checks, speed budget          | Low             | ✅ Done        |
-| SQV-02 | SQLite / harness | SQV-01         | Attached schemas in replay; one-document setups; driver message                  | Medium–high     | ✅ Done        |
-| SQV-03 | Core / SQLite    | SQV-01         | The virtual table object in replay; shadow names; unknown modules                | Medium          | ✅ Done        |
-| SQV-04 | SQLite           | SQV-03         | Known modules: arguments, columns, hidden columns, refusals                      | Medium–high     | ✅ Done        |
-| SQV-05 | SQLite           | SQV-02, SQV-04 | Queries and data flows over virtual tables: `MATCH`, hidden columns, writes, fit | Medium–high     | ✅ Done        |
-| SQV-06 | Driver           | SQV-04         | Inspection, `adopt`, `extract`, `compact` with virtual tables; native comparison | Medium          | ✅ Done        |
-| SQV-07 | Core / SQLite    | SQV-05, SQV-06 | `diff` and `generate` of virtual tables                                          | High            | ✅ Done        |
-| SQV-08 | Codegen          | SQV-05         | Semantic relations and generators for virtual tables                             | Medium          | ✅ Done        |
-| SQV-09 | Harness / all    | SQV-02..08     | Rejection probes, 100%, D1 and libSQL, documentation, release                    | Medium          | 🚧 In progress |
+| ID     | Owner            | Depends on     | Deliverable                                                                      | Relative effort | Status  |
+| ------ | ---------------- | -------------- | -------------------------------------------------------------------------------- | --------------- | ------- |
+| SQV-01 | Docs             | —              | ADR 0077 accepted, open questions answered, native checks, speed budget          | Low             | ✅ Done |
+| SQV-02 | SQLite / harness | SQV-01         | Attached schemas in replay; one-document setups; driver message                  | Medium–high     | ✅ Done |
+| SQV-03 | Core / SQLite    | SQV-01         | The virtual table object in replay; shadow names; unknown modules                | Medium          | ✅ Done |
+| SQV-04 | SQLite           | SQV-03         | Known modules: arguments, columns, hidden columns, refusals                      | Medium–high     | ✅ Done |
+| SQV-05 | SQLite           | SQV-02, SQV-04 | Queries and data flows over virtual tables: `MATCH`, hidden columns, writes, fit | Medium–high     | ✅ Done |
+| SQV-06 | Driver           | SQV-04         | Inspection, `adopt`, `extract`, `compact` with virtual tables; native comparison | Medium          | ✅ Done |
+| SQV-07 | Core / SQLite    | SQV-05, SQV-06 | `diff` and `generate` of virtual tables                                          | High            | ✅ Done |
+| SQV-08 | Codegen          | SQV-05         | Semantic relations and generators for virtual tables                             | Medium          | ✅ Done |
+| SQV-09 | Harness / all    | SQV-02..08     | Rejection probes, 100%, D1 and libSQL, documentation, release                    | Medium          | ✅ Done |
 
 ```mermaid
 flowchart TD
@@ -79,8 +79,7 @@ flowchart TD
     V2 & V7 & V8 --> V9[SQV-09 Rejection probes, 100%, release]
     classDef done fill:#d3f9d8,stroke:#2b8a3e,color:#1b4332
     classDef active fill:#fff3bf,stroke:#e67700,color:#5c3c00
-    class V1,V2,V3,V4,V5,V6,V7,V8 done
-    class V9 active
+    class V1,V2,V3,V4,V5,V6,V7,V8,V9 done
 ```
 
 Green nodes are done, yellow nodes are in progress. The task that starts a milestone marks it in progress, and the task that ticks its last checklist item marks it done.
@@ -222,9 +221,11 @@ Status 2026-12-28: planner decisions A to C on semantic facts are in [ADR 0077](
 - [x] SQLite rejection probes where a rule is easy to get too loose: `ATTACH` without `AS`, `DETACH` with an expression, `CREATE TEMP VIRTUAL TABLE` (already listed), a virtual table with a constraint or `WITHOUT ROWID`, `CREATE VIRTUAL TABLE … USING` without a module, a column constraint on an FTS5 column, an R*Tree with an even column count, forms the grammar diagrams suggest that SQLite refuses. Checked with `--native`, in the catalog files. Status (2026-12-28): done; a column constraint and an even R*Tree column count prepare on SQLite, so replay refuses them and they cannot be rejection probes. Outside the catalog, SQLite also runs `DETACH (SELECT 'aux')` and `ATTACH … AS (SELECT 'a')`, which do not parse (open).
 - [x] The end state of ADR 0077 Decision 14, verified on the regenerated report and listed in ADR 0077 with the final figures: every section reads 100% parsed and 100% modelled, no defect, no probe not modelled yet or blocked by setup; no rejection probe is accepted; the `ATTACH`, `DETACH` and `CREATE VIRTUAL TABLE` areas of `libs/sqlite/src` keep `NotModelledYet` only for the known limits of Decision 13.2. Status (2026-12-28): done; [final figures](../adr/0077-sqlite-attached-and-virtual-tables.md#decision-14--the-end-state).
 - [x] D1 and libSQL: their dialects inherit the model with no change; their drivers keep refusing `ATTACH` and `DETACH`; their READMEs list the modules their engine ships (libSQL from `pragma_module_list`, D1 from SQV-01); a libSQL native test creates, inspects and drops one FTS5 and one R*Tree table (Decision 14.3). Status (2026-12-28): done.
-- [ ] `pnpm bench:dialects` is within the SQV-01 budget; `pnpm coverage:syntax` within its 3 s budget.
-- [ ] `libs/sqlite/README.md` covers attached databases (checked, not applied), virtual tables per module, shadow tables, unknown modules and the known limits of ADR 0077; `libs/sqlite-driver/README.md` covers the refusals and inspection; `libs/sqlite/DEVELOPMENT.md` and `libs/core/DEVELOPMENT.md` match; the root README support table is current.
-- [ ] Changesets for each changed package; `@uncutsql/core` and `@uncutsql/sqlite` are `major`, with a `Breaking:` line per concern (`virtualTables` in the model, `SemanticRelation.kind`, statement classes, AST of module arguments, driver messages).
+- [x] `pnpm bench:dialects` is within the SQV-01 budget; `pnpm coverage:syntax` within its 3 s budget.
+- [x] `libs/sqlite/README.md` covers attached databases (checked, not applied), virtual tables per module, shadow tables, unknown modules and the known limits of ADR 0077; `libs/sqlite-driver/README.md` covers the refusals and inspection; `libs/sqlite/DEVELOPMENT.md` and `libs/core/DEVELOPMENT.md` match; the root README support table is current.
+- [x] Changesets for each changed package; `@uncutsql/core` and `@uncutsql/sqlite` are `major`, with a `Breaking:` line per concern (`virtualTables` in the model, `SemanticRelation.kind`, statement classes, AST of module arguments, driver messages).
+
+Status (2026-12-28): done; speed [within budget](../../libs/sqlite/DEVELOPMENT.md#attached-databases-and-virtual-tables-roadmap-adr-0077).
 
 **Acceptance:** `pnpm verify` passes; the SQLite report reads 100% parsed and 100% modelled; ADR 0077 lists the final figures.
 **Depends on:** SQV-02, SQV-03, SQV-04, SQV-05, SQV-06, SQV-07, SQV-08

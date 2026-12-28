@@ -227,6 +227,9 @@ Known limits:
 - A table constraint in the arguments of `geopoly`, which SQLite accepts, is not supported yet.
 - `fts3tokenize` accepts SQLite's own tokenizers only (`simple`, `porter`, `unicode61`): one that
   your application registers is refused.
+- A ranking or auxiliary function that your application registers is not checked.
+- A foreign key whose parent is a virtual table is accepted, as SQLite creates it, although SQLite
+  then refuses writes to the child ("foreign key mismatch").
 - The shadow tables of other modules are not known: nothing is reserved or protected, and reading
   one is refused.
 - A table named `<name>_stat` before an FTS4 table `<name>` is refused, although SQLite takes it

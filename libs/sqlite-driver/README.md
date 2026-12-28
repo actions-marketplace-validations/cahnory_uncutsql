@@ -75,6 +75,8 @@ it in place.
 - `compact` keeps the rows and stored FTS settings of virtual tables, and rebuilds the index of an
   external-content FTS table from its source. It refuses a contentless FTS table that holds rows,
   naming it: the baseline cannot reproduce them.
+- The driver cannot read a schema holding an `fts4` table without declared columns whose external
+  content is a view (`no such table`), so it cannot extract, adopt or compact such a database.
 - Attached databases are checked but not run. `uncutsql check`, `generate` and `verify` accept a
   migration with `ATTACH` or `DETACH`; the commands that run it on SQLite (`apply`, `up`, `down`,
   `adopt`, `compact`) refuse it before any of its statements runs, with the statement's number:

@@ -212,7 +212,7 @@ The FTS5 options of the table below are accepted by SQLite 3.54.1 and by 3.50.4 
 | `libs/d1-driver/src/script.ts`, `libs/libsql-driver/src/script.ts`                                                      | `refusal`, `classify`                                                                                                                 | Their `ATTACH` refusals.                                      |
 | `libs/typescript/src/value-mapping.ts`                                                                                  | resolved relations                                                                                                                    | Decision 12.3.                                                |
 | `apps/syntax-coverage/catalogs/sqlite/setup.ts`, `virtual.ts`, `statements.ts`, `queries.ts`, `tables.ts`, `pragmas.ts` | `attached`, the virtual table items                                                                                                   | Context, Decision 5.3.                                        |
-| `apps/syntax-coverage/src/analyze.ts`, `catalog.ts`, `sqlite-native.ts`                                                 | `openTransaction`, the one-document replay, the native check                                                                          | Decision 5.3.                                                 |
+| `apps/syntax-coverage/src/analyze.ts`, `catalog.ts`, `sqlite-native.ts`                                                 | `oneDocument`, the one-document replay, the native check                                                                              | Decision 5.3.                                                 |
 
 ### Refusals mirrored from SQLite
 

@@ -108,7 +108,7 @@ npx uncutsql apply app.sqlite
 
 UncutSQL is built for **SQLite** and **PostgreSQL 18**. They are where the development effort
 goes: the goal is full coverage of their schema SQL. SQLite's [syntax report](docs/syntax-coverage/sqlite.md)
-reads 100% of its catalog and replay models 92.3% of it (all but attached databases and virtual tables); the reports measure both what parses and what replay models. A few SQLite forms outside the catalog are not parsed yet. PostgreSQL's
+reads and models 100% of its catalog; the reports measure both what parses and what replay models. A few SQLite forms outside the catalog are not parsed yet. PostgreSQL's
 [syntax report](docs/syntax-coverage/postgresql.md) reads 90.9% of its catalog and replay models
 90.5% of it; its role, database, tablespace, privilege, default privilege, owner, table, index, inheritance, partition, type, domain, collation, view, materialized view, sequence, schema, routine, aggregate, trigger, event trigger, rule, policy, extension, comment and extended statistics forms, operators, operator classes and families, casts, conversions, languages, transforms, access methods, text search objects, foreign data wrappers, servers, user mappings, foreign tables, publications, subscriptions and security labels, and its expressions parse and are modelled in full. A form not parsed yet is rejected with a file,
 line and column; a parsed form the model does not support yet is refused with its file and
@@ -118,6 +118,7 @@ migrations, but `generate` does not manage them.
 |                                            | SQLite         | PostgreSQL 18 |
 | ------------------------------------------ | -------------- | ------------- |
 | Tables, indexes, views                     | ✓              | ✓             |
+| Virtual tables (FTS5, R\*Tree and others)  | ✓              |               |
 | Materialized views, sequences, routines    |                | ✓             |
 | Triggers                                   | ✓              | ✓             |
 | Rules, policies, extended statistics       |                | ✓             |

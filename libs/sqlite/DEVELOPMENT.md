@@ -21,7 +21,7 @@ listed under [other statement families](#other-statement-families-still-to-imple
 | Schema files           | Covered by the catalog | Every statement class: structural, data, session, operational, environment and opaque (see the README) |
 | Queries                | Covered by the catalog | SELECT/VALUES, joins, compounds, subqueries and WITH/recursive CTEs                                    |
 | Other input statements | Covered by the catalog | DDL, DML, pragmas, transactions, maintenance, `ALTER TABLE`, `ATTACH`/`DETACH`, virtual tables         |
-| AST ↔ database model   | Partial                | Structural statements, transactions and savepoints, `foreign_keys`; the others are `NotModelledYet`    |
+| AST ↔ database model   | Partial                | Every statement class has its effect; some forms are `NotModelledYet` (see the README)                 |
 | Migration output       | Supported subset       | Create, drop, add column and rebuild; this is separate from input parsing                              |
 | Database execution     | Separate package       | `@uncutsql/sqlite-driver` owns native SQLite access                                                    |
 
@@ -227,7 +227,7 @@ Statements that parse but that `toDatabaseSchema` refuses, by core code
   then not use it, and `fromDatabaseSchema` output for it does not replay.
 - Shadow tables are never in the model (Decision 6.3). `virtual-modules.ts` holds, per module, the
   reserved suffixes, the created tables with their columns and the names `DROP TABLE` takes besides;
-  replay derives them from the virtual tables, and the driver is to reuse them.
+  replay derives them from the virtual tables, and the driver reuses them.
   `tests/virtual-table-native.test.ts` compares the list with `pragma_table_list` and
   `pragma_table_xinfo`.
 - A reserved name is looked up as SQLite does: the virtual table that an unqualified base name
@@ -236,7 +236,7 @@ Statements that parse but that `toDatabaseSchema` refuses, by core code
   `shadow`).
 - References in arguments (Decision 7.2), `tests/virtual-table-references.test.ts` (node:sqlite
   3.54.1). `externalContent` (`virtual-tables.ts`) gives the source, its columns and rowid column;
-  `generate` is to order and recreate by it. `vocabularySource` gives the table of `fts5vocab` and
+  `generate` orders and recreates by it. `vocabularySource` gives the table of `fts5vocab` and
   `fts4aux`. `data-resolution.ts` checks both for data statements only, never for view or trigger
   bodies, which SQLite does not run on creation or `ALTER`. A source may be a table, view or virtual
   table; messages are SQLite's (`fts3`/`fts4`: `SQL logic error`). The source's columns are reads.
@@ -904,6 +904,20 @@ commit, on the same machine, in the same session. On the final commit, each of t
 (`languageService.analyze`) and `toDatabaseSchema` median, and the sum of the demo files' `parse`
 medians. Above budget, SQV-09 does not close.
 
+**Result (SQV-09).** `pnpm bench:dialects` with default parameters, both commits measured on
+2026-12-28 in one session (node v24.22.3, Apple M1 Pro, load about 4 to 8), alternating head and
+base. Medians in ms, run 1 / run 2 / run 3:
+
+| Measure                                                        | `ad653e2e` (base)              | `5867d5a9` (final)             | Ratio              | Limit |
+| -------------------------------------------------------------- | ------------------------------ | ------------------------------ | ------------------ | ----- |
+| synthetic (200 tables) `parse`                                 | 675.720 / 681.248 / 665.003    | 680.555 / 668.433 / 682.425    | 1.01 / 0.98 / 1.03 | 1.25  |
+| synthetic (200 tables) `analyzeSchema (diagnostics + outline)` | 1102.844 / 1138.946 / 1111.873 | 1141.871 / 1403.277 / 1165.577 | 1.04 / 1.23 / 1.05 | 1.25  |
+| synthetic (200 tables) `toDatabaseSchema`                      | 330.508 / 333.769 / 324.931    | 357.019 / 533.574 / 366.632    | 1.08 / 1.60 / 1.13 | 1.25  |
+| sum of the 9 SQLite demo files' `parse`                        | 8.083 / 8.013 / 7.677          | 7.735 / 8.132 / 7.834          | 0.96 / 1.01 / 1.02 | 1.25  |
+
+All four are within budget. Run 2 put the final `toDatabaseSchema` above it (a three-sample
+measure); run 3 is the rerun and did not confirm it.
+
 ## Migration script format
 
 `encodeMigration` writes a script that `@uncutsql/sqlite-driver` executes and that a second driver
@@ -1063,8 +1077,7 @@ while the grammar is assembled from factories
 - Replay applies `CREATE VIRTUAL TABLE` instead of refusing it with `NotModelledYet`.
 - `SqliteModelObject` includes `CreateVirtualTable`, which `fromDatabaseSchema` returns last,
   after the tables, indexes, views and triggers. The data-resolution `Relation` union has `virtual` and `shadow` kinds.
-- `lowerMigration` writes virtual tables (see [Virtual tables](#virtual-tables-adr-0077-decisions-6-to-8));
-  "Virtual table … cannot be written" is left for row copies, `migrate` and down re-creations.
+- `lowerMigration` writes virtual tables (see [Virtual tables](#virtual-tables-adr-0077-decisions-6-to-8)).
 - `typeChange` has `virtualTables`, `MigrationOperation` has `CreateVirtualTable` and
   `RebuildVirtualTable`, and `CheckDrop` has `record`.
 - `fts5` arguments are read (SQV-04): its `definition` is typed, its columns are known and the
