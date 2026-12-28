@@ -94,6 +94,9 @@ repository's `update`.
 
 - Each class's `.insert` and `.update` schemas follow the database: required columns, columns
   with defaults, nullability, and generated columns that cannot be written.
+- SQLite virtual tables of the modules UncutSQL knows are typed as tables, without their hidden
+  columns (`rowid`, `rank`). A read-only one (`dbstat`, `fts5vocab`) is a `Schema.Class` of its
+  rows, without `insert` or `update`, and a key on a hidden column gives no repository entry.
 - The exported `tables` object maps each table name to its class.
 - The exported `repositories` object gives, for each table whose primary key is one column, the
   `idColumn` and `tableName` that `SqlModel.makeRepository` takes besides the class. A table

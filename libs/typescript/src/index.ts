@@ -1,4 +1,4 @@
-export { makeTypeScriptFileGenerator } from "./file-generator.ts";
+export { isReadOnlyRelation, makeTypeScriptFileGenerator } from "./file-generator.ts";
 export { decodeTypeScriptApplicationSchema } from "./decode-schema.ts";
 export { createTypeScriptBrandIdentity, defaultBrandPropertyName } from "./brand.ts";
 export { brandStatements } from "./brand-declaration.ts";

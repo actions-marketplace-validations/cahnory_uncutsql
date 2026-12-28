@@ -354,6 +354,10 @@ The dialect provides the column facts that `uncutsql codegen` uses: types, nulla
 defaults, generated columns, keys and foreign keys. Views are reported and skipped. See the
 [code generation guide](../../docs/codegen.md).
 
+Virtual tables of known modules are typed as tables, the read-only modules (`dbstat`, `fts5vocab`,
+`fts4aux`, `fts3tokenize`) as read-only ones. Hidden columns, `rowid` and `rank` are in no row,
+insert or update type. Virtual tables of other modules are reported and skipped.
+
 Generated `insert` and `update` schemas check on writes only:
 
 - A `VARCHAR(n)`, `CHARACTER(n)` or `NVARCHAR(n)` column with a positive length refuses text
