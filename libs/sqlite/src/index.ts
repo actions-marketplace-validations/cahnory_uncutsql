@@ -270,7 +270,7 @@ export type {
 export type { SqliteProfileGrammar } from "./profile-codecs.ts";
 
 export { countRecordSelect, rowCountRecord } from "./rebuild.ts";
-export { createdShadowTables, isReadOnlyModule } from "./virtual-modules.ts";
+export { createdShadowTables, isReadOnlyModule, reservedShadowNames } from "./virtual-modules.ts";
 export type { ShadowTable } from "./virtual-modules.ts";
 export { externalContent } from "./virtual-tables.ts";
 export type { ExternalContent } from "./virtual-tables.ts";
