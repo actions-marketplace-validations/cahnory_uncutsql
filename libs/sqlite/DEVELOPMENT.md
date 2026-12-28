@@ -258,7 +258,22 @@ Statements that parse but that `toDatabaseSchema` refuses, by core code
   writes are described under
   [Data flow lowering](#data-flow-lowering-adr-0048).
 - `fromDatabaseSchema` writes virtual tables last, because an index, view or trigger may have a
-  name that the virtual table reserves. `lowerMigration` refuses a model that has one.
+  name that the virtual table reserves.
+- Migrations (SQV-07-4, decisions A to F of ADR 0077): `typeChange.virtualTables`
+  (`src/virtual-changes.ts`) lists the answers, renames and recreations; `copy` is not offered until
+  SQV-07-5. `src/virtual-lowering.ts` gives `lowerMigration` its operations, in this order: drop
+  guards, triggers, external-content tables (before the views replay will not drop under them),
+  views, indexes, other virtual tables, ordinary tables and indexes, virtual renames, then virtual
+  creations with the views they name (each followed by its `'rebuild'`), other views, `VerifyView`,
+  triggers. A recreation or a virtual rename recreates the views and triggers of its schema.
+  `lowerMigration` refuses `rows: "copy"`, `migrate` and a down re-creation of a virtual table by
+  name, and gives `UnsupportedRowCopy` when the source of an external-content table is rebuilt,
+  renamed or dropped without that table being recreated.
+- The `drop_if_empty` guard of a table SQLite cannot scan (contentless `fts4`, contentless `fts5`
+  with `columnsize=0`) reads the shadow count record (`countRecordSelect` in `src/rebuild.ts`, also
+  used by the driver's `compact`).
+- Tests: `apps/demo/tests/virtual-tables.test.ts` generates through the CLI and applies
+  on node:sqlite.
 - SQLite passes each module argument to the module as text, unread. `ModuleArgument` is its token
   sequence, the one place where the grammar keeps tokens. `spaced` records that whitespace or
   comments preceded a token, and prints as one space: modules read the difference (`rtree` accepts
@@ -881,7 +896,9 @@ A plan with no operation is `BEGIN;`, `COMMIT;`, or `""` in a profile without an
 
 Inside the envelope, the scratch tables live in `temp`: `temp.__uncutsql_drop_guard` for a drop
 guard (`CREATE TABLE`, `INSERT OR ROLLBACK INTO`, `DROP TABLE`) and `temp.__uncutsql_migration_guard`
-for a rebuild or view drop. The driver accepts `main` and `temp` names only and no ATTACH or
+for a rebuild or view drop. Virtual tables are written as `CREATE VIRTUAL TABLE` (schema-qualified,
+never `IF NOT EXISTS`), `ALTER TABLE … RENAME TO`, `DROP TABLE` and
+`INSERT INTO <t> (<t>) VALUES ('rebuild');`. The driver accepts `main` and `temp` names only and no ATTACH or
 DETACH; savepoints are allowed in the body. Its only other body PRAGMA is `foreign_key_check`.
 
 This format is a contract. A change to it is a breaking change of this package and is recorded
@@ -1018,7 +1035,10 @@ while the grammar is assembled from factories
 - Replay applies `CREATE VIRTUAL TABLE` instead of refusing it with `NotModelledYet`.
 - `SqliteModelObject` includes `CreateVirtualTable`, which `fromDatabaseSchema` returns last,
   after the tables, indexes, views and triggers. The data-resolution `Relation` union has `virtual` and `shadow` kinds.
-- The refusal "Virtual table … cannot be written" now comes from `lowerMigration` only.
+- `lowerMigration` writes virtual tables (see [Virtual tables](#virtual-tables-adr-0077-decisions-6-to-8));
+  "Virtual table … cannot be written" is left for row copies, `migrate` and down re-creations.
+- `typeChange` has `virtualTables`, `MigrationOperation` has `CreateVirtualTable` and
+  `RebuildVirtualTable`, and `CheckDrop` has `record`.
 - `fts5` arguments are read (SQV-04): its `definition` is typed, its columns are known and the
   arguments SQLite refuses are refused.
 - Reserved shadow names and changes to shadow tables are refused (`RelationNameCollision`,

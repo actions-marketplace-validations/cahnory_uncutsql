@@ -188,13 +188,13 @@ Status 2026-12-27: done, with the milestone review's replay corrections (SQV-02-
 
 ### SQV-07 — `diff` and `generate` of virtual tables
 
-Status (2026-12-27): in progress; planner decisions A to G are in [ADR 0077, Decisions recorded at SQV-07](../adr/0077-sqlite-attached-and-virtual-tables.md#decisions-recorded-at-sqv-07). Core and CLI carry the data question (A, B, C, F; [records](../../libs/core/DEVELOPMENT.md#virtual-tables)); Core's loss checks and flow classification cover virtual tables; SQLite's hook and migration lowering are not implemented.
+Status (2026-12-27): in progress; planner decisions A to G are in [ADR 0077, Decisions recorded at SQV-07](../adr/0077-sqlite-attached-and-virtual-tables.md#decisions-recorded-at-sqv-07). Core and CLI carry the data question (A, B, C, F; [records](../../libs/core/DEVELOPMENT.md#virtual-tables)); Core's loss checks and flow classification cover virtual tables; SQLite generates create, drop, rename, recreate and guards ([records](../../libs/sqlite/DEVELOPMENT.md#virtual-tables-adr-0077-decisions-6-to-8)); row copies, `migrate` and the driver's unknown-module refusal remain.
 
 - [x] `diff` compares virtual tables by identity, `module` and `definition` (ADR 0077 Decision 10.1).
-- [ ] `generate` writes an added virtual table after the relations its arguments name, and a removed one with the data question of a dropped table (`TableDataLoss`) (Decision 10.2).
+- [x] `generate` writes an added virtual table after the relations its arguments name, and a removed one with the data question of a dropped table (`TableDataLoss`) (Decision 10.2).
 - [ ] A changed virtual table is a drop and a creation with the same data question, never silent; renames through the rename candidates of tables for the modules that support `RENAME TO`.
 - [ ] Row copies as `INSERT … SELECT` of visible columns and `rowid`, checked as data statements; R*Tree copies fit without conversion or are guarded or asked; external-content FTS tables offer drop or `'rebuild'` (Decision 10.3); a contentless one gets the ordinary drop question, and its refill is an author-written draft, never a generated copy (Decision 10.3).
-- [ ] Dependents: views and triggers over a dropped or recreated virtual table (`DependentObject`, drop guards) (Decision 10.4); external-content dependencies as Decision 10.4 states.
+- [x] Dependents: views and triggers over a dropped or recreated virtual table (`DependentObject`, drop guards) (Decision 10.4); external-content dependencies as Decision 10.4 states.
 - [ ] Unknown modules as Decision 8.4 states: the driver refuses before running a migration whose module `pragma_module_list` does not list.
 - [ ] Generated migrations for schemas without virtual tables stay byte-identical; the demo's checks show it (Decision 10.5).
 

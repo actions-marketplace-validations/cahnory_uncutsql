@@ -34,21 +34,16 @@ import {
   textSearchLabel,
   textSearchObjects,
   transformObjects,
-  virtualTableObjects,
 } from "@uncutsql/core";
-import type {
-  DatabaseMigration,
-  DatabaseSchema,
-  DatabaseVirtualTable,
-  SchemaDiffError,
-} from "@uncutsql/core";
+import type { DatabaseMigration, DatabaseSchema, SchemaDiffError } from "@uncutsql/core";
 
-import { lacksRequiredDefault, literalDefault } from "./add-column.ts";
+import { requiresRebuild, unsupportedColumn } from "./add-column.ts";
 import type { ColumnDefinition } from "./codecs/column-definition/column-definition-rule.ts";
 import type { CreateIndex } from "./codecs/create-index/create-index-rule.ts";
 import type { CreateTable } from "./codecs/create-table-statement/create-table-statement-rule.ts";
 import type { CreateTrigger } from "./codecs/create-trigger/create-trigger-rule.ts";
 import type { CreateView } from "./codecs/create-view/create-view-rule.ts";
+import type { CreateVirtualTable } from "./codecs/create-virtual-table.ts";
 import type { TableOption } from "./codecs/table-options.ts";
 import { sqliteModel } from "./database.ts";
 import type { SqliteModel, SqliteModelObject } from "./database.ts";
@@ -67,12 +62,14 @@ import { resolveProcedures } from "./procedures.ts";
 import { codecsOf, defaultCodecs } from "./profile-codecs.ts";
 import type { ProfileCodecs, SqliteProfileGrammar } from "./profile-codecs.ts";
 import {
+  countRecordSelect,
   dropGuardSelect,
   encodeRebuild,
   foreignKeyCheckSelect,
   qualifiedTable,
   rebuildCopy,
   rebuildSteps,
+  rowCountRecord,
   sqlString,
   viewCheckSelect,
 } from "./rebuild.ts";
@@ -81,6 +78,16 @@ import type { TableIdentity } from "./schema-identity.ts";
 import { foldIdentifier, tableIdentity, tableKey } from "./schema-identity.ts";
 import { conversionDomain, typeChange, unsupportedTypeChange } from "./type-change.ts";
 import { planViewOperations } from "./views.ts";
+import {
+  keptReaders,
+  orderCreations,
+  orderVirtualDrops,
+  orderVirtualRenames,
+  virtualChanges,
+  virtualIdentity,
+  virtualKeys,
+} from "./virtual-lowering.ts";
+import { externalContent } from "./virtual-tables.ts";
 
 export type MigrationOperation =
   | { readonly _tag: "DropTrigger"; readonly owner: TableIdentity; readonly table: TableIdentity }
@@ -95,9 +102,22 @@ export type MigrationOperation =
   | {
       readonly _tag: "CheckDrop";
       readonly column?: string;
+      /** The shadow record that counts the rows of a table that SQLite cannot scan. */
+      readonly record?: {
+        readonly column: string;
+        readonly id: number;
+        readonly table: TableIdentity;
+      };
       readonly scratch: TableIdentity;
       readonly table: TableIdentity;
     }
+  | {
+      readonly _tag: "CreateVirtualTable";
+      readonly definition: CreateVirtualTable;
+      readonly table: TableIdentity;
+    }
+  /** The FTS command that re-reads the external content. */
+  | { readonly _tag: "RebuildVirtualTable"; readonly table: TableIdentity }
   | {
       readonly _tag: "CreateIndex";
       readonly definition: CreateIndex;
@@ -201,30 +221,6 @@ const references = (table: CreateTable): readonly TableIdentity[] => {
     ),
   ];
   return names.map((name) => ({ name: foldIdentifier(name), schema }));
-};
-
-const unsupportedColumn = (column: ColumnDefinition): string | undefined => {
-  const unsupported = column.constraints.find(
-    (constraint) =>
-      constraint._tag !== "Default" &&
-      constraint._tag !== "NotNull" &&
-      constraint._tag !== "Collate",
-  );
-  if (unsupported) {
-    return `Adding a column with ${unsupported._tag} is not supported by this planner`;
-  }
-  const defaults = column.constraints.filter((constraint) => constraint._tag === "Default");
-  if (defaults.length > 1) {
-    return "Adding a column with repeated DEFAULT constraints is not supported";
-  }
-  const value = defaults[0]?.value;
-  if (value && !literalDefault(value)) {
-    return "ADD COLUMN requires a literal default or a signed numeric default";
-  }
-  if (lacksRequiredDefault(column)) {
-    return "A new NOT NULL column requires a non-NULL literal default for existing rows";
-  }
-  return undefined;
 };
 
 /**
@@ -440,15 +436,8 @@ const statementsOf = (statements: readonly SqliteModelObject<string>[]) => ({
   tables: statements.filter((statement) => statement._tag === "CreateTable") as CreateTable[],
   triggers: statements.filter((statement) => statement._tag === "CreateTrigger"),
   views: statements.filter((statement) => statement._tag === "CreateView"),
+  virtualTables: statements.filter((statement) => statement._tag === "CreateVirtualTable"),
 });
-
-const virtualTablesUnsupported = (items: readonly DatabaseVirtualTable[]): string =>
-  items
-    .map(
-      (item) =>
-        `Virtual table ${item.name} cannot be written: virtual tables are not supported in SQLite yet`,
-    )
-    .join("; ");
 
 const lowerMigrationOf = (
   profile: SqliteLoweringProfile,
@@ -458,12 +447,6 @@ const lowerMigrationOf = (
   next: DatabaseSchema,
 ): Effect.Effect<MigrationPlan, SchemaDiffError | EncodeError | MigrationPlanError> =>
   Effect.gen(function* () {
-    const virtualTables = virtualTableObjects(previous, next);
-    if (virtualTables.length) {
-      return yield* Effect.fail(
-        new EncodeError({ message: virtualTablesUnsupported(virtualTables) }),
-      );
-    }
     // ADR 0074: privileges are refused, in the models and in `SetPrivileges` procedures.
     const privileged = privilegeObjects(
       [previous, next],
@@ -732,7 +715,12 @@ const lowerMigrationOf = (
       tables: after,
       triggers: afterTriggers,
       views: afterViews,
+      virtualTables: afterVirtualTables,
     } = statementsOf(yield* model.fromDatabaseSchema(next));
+    const virtual = virtualChanges(procedures, afterVirtualTables);
+    if (virtual.refusals.length) {
+      return yield* Effect.fail(new EncodeError({ message: virtual.refusals.join("; ") }));
+    }
     const indexesFor = (indexes: readonly CreateIndex[], table: TableIdentity) =>
       indexes.filter(
         (index) =>
@@ -780,6 +768,11 @@ const lowerMigrationOf = (
           schema: foldIdentifier(index.schema ?? "main"),
         }),
       );
+    }
+    for (const table of [...(previous.virtualTables ?? []), ...(next.virtualTables ?? [])]) {
+      for (const key of virtualKeys(table)) {
+        reserved.add(key);
+      }
     }
     const allocate = (schema: string, prefix: string) => {
       let index = 0;
@@ -916,6 +909,9 @@ const lowerMigrationOf = (
       const held = new Map([
         ...beforeViews.map((view) => [nameKey(view), "view"] as const),
         ...beforeIndexes.map((index) => [nameKey(index), "index"] as const),
+        ...virtual.drops.flatMap((table) =>
+          virtualKeys(table).map((key) => [key, "virtual table"] as const),
+        ),
       ]);
       for (const change of changes) {
         if (change._tag === "CreateTable" || change._tag === "RenameTable") {
@@ -983,15 +979,7 @@ const lowerMigrationOf = (
       change: Extract<(typeof changes)[number], { _tag: "AlterTable" | "RenameTable" }>,
     ) =>
       expansions.get(tableKey(change.table))?.rebuild ??
-      (change.changes.some(
-        (item) =>
-          (item._tag !== "ColumnAdded" && !item._tag.startsWith("Index")) ||
-          (item._tag === "ColumnAdded" && unsupportedColumn(item.column) !== undefined),
-      ) ||
-        change.before.columns.some(
-          (column, index) =>
-            foldIdentifier(column.name) !== foldIdentifier(change.after.columns[index]?.name ?? ""),
-        ));
+      requiresRebuild(change.changes, change.before.columns, change.after.columns);
     const closure = profile.referencedRebuild === "closure";
     // With "closure", every table that references a rebuilt table, transitively, is rebuilt too.
     // New tables are empty and keep referencing the final names.
@@ -1169,6 +1157,9 @@ const lowerMigrationOf = (
       if ("trigger" in procedure || procedure._tag === "ReplaceTrigger") {
         continue;
       }
+      if (procedure._tag === "ReplaceVirtualTable" || procedure._tag === "RenameVirtualTable") {
+        continue;
+      }
       if ("view" in procedure || procedure._tag === "ReplaceView") {
         continue;
       }
@@ -1275,13 +1266,21 @@ const lowerMigrationOf = (
         }
       }
     }
-    const affectedSchemas = new Set(
-      [...renames, ...operations].flatMap((op) =>
+    const renameOrder = orderVirtualRenames(virtual.renames);
+    const virtualRenames = renameOrder.sorted.map(({ after, before }): MigrationOperation => ({
+      _tag: "RenameTable",
+      table: virtualIdentity(before),
+      target: after.name,
+    }));
+    // SQLite rewrites views and triggers on a rename, and a recreated table is a rebuilt one.
+    const affectedSchemas = new Set([
+      ...[...renames, ...virtualRenames, ...operations].flatMap((op) =>
         op._tag === "RebuildTable" || op._tag === "RenameTable" || op._tag === "RenameColumn"
           ? [op.table.schema, "temp"]
           : [],
       ),
-    );
+      ...virtual.recreations.flatMap((table) => [table.schema, "temp"]),
+    ]);
     const viewSteps = yield* planViewOperations(
       procedures,
       beforeViews,
@@ -1334,17 +1333,102 @@ const lowerMigrationOf = (
       const table = { name: guard.table.name, schema: guard.table.catalog ?? "main" };
       // In a draft the guard runs after the fill, when the table has its final name.
       const target = migrated && renamed.get(tableKey(table));
+      const found = previous.virtualTables?.find(
+        (item) => tableKey(virtualIdentity(item)) === tableKey(table),
+      );
+      const record = found && rowCountRecord(found);
       return {
         _tag: "CheckDrop",
         table: target === undefined ? table : { ...table, name: foldIdentifier(target) },
         ...(guard.column !== undefined ? { column: guard.column } : {}),
+        ...(record
+          ? {
+              record: {
+                column: record.column,
+                id: record.id,
+                table: { ...table, name: `${table.name}_${record.suffix}` },
+              },
+            }
+          : {}),
         scratch: {
           name: allocate(profile.scratchSchema, "__uncutsql_drop_guard"),
           schema: profile.scratchSchema,
         },
       };
     });
-    operations.unshift(...guards, ...triggerDrops, ...viewSteps.drops, ...indexDrops.values());
+    // What a table that reads external content depends on may not be touched while it exists.
+    const touched = new Map<string, string>();
+    for (const op of [...renames, ...operations, ...viewSteps.drops, ...virtualRenames]) {
+      if (op._tag === "RebuildTable" && !op.created) {
+        touched.set(tableKey(op.table), "rebuild");
+        if (op.source) {
+          touched.set(tableKey(op.source), "rebuild");
+        }
+      } else if (op._tag === "RenameTable") {
+        touched.set(tableKey(op.table), "rename");
+      } else if (op._tag === "DropTable" || op._tag === "DropView") {
+        touched.set(tableKey(op.table), "drop");
+      }
+    }
+    for (const table of virtual.drops) {
+      touched.set(tableKey(virtualIdentity(table)), "drop");
+    }
+    for (const { content, reader, source } of keptReaders(previous, virtual.drops)) {
+      const renamedColumn = renames.some(
+        (op) =>
+          op._tag === "RenameColumn" &&
+          tableKey(op.table) === source &&
+          [...content.columns, content.rowid].includes(foldIdentifier(op.column)),
+      );
+      const verb = touched.get(source) ?? (renamedColumn ? "rename a column of" : undefined);
+      if (verb) {
+        const table = virtualIdentity(reader);
+        diagnostics.push({
+          code: "UnsupportedRowCopy",
+          message: `Cannot ${verb} table ${source} while virtual table ${tableKey(table)} reads it as external content and is not recreated`,
+          table,
+        });
+      }
+    }
+    // Ordinary changes run while a renamed virtual table still holds its old names.
+    const stillHeld = new Map(
+      virtual.renames.flatMap(({ before }) =>
+        virtualKeys(before).map((key) => [key, virtualIdentity(before)] as const),
+      ),
+    );
+    for (const name of [
+      ...changes.flatMap((change) =>
+        change._tag === "CreateTable" || change._tag === "RenameTable" ? [change.table] : [],
+      ),
+      ...Array.from(indexCreates.values(), ({ definition, table }) => ({
+        name: foldIdentifier(definition.name),
+        schema: table.schema,
+      })),
+    ]) {
+      const holder = stillHeld.get(tableKey(name));
+      if (holder) {
+        diagnostics.push({
+          code: "UnsatisfiableOrder",
+          message: `Cannot order the changes: ${tableKey(name)} is taken before virtual table ${tableKey(holder)} is renamed`,
+          table: name,
+        });
+      }
+    }
+    const dropsInOrder = orderVirtualDrops(virtual.drops);
+    const virtualDrops = (external: boolean) =>
+      dropsInOrder
+        .filter((table) => (externalContent(table) !== undefined) === external)
+        .map((table): MigrationOperation => ({ _tag: "DropTable", table: virtualIdentity(table) }));
+    // Replay refuses to drop a view that an external-content table reads, so those tables go first.
+    operations.unshift(
+      ...guards,
+      ...triggerDrops,
+      ...virtualDrops(true),
+      ...viewSteps.drops,
+      ...indexDrops.values(),
+      ...virtualDrops(false),
+    );
+    warnings.push(...virtual.warnings);
     const views = migrated
       ? placeViews(viewSteps.creates, {
           held: new Set(
@@ -1354,11 +1438,41 @@ const lowerMigrationOf = (
               ...operations.flatMap((op) => (op._tag === "DropTable" ? [op.table] : [])),
             ].map(tableKey),
           ),
-          later: new Set([...rebuilt, ...indexCreates.keys()]),
+          later: new Set([
+            ...rebuilt,
+            ...indexCreates.keys(),
+            ...virtual.creations.map((creation) => tableKey(creation.table)),
+          ]),
         })
       : { contract: viewSteps.creates, expand: [] };
     const expand = [...renames, ...additive, ...views.expand];
-    operations.push(...indexCreates.values(), ...views.contract, ...triggerCreates);
+    const creations = orderCreations(virtual.creations, views.contract);
+    for (const table of [
+      ...renameOrder.cycle.map((rename) => virtualIdentity(rename.before)),
+      ...creations.cycle,
+    ]) {
+      diagnostics.push({
+        code: "UnsatisfiableOrder",
+        message: `Cannot order the changes: ${tableKey(table)} depends on itself`,
+        table,
+      });
+    }
+    operations.push(
+      ...indexCreates.values(),
+      ...virtualRenames,
+      ...creations.first.flatMap((node): MigrationOperation[] =>
+        "model" in node
+          ? [
+              { _tag: "CreateVirtualTable", definition: node.definition, table: node.table },
+              ...(node.rebuild
+                ? [{ _tag: "RebuildVirtualTable" as const, table: node.table }]
+                : []),
+            ]
+          : [node],
+      ),
+      ...creations.rest,
+      ...triggerCreates,
+    );
     operations.unshift(...expand);
     if (operations.length) {
       for (const view of viewSteps.retained) {
@@ -1439,12 +1553,22 @@ const encodeMigrationOf = (
                 ? undefined
                 : yield* identifier.encode(operation.column);
             const source = column === undefined ? table : `${table}.${column}`;
+            const { record } = operation;
+            const select = record
+              ? countRecordSelect(yield* qualified(record.table), record.column, record.id)
+              : dropGuardSelect(table, column && source);
             const constraint = yield* identifier.encode(`drop_if_empty: ${source} contains data`);
             return [
               `CREATE TABLE ${scratch} (violation INTEGER CONSTRAINT ${constraint} CHECK (violation = 0));`,
-              `${abort} INTO ${scratch} ${dropGuardSelect(table, column && source)};`,
+              `${abort} INTO ${scratch} ${select};`,
               `DROP TABLE ${scratch};`,
             ].join("\n");
+          }
+          case "CreateVirtualTable":
+            return yield* codecs.createVirtualTable.encode(operation.definition);
+          case "RebuildVirtualTable": {
+            const name = yield* identifier.encode(operation.table.name);
+            return `INSERT INTO ${yield* qualified(operation.table)} (${name}) VALUES ('rebuild');`;
           }
           case "CreateTrigger":
             return yield* codecs.createTrigger.encode(operation.definition);

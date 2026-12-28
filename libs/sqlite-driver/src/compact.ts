@@ -3,7 +3,12 @@ import { Effect } from "effect";
 import { migrationRun } from "@uncutsql/core";
 import type { DatabaseVirtualTable, MigrationSource } from "@uncutsql/core";
 import { lowercaseAscii } from "@uncutsql/core/utils";
-import { externalContent, isReadOnlyModule } from "@uncutsql/sqlite";
+import {
+  countRecordSelect,
+  externalContent,
+  isReadOnlyModule,
+  rowCountRecord,
+} from "@uncutsql/sqlite";
 
 import { library, SqliteExecutionError } from "./error.ts";
 import { withoutShadows } from "./inspection.ts";
@@ -23,7 +28,6 @@ const literal = (field: string) => `CASE typeof(${field})
 /** The definition options of the FTS and spatial modules that decide how rows are copied. */
 interface ModuleDefinition {
   readonly columns?: readonly { readonly name: string; readonly unindexed?: true }[];
-  readonly columnsize?: false;
   readonly content?: string;
   readonly languageid?: string;
   readonly locale?: true;
@@ -107,20 +111,14 @@ const dumpRows = (
 
 /** Whether a contentless table holds rows, read without its columns, which SQLite refuses. */
 const holdsRows = (db: SqliteConnection, table: string, model: DatabaseVirtualTable) => {
-  // The first byte of the record that starts with the number of rows.
-  const counted = (shadow: string, column: string, id: number) => {
-    const row = db.get(
-      `SELECT hex(substr(${column}, 1, 1)) AS "first" FROM ${identifier(`${table}_${shadow}`)} WHERE id = ${id}`,
-    );
-    return row !== undefined && row.first !== "" && row.first !== "00";
-  };
-  if (model.module === "fts4") {
-    return counted("stat", "value", 0);
-  }
-  // Without `_docsize`, `fts5` cannot scan the table.
-  return definitionOf(model).columnsize === false
-    ? counted("data", "block", 1)
-    : db.get(`SELECT rowid FROM ${identifier(table)} LIMIT 1`) !== undefined;
+  const record = rowCountRecord(model);
+  return (
+    db.get(
+      record
+        ? countRecordSelect(identifier(`${table}_${record.suffix}`), record.column, record.id)
+        : `SELECT rowid FROM ${identifier(table)} LIMIT 1`,
+    ) !== undefined
+  );
 };
 
 /** The settings `fts5` stores in `_config` and takes back through a command of the same name. */

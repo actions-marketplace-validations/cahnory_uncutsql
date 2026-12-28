@@ -52,6 +52,7 @@ import { trivia } from "./operators/trivia.ts";
 import { generatedReads } from "./phases.ts";
 import type { ProfileCodecs } from "./profile-codecs.ts";
 import {
+  countRecordSelect,
   dropGuardSelect,
   foreignKeyCheckSelect,
   generated,
@@ -59,6 +60,7 @@ import {
   hiddenRowid,
   integerPrimaryKey,
   lossPredicate,
+  rowCountRecords,
   sequenceStatements,
   sqlString,
   typeChangeSelect,
@@ -2385,11 +2387,49 @@ const recognizer = (codecs: ProfileCodecs) => {
         : undefined;
     });
 
+  /** The drop guard of a virtual table: its rows, or the count record of a shadow table. */
+  const virtualDropGuard = (statement: Insert, into: string, at: StatementStructure) =>
+    Effect.gen(function* () {
+      const query = statement.query;
+      const source = query?._tag === "SelectQuery" ? singleTable(query.from) : undefined;
+      if (source?.table.schema === undefined) {
+        return undefined;
+      }
+      const schema = foldIdentifier(source.table.schema);
+      const found = foldIdentifier(source.table.name);
+      const from = yield* qualified(source.table);
+      const relation = at.catalog.relation(found, schema);
+      if (relation?.kind === "virtual") {
+        return (yield* written(statement, into + dropGuardSelect(from)))
+          ? { kind: "drop" as const, table: { catalog: schema, name: found } }
+          : undefined;
+      }
+      if (relation?.kind !== "shadow") {
+        return undefined;
+      }
+      const owner = found.slice(0, found.lastIndexOf("_"));
+      const table = at.catalog.relation(owner, schema);
+      if (table?.kind !== "virtual" || !table.contentless) {
+        return undefined;
+      }
+      const record =
+        table.module === "fts4"
+          ? rowCountRecords.fts4
+          : table.module === "fts5"
+            ? rowCountRecords.fts5
+            : undefined;
+      return record &&
+        found === `${owner}_${record.suffix}` &&
+        (yield* written(statement, into + countRecordSelect(from, record.column, record.id)))
+        ? { kind: "drop" as const, table: { catalog: schema, name: owner } }
+        : undefined;
+    });
+
   const dropGuard = (statement: Insert, into: string, at: StatementStructure) =>
     Effect.gen(function* () {
       const counted = yield* guarded(statement, at);
       if (!counted) {
-        return undefined;
+        return yield* virtualDropGuard(statement, into, at);
       }
       const { column, from, table } = counted;
       const reference = column === undefined ? undefined : `${from}.${yield* name(column)}`;

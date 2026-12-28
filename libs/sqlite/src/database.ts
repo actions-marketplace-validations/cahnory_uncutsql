@@ -91,7 +91,7 @@ import type { ColumnRename, TableRename } from "./rename-references.ts";
 import { createdTable, isRefusal } from "./result-columns.ts";
 import { foldIdentifier, tableIdentity } from "./schema-identity.ts";
 import type { Statement } from "./schema-rule.ts";
-import { semanticValue, syntaxValue } from "./schema-value.ts";
+import { semanticValue, syntaxConstraint } from "./schema-value.ts";
 import { triggerDefinition, triggerModel, triggersFromDatabaseSchema } from "./triggers.ts";
 import { viewsFromDatabaseSchema } from "./views.ts";
 import { float32, int32 } from "./virtual-fit.ts";
@@ -3585,13 +3585,6 @@ const toDatabaseSchemaOf = (
     yield* virtualTablesFromDatabaseSchema(database, codecs.createVirtualTable);
     return database;
   });
-
-const syntaxConstraint = (value: Constraint) => ({
-  _tag: value.kind,
-  ...Object.fromEntries(
-    Object.entries(value.properties).map(([key, item]) => [key, syntaxValue(item)]),
-  ),
-});
 
 /** Materialize SQLite-supported semantic models, including a JSON-restored baseline. */
 const tablesFromDatabaseSchema = (

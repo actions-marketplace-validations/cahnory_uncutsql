@@ -38,6 +38,7 @@ import type { SchemaLock } from "./lock.ts";
 import {
   decisionsLine,
   draftNames,
+  lineEntries,
   listMigrationPairs,
   pairNames,
   parseDown,
@@ -219,6 +220,7 @@ const authoredStatements = <Ast, Plan, E extends Error, R>(
       after,
       before: parent.database,
       decisions,
+      downAnswers: lineEntries("sql" in down ? down.decisions : undefined),
       typeChange: dialect.typeChange,
     });
     return (["up", "down"] as const).flatMap((file) =>

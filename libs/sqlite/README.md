@@ -184,7 +184,15 @@ a parse error at its position.
 - `DROP TABLE` drops it. `ALTER TABLE … RENAME TO` works for the modules SQLite ships.
 - Other `ALTER TABLE` forms, `CREATE INDEX` and `CREATE TRIGGER` on it are refused, as SQLite
   refuses them.
-- `uncutsql generate` refuses a schema with a virtual table.
+- `uncutsql generate` adds, renames (for the modules SQLite ships) and drops virtual tables. A changed
+  one is dropped and created again, never silently: it asks what happens to the rows, and an FTS
+  table with external content (`content=`) can be answered `rebuild`, which re-reads its source. Such
+  a table is also recreated when its source is rebuilt, renamed or removed. A read-only module
+  (`dbstat`, `fts5vocab`, `fts4aux`, `fts3tokenize`) asks nothing. Recreating loses the settings
+  written by FTS commands (`rank`, `automerge` …).
+- `generate` does not copy the rows of a recreated table yet, and refuses `migrate` on a virtual
+  table. A rebuild that would take the source of an external-content table without recreating that
+  table (D1's rebuild of referencing tables) is refused as `UnsupportedRowCopy`.
 
 The shadow tables of the modules SQLite ships are checked as SQLite's defensive mode does (on by
 default in node:sqlite on Node 24, absent on Node 22):
@@ -258,8 +266,7 @@ schema it targets.
 types SQLite gives it; a column whose name or type only the engine can tell (a compound query whose
 queries differ in type, a `rowid`, a table-valued function) is refused as not supported yet, and
 writing the table with explicit columns avoids it. Turning `legacy_alter_table` on is refused the
-same way. [Virtual tables](#virtual-tables) are checked, but migrations are not generated for them
-yet.
+same way. `generate` does not yet copy or migrate the rows of [virtual tables](#virtual-tables).
 
 **Writing tips**
 
