@@ -766,6 +766,17 @@ includes diagnostics for invalid STRICT column types and unresolved foreign
 keys. Views are reported as unsupported relations with their declared column
 names when available.
 
+A virtual table is a relation of kind `virtualTable` (`src/semantic-virtual-tables.ts`, ADR 0077
+Decision 12). It is `unsupported`, with `sqlite.virtual-table.unsupported`, when its columns are not
+known. Visible columns of writable modules hold any value, except the R*Tree `id` and coordinates;
+those of read-only modules have the reported types. The `_shape` of `geopoly` must be inserted and
+is never `NULL`. Columns that a contentless table does not store have any value, nullable: the type
+serves reads and writes, and an insert takes any value, so it is wider than the `NULL` a read
+returns. `hiddenColumns` holds `rowid`
+(unless a column takes the name, or the module is an R*Tree), then the module's hidden columns:
+`rank` is real, the table-named column opaque, `docid` integer. The key is `rowid`, or the R*Tree
+`id`.
+
 ### Type-change review
 
 SQLite, D1 and libSQL share the [ADR 0042 classification matrix](../../docs/adr/0042-type-change-guards.md#classification-and-copy).

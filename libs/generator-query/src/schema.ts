@@ -128,7 +128,7 @@ interface PendingRelation {
 }
 
 /**
- * The graph schema of an application contract (`@uncutsql/typescript`, version 4): its columns,
+ * The graph schema of an application contract (`@uncutsql/typescript`, version 5): its columns,
  * keys and foreign keys, and the representations the mapper decided when `reads` is set. A
  * relation for each side of each foreign key: the side that holds the key is named after the
  * constraint (`CONSTRAINT author FOREIGN KEY (user_id) ...` gives `author`), or after its column

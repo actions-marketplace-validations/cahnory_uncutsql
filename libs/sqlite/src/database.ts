@@ -94,7 +94,7 @@ import type { Statement } from "./schema-rule.ts";
 import { semanticValue, syntaxConstraint } from "./schema-value.ts";
 import { triggerDefinition, triggerModel, triggersFromDatabaseSchema } from "./triggers.ts";
 import { viewsFromDatabaseSchema } from "./views.ts";
-import { float32, int32 } from "./virtual-fit.ts";
+import { float32, int32, rtreeColumnType } from "./virtual-fit.ts";
 import type { ExactType } from "./virtual-fit.ts";
 import {
   alsoDroppedShadowNames,
@@ -247,9 +247,12 @@ const readableTable = (
   }
   const tree = virtual.module === "rtree" || virtual.module === "rtree_i32";
   const visible = columns.filter((column) => !column.hidden);
-  // Auxiliary columns, which follow the coordinates, have no type.
-  const coordinateType = virtual.module === "rtree_i32" ? "int32" : "float32";
-  const coordinates = tree ? visible.filter(({ type }, index) => index && type) : [];
+  const exact = new Map(
+    visible.flatMap((column, index): [string, ExactType][] => {
+      const type = rtreeColumnType(virtual.module, column, index);
+      return type ? [[column.key, type]] : [];
+    }),
+  );
   const statement: CreateTable = {
     _tag: "CreateTable",
     columns: visible.map((column, index) => ({
@@ -257,7 +260,7 @@ const readableTable = (
       constraints:
         tree && index === 0
           ? [{ _tag: "PrimaryKey" }]
-          : coordinates.includes(column)
+          : exact.has(column.key)
             ? [{ _tag: "NotNull" }]
             : [],
       name: column.name,
@@ -269,21 +272,17 @@ const readableTable = (
     tableConstraints: [],
     temporary: false,
   };
-  const coordinate = coordinateType === "int32" ? int32 : float32;
   return {
     indexes: [],
     model: tableModel(statement, tableOptions),
     statement,
     virtual: {
-      domains: new Map(coordinates.map(({ key }) => [key, [coordinate]])),
-      ...(tree
-        ? {
-            exact: new Map<string, ExactType>([
-              [visible[0]!.key, "integer"],
-              ...coordinates.map(({ key }): [string, ExactType] => [key, coordinateType]),
-            ]),
-          }
-        : {}),
+      domains: new Map(
+        [...exact].flatMap(([key, type]) =>
+          type === "integer" ? [] : [[key, [type === "int32" ? int32 : float32]] as const],
+        ),
+      ),
+      ...(tree ? { exact } : {}),
       unstored: new Set(unstored),
     },
   };

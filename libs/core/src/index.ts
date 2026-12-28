@@ -351,6 +351,7 @@ export type {
   SemanticFact,
   SemanticForeignKey,
   SemanticForeignKeyTarget,
+  SemanticHiddenColumn,
   SemanticInsertPolicy,
   SemanticKey,
   SemanticRelation,

@@ -55,17 +55,17 @@ Accepted with ADR 0077 at SQV-01:
 
 ## Milestones
 
-| ID     | Owner            | Depends on     | Deliverable                                                                      | Relative effort | Status     |
-| ------ | ---------------- | -------------- | -------------------------------------------------------------------------------- | --------------- | ---------- |
-| SQV-01 | Docs             | —              | ADR 0077 accepted, open questions answered, native checks, speed budget          | Low             | ✅ Done    |
-| SQV-02 | SQLite / harness | SQV-01         | Attached schemas in replay; one-document setups; driver message                  | Medium–high     | ✅ Done    |
-| SQV-03 | Core / SQLite    | SQV-01         | The virtual table object in replay; shadow names; unknown modules                | Medium          | ✅ Done    |
-| SQV-04 | SQLite           | SQV-03         | Known modules: arguments, columns, hidden columns, refusals                      | Medium–high     | ✅ Done    |
-| SQV-05 | SQLite           | SQV-02, SQV-04 | Queries and data flows over virtual tables: `MATCH`, hidden columns, writes, fit | Medium–high     | ✅ Done    |
-| SQV-06 | Driver           | SQV-04         | Inspection, `adopt`, `extract`, `compact` with virtual tables; native comparison | Medium          | ✅ Done    |
-| SQV-07 | Core / SQLite    | SQV-05, SQV-06 | `diff` and `generate` of virtual tables                                          | High            | ✅ Done    |
-| SQV-08 | Codegen          | SQV-05         | Semantic relations and generators for virtual tables                             | Medium          | ⏳ Pending |
-| SQV-09 | Harness / all    | SQV-02..08     | Rejection probes, 100%, D1 and libSQL, documentation, release                    | Medium          | ⏳ Pending |
+| ID     | Owner            | Depends on     | Deliverable                                                                      | Relative effort | Status         |
+| ------ | ---------------- | -------------- | -------------------------------------------------------------------------------- | --------------- | -------------- |
+| SQV-01 | Docs             | —              | ADR 0077 accepted, open questions answered, native checks, speed budget          | Low             | ✅ Done        |
+| SQV-02 | SQLite / harness | SQV-01         | Attached schemas in replay; one-document setups; driver message                  | Medium–high     | ✅ Done        |
+| SQV-03 | Core / SQLite    | SQV-01         | The virtual table object in replay; shadow names; unknown modules                | Medium          | ✅ Done        |
+| SQV-04 | SQLite           | SQV-03         | Known modules: arguments, columns, hidden columns, refusals                      | Medium–high     | ✅ Done        |
+| SQV-05 | SQLite           | SQV-02, SQV-04 | Queries and data flows over virtual tables: `MATCH`, hidden columns, writes, fit | Medium–high     | ✅ Done        |
+| SQV-06 | Driver           | SQV-04         | Inspection, `adopt`, `extract`, `compact` with virtual tables; native comparison | Medium          | ✅ Done        |
+| SQV-07 | Core / SQLite    | SQV-05, SQV-06 | `diff` and `generate` of virtual tables                                          | High            | ✅ Done        |
+| SQV-08 | Codegen          | SQV-05         | Semantic relations and generators for virtual tables                             | Medium          | 🚧 In progress |
+| SQV-09 | Harness / all    | SQV-02..08     | Rejection probes, 100%, D1 and libSQL, documentation, release                    | Medium          | ⏳ Pending     |
 
 ```mermaid
 flowchart TD
@@ -204,7 +204,8 @@ Status (2026-12-28): done; planner decisions A to G are in [ADR 0077, Decisions 
 
 ### SQV-08 — Semantic relations and generators for virtual tables
 
-- [ ] `SemanticRelation.kind` gains `"virtualTable"`; known modules are `resolved` relations with visible columns, domains and write policies; unknown modules are `unsupported` with a warning (ADR 0077 Decision 12.1).
+- [x] `SemanticRelation.kind` gains `"virtualTable"`; known modules are `resolved` relations with visible columns, domains and write policies; unknown modules are `unsupported` with a warning (ADR 0077 Decision 12.1).
+      SQV-08-1: done in core, SQLite and `@uncutsql/typescript` (contract version 5).
 - [ ] Hidden columns, `rowid` and `rank` stay out of row, insert and update types, and are typed in query results when named (Decision 12.2); `libs/sqlite/src/result-columns.ts` and the query generator's `graphSchemaFromSql` type them.
 - [ ] `libs/typescript`, `generator-kysely`, `generator-zod`, `generator-effect` and `generator-query` type resolved virtual tables as tables, read-only modules as read-only relations (Decision 12.3).
 - [ ] Generator output for schemas without virtual tables stays byte-identical; snapshot tests for an FTS5, an R*Tree and a dbstat table, and for a query that reads `rank` and `rowid`.

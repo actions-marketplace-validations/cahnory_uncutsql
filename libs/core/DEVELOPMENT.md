@@ -867,7 +867,12 @@ defaults, identity generation, and computed values are independent facts.
 Consumers can distinguish a known value (including a known absence) from an
 unknown or conditional fact.
 
-Key columns are ordered and use normalized column keys within their relation.
+A relation's `kind` is `table`, `view` or `virtualTable`. A resolved relation may carry
+`hiddenColumns` (identity, name, read nullability and type, without write facts), absent when empty:
+`SELECT *` does not return them.
+
+Key columns are ordered and use normalized column keys within their relation; a key may name a
+hidden column.
 Foreign-key targets carry a qualified identity even when unresolved. A resolved
 target may be an external table, which is absent from `relations`
 ([ADR 0024](../../docs/adr/0024-postgresql-managed-scope-and-external-objects.md)

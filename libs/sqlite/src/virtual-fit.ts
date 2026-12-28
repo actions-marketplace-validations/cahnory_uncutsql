@@ -24,6 +24,24 @@ export const exactDomains: Readonly<Record<ExactType, readonly SemanticValueDoma
   integer: [{ kind: "integer" }],
 };
 
+/**
+ * The exact type of the visible column at `index` of a table of `module`; `undefined` for a column
+ * that SQLite converts nothing into. Auxiliary columns, which follow the coordinates, have no type.
+ */
+export const rtreeColumnType = (
+  module: string,
+  { type }: { readonly type: string },
+  index: number,
+): ExactType | undefined => {
+  if (module !== "rtree" && module !== "rtree_i32") {
+    return undefined;
+  }
+  if (index === 0) {
+    return "integer";
+  }
+  return type ? (module === "rtree_i32" ? "int32" : "float32") : undefined;
+};
+
 const int64 = 2n ** 63n;
 
 /** The domain of one number restated as `type` reads it; unchanged when `type` would convert it. */

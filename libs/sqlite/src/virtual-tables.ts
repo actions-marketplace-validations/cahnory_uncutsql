@@ -147,15 +147,38 @@ export const virtualReads = (model: DatabaseVirtualTable): VirtualReads => {
  */
 export const virtualWriteRefusal = (
   statement: Exclude<DataStatement, { readonly _tag: "Select" }>,
-  { definition, module, name }: DatabaseVirtualTable,
+  model: DatabaseVirtualTable,
 ): string | undefined => {
+  const { definition, module, name } = model;
   if (statement._tag === "Insert" && statement.upsert !== undefined) {
     return `UPSERT not implemented for virtual table "${name}"`;
   }
   if (statement._tag !== "Insert" && statement.returning !== undefined) {
     return `${statement._tag.toUpperCase()} RETURNING is not available on virtual tables`;
   }
-  if (statement._tag === "Insert" || (module !== "fts4" && module !== "fts5")) {
+  if (statement._tag === "Insert") {
+    return undefined;
+  }
+  if (statement._tag === "Update") {
+    const assigned = statement.assignments.flatMap(assignedColumns).map(foldIdentifier);
+    return contentlessUpdateRefusal(model, new Set(assigned));
+  }
+  const { content, contentlessDelete } = definition as unknown as Fts5Definition;
+  if ((module !== "fts4" && module !== "fts5") || content !== "") {
+    return undefined;
+  }
+  if (module === "fts4") {
+    return "SQL logic error";
+  }
+  return contentlessDelete ? undefined : `cannot DELETE from contentless fts5 table: ${name}`;
+};
+
+/** As `virtualWriteRefusal`, for an UPDATE that assigns the folded columns `assigned`. */
+export const contentlessUpdateRefusal = (
+  { definition, module, name }: DatabaseVirtualTable,
+  assigned: ReadonlySet<string>,
+): string | undefined => {
+  if (module !== "fts4" && module !== "fts5") {
     return undefined;
   }
   const { columns, content, contentlessDelete } = definition as unknown as Fts5Definition;
@@ -165,10 +188,6 @@ export const virtualWriteRefusal = (
   if (module === "fts4") {
     return "SQL logic error";
   }
-  if (statement._tag === "Delete") {
-    return contentlessDelete ? undefined : `cannot DELETE from contentless fts5 table: ${name}`;
-  }
-  const assigned = new Set(statement.assignments.flatMap(assignedColumns).map(foldIdentifier));
   const indexed = columns
     .filter((column) => !column.unindexed)
     .map((column) => foldIdentifier(column.name));

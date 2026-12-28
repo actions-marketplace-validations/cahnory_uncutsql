@@ -29,6 +29,7 @@ export type {
   TypeScriptApplicationSchema,
   TypeScriptBrandProperty,
   TypeScriptColumn,
+  TypeScriptHiddenColumn,
   TypeScriptImportReference,
   TypeScriptInsert,
   TypeScriptLimits,
