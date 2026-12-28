@@ -209,6 +209,7 @@ Done (2026-12-28). Records: [planner decisions A to G](../adr/0077-sqlite-attach
 - [x] `libs/typescript`, `generator-kysely`, `generator-zod`, `generator-effect` and `generator-query` type resolved virtual tables as tables, read-only modules as read-only relations (Decision 12.3).
 - [x] Generator output for schemas without virtual tables stays byte-identical; snapshot tests for an FTS5, an R*Tree and a dbstat table, and for a query that reads `rank` and `rowid`.
       SQV-08-2: done; writes through the query graph stay limited by SQLite (`libs/generator-query/README.md`, "Virtual tables").
+      SQV-08-3: done; virtual tables have no `repositories` entry in the Effect generator (`makeRepository` needs `RETURNING`, refused or unfilled on virtual tables).
 
 Status 2026-12-28: planner decisions A to C on semantic facts are in [ADR 0077](../adr/0077-sqlite-attached-and-virtual-tables.md#decisions-recorded-at-sqv-08); a hidden column of an opaque type may have no `select` value, and the query generator reads it as `opaque`.
 

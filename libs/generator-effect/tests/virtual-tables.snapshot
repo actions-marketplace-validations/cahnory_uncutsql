@@ -45,9 +45,4 @@ export const tables = {
     ["stats"]: Stats
 } as const;
 
-export const repositories = {
-    ["boxes"]: {
-        ["idColumn"]: "id",
-        ["tableName"]: "boxes"
-    }
-} as const;
+export const repositories = {} as const;

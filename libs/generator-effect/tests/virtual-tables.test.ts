@@ -24,6 +24,48 @@ test("types virtual tables as models, a read-only one as its rows alone", (t) =>
   );
 });
 
+test("gives no repository entry to a virtual table, a writable one included", (t) => {
+  const cwd = mkdtempSync(join(tmpdir(), "effect-virtual-"));
+  t.after(() => rmSync(cwd, { force: true, recursive: true }));
+  symlinkSync(
+    fileURLToPath(new URL("../node_modules", import.meta.url)),
+    join(cwd, "node_modules"),
+    "dir",
+  );
+  writeFileSync(join(cwd, "models.mts"), content);
+  writeFileSync(
+    join(cwd, "consumer.mts"),
+    `import { repositories } from "./models.mts";
+
+// @ts-expect-error makeRepository reads rows back with RETURNING, which SQLite refuses on virtual tables.
+repositories.boxes;
+// @ts-expect-error No repository entry for a read-only virtual table.
+repositories.stats;
+// @ts-expect-error No repository entry for an FTS5 table.
+repositories.docs;
+`,
+  );
+  const result = spawnSync(
+    process.execPath,
+    [
+      fileURLToPath(import.meta.resolve("typescript/bin/tsc")),
+      "--noEmit",
+      "--strict",
+      "--exactOptionalPropertyTypes",
+      "--allowImportingTsExtensions",
+      "--module",
+      "NodeNext",
+      "--target",
+      "ES2023",
+      "--skipLibCheck",
+      "consumer.mts",
+    ],
+    { cwd, encoding: "utf8" },
+  );
+  assert.ifError(result.error);
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+});
+
 test("has no hidden column to write, and no write variant of a read-only table", (t) => {
   const cwd = mkdtempSync(join(tmpdir(), "effect-virtual-"));
   t.after(() => rmSync(cwd, { force: true, recursive: true }));

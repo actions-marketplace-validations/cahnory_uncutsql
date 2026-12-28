@@ -336,13 +336,16 @@ export const renderEffectModule = (
       addJsDocComment(computedEntry(table.propertyName, id(alias)), table.comment),
     );
     // What `SqlModel.makeRepository` takes besides the model, for a table whose primary key is one
-    // column: a key fact of the contract (ADR 0059), not a representation.
+    // column: a key fact of the contract (ADR 0059), not a representation. A virtual table has no
+    // entry: `makeRepository` reads written rows back with `RETURNING`, which SQLite refuses on
+    // updates of virtual tables and does not fill with the generated key on their inserts.
     const models = tables.filter(({ table }) => !isReadOnlyRelation(table));
-    const repositories = models.flatMap(({ table }) => {
+    const repositories = tables.flatMap(({ table }) => {
+      if (table.kind !== "table") {
+        return [];
+      }
       const primary = table.keys.find((key) => key.kind === "primary");
-      // A key on a hidden column, the `rowid` of a virtual table, is no field of the model.
-      return primary?.columns.length === 1 &&
-        table.columns.some((column) => column.propertyName === primary.columns[0])
+      return primary?.columns.length === 1
         ? [
             computedEntry(
               table.propertyName,
