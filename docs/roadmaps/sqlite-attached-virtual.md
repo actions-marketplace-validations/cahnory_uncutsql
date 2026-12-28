@@ -238,4 +238,5 @@ Done; speed [within budget](../../libs/sqlite/DEVELOPMENT.md#attached-databases-
 - Loading extension modules in the driver's connection, so that unknown modules can be applied.
 - The columns of `json_each`, `json_tree` and other table-valued functions; libSQL's `vector_top_k`, `generate_series`, `carray` and its other modules beyond SQLite's list.
 - Checking the content of an attached database file against the migration.
+- Parsing a parenthesised subquery as the schema name of `ATTACH … AS` and `DETACH` (`ATTACH 'f.db' AS (SELECT 'a')`, `DETACH (SELECT 'aux')`), which SQLite runs.
 - Experimental dialects beyond what they inherit (MySQL, MariaDB, DuckDB).

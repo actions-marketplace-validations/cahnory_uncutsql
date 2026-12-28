@@ -116,11 +116,13 @@ a parse error at its position.
   end of its file, so a `temp` view or trigger that reads it must be dropped first. Attached
   objects never reach the schema. The content of an attached database is opaque: `aux.name` that
   your script did not create is accepted with any column, until you drop or rename it. The SQLite
-  driver still refuses to run both. Two limits:
+  driver still refuses to run both. Three limits:
   - an object the script did not create is not seen, so a creation that collides with it
     (`IF NOT EXISTS` included) or a read of a column it lacks passes the check and fails at run time;
   - while a database is attached, a name without a schema that resolves nowhere is refused as not
     supported yet: qualify names of attached databases.
+  - a parenthesised subquery as the schema name, as in `ATTACH 'f.db' AS (SELECT 'a')` or
+    `DETACH (SELECT 'aux')`, does not parse yet, although SQLite runs it.
 
 #### Virtual tables
 
