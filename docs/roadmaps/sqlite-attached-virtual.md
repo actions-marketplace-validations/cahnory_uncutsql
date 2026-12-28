@@ -226,7 +226,7 @@ Decisions A to C on semantic facts: [ADR 0077](../adr/0077-sqlite-attached-and-v
 - [x] `libs/sqlite/README.md` covers attached databases (checked, not applied), virtual tables per module, shadow tables, unknown modules and the known limits of ADR 0077; `libs/sqlite-driver/README.md` covers the refusals and inspection; `libs/sqlite/DEVELOPMENT.md` and `libs/core/DEVELOPMENT.md` match; the root README support table is current.
 - [x] Changesets for each changed package; `@uncutsql/core` and `@uncutsql/sqlite` are `major`, with a `Breaking:` line per concern (`virtualTables` in the model, `SemanticRelation.kind`, statement classes, AST of module arguments, driver messages).
 
-Status (2026-12-28): done; speed [within budget](../../libs/sqlite/DEVELOPMENT.md#attached-databases-and-virtual-tables-roadmap-adr-0077).
+Done; speed [within budget](../../libs/sqlite/DEVELOPMENT.md#attached-databases-and-virtual-tables-roadmap-adr-0077).
 
 **Acceptance:** `pnpm verify` passes; the SQLite report reads 100% parsed and 100% modelled; ADR 0077 lists the final figures.
 **Depends on:** SQV-02, SQV-03, SQV-04, SQV-05, SQV-06, SQV-07, SQV-08
