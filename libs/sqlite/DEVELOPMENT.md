@@ -259,16 +259,30 @@ Statements that parse but that `toDatabaseSchema` refuses, by core code
   [Data flow lowering](#data-flow-lowering-adr-0048).
 - `fromDatabaseSchema` writes virtual tables last, because an index, view or trigger may have a
   name that the virtual table reserves.
-- Migrations (SQV-07-4, decisions A to F of ADR 0077): `typeChange.virtualTables`
-  (`src/virtual-changes.ts`) lists the answers, renames and recreations; `copy` is not offered until
-  SQV-07-5. `src/virtual-lowering.ts` gives `lowerMigration` its operations, in this order: drop
-  guards, triggers, external-content tables (before the views replay will not drop under them),
-  views, indexes, other virtual tables, ordinary tables and indexes, virtual renames, then virtual
-  creations with the views they name (each followed by its `'rebuild'`), other views, `VerifyView`,
-  triggers. A recreation or a virtual rename recreates the views and triggers of its schema.
-  `lowerMigration` refuses `rows: "copy"`, `migrate` and a down re-creation of a virtual table by
-  name, and gives `UnsupportedRowCopy` when the source of an external-content table is rebuilt,
-  renamed or dropped without that table being recreated.
+- Migrations (SQV-07-4 and SQV-07-5, decisions A to F of ADR 0077): `typeChange.virtualTables`
+  (`src/virtual-changes.ts`) lists the answers, renames and recreations. `src/virtual-lowering.ts`
+  gives `lowerMigration` its operations, in this order: drop guards, triggers, external-content
+  tables (before the views replay will not drop under them), views, indexes, other virtual tables,
+  ordinary tables and indexes, virtual renames, then virtual creations and copies with the views they
+  name (each creation followed by its `'rebuild'`), other views, `VerifyView`, triggers. A
+  recreation or a virtual rename recreates the views and triggers of its schema.
+  `lowerMigration` gives `UnsupportedRowCopy` when the source of an external-content table is
+  rebuilt, renamed or dropped without that table being recreated.
+- Copies: `virtualCopy` (`src/virtual-changes.ts`) holds the conditions of decision D, for both the
+  offered answers and the column list. Beyond the columns listed there, it offers no `copy` into an
+  R*Tree from another module, into `geopoly` from another module (`NULL` `_shape` is refused), from
+  `geopoly` with a `HIDDEN` column (a `SELECT` of the visible columns would lose its values), or where
+  a column is named `rowid`. A `CopyVirtualTable` creates the replacement as
+  `__uncutsql_rebuild`, inserts, guards, drops the old table and renames. SQLite 3.54.1 rolls back on
+  `INSERT OR ROLLBACK` for every writable module.
+- R*Tree guard: when a coordinate comes from another module or from an auxiliary column,
+  `copyGuardSelect` counts the old rows left-joined to no equal stored row, comparing with
+  `+old IS NOT +new` so that no affinity converts a side. The data flow lowering reads it back as a
+  `fit` guard.
+- With `migrate` (draft layout), expand renames a migrated table whose name is reused to
+  `__uncutsql_old_<name>` (its shadow tables with it), then renames the kept virtual tables, then
+  creates the new virtual tables whose names are free and whose external-content source exists by
+  then; the others stay in contract. Copies and `'rebuild'` are always in contract.
 - The `drop_if_empty` guard of a table SQLite cannot scan (contentless `fts4`, contentless `fts5`
   with `columnsize=0`) reads the shadow count record (`countRecordSelect` in `src/rebuild.ts`, also
   used by the driver's `compact`).
@@ -898,7 +912,10 @@ Inside the envelope, the scratch tables live in `temp`: `temp.__uncutsql_drop_gu
 guard (`CREATE TABLE`, `INSERT OR ROLLBACK INTO`, `DROP TABLE`) and `temp.__uncutsql_migration_guard`
 for a rebuild or view drop. Virtual tables are written as `CREATE VIRTUAL TABLE` (schema-qualified,
 never `IF NOT EXISTS`), `ALTER TABLE … RENAME TO`, `DROP TABLE` and
-`INSERT INTO <t> (<t>) VALUES ('rebuild');`. The driver accepts `main` and `temp` names only and no ATTACH or
+`INSERT INTO <t> (<t>) VALUES ('rebuild');`. A copy of a virtual table is, in this order, the
+replacement's `CREATE VIRTUAL TABLE` as `__uncutsql_rebuild`, `INSERT OR ROLLBACK INTO … SELECT` of
+`rowid` (an R*Tree's `id`) and the columns, the guard in `temp.__uncutsql_fit_guard` when a value
+could be converted, `DROP TABLE` and `ALTER TABLE … RENAME TO`. The driver accepts `main` and `temp` names only and no ATTACH or
 DETACH; savepoints are allowed in the body. Its only other body PRAGMA is `foreign_key_check`.
 
 This format is a contract. A change to it is a breaking change of this package and is recorded

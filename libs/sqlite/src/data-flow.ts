@@ -52,6 +52,7 @@ import { trivia } from "./operators/trivia.ts";
 import { generatedReads } from "./phases.ts";
 import type { ProfileCodecs } from "./profile-codecs.ts";
 import {
+  copyGuardSelect,
   countRecordSelect,
   dropGuardSelect,
   foreignKeyCheckSelect,
@@ -2442,6 +2443,61 @@ const recognizer = (codecs: ProfileCodecs) => {
         : undefined;
     });
 
+  /** The guard of a virtual table's copy: the old rows that its replacement does not hold. */
+  const copyGuard = (statement: Insert, into: string, at: StatementStructure) =>
+    Effect.gen(function* () {
+      const query = statement.query;
+      const from = query?._tag === "SelectQuery" ? query.from : undefined;
+      if (query?._tag !== "SelectQuery" || !from || !("_tag" in from)) {
+        return undefined;
+      }
+      const [join] = from.joins;
+      if ("_tag" in from.head || !join || "_tag" in join.right) {
+        return undefined;
+      }
+      const names = (value: unknown) =>
+        taggedNodes(value, "ColumnReference").map((reference) =>
+          (reference["parts"] as readonly string[]).at(-1)!,
+        );
+      const [replaced, id] = names(join.constraint).toReversed();
+      const columns = names(query.where);
+      const sides = [from.head.table, join.right.table];
+      const [old, fresh] = sides.map((table) =>
+        table.schema === undefined
+          ? undefined
+          : { catalog: foldIdentifier(table.schema), name: foldIdentifier(table.name) },
+      );
+      if (
+        !old ||
+        !fresh ||
+        id === undefined ||
+        columns.length === 0 ||
+        sides.some(
+          (table) =>
+            at.catalog.relation(foldIdentifier(table.name), foldIdentifier(table.schema!))?.kind !==
+            "virtual",
+        )
+      ) {
+        return undefined;
+      }
+      const pairs: { source: string; target: string }[] = [];
+      for (let index = 0; index + 1 < columns.length; index += 2) {
+        pairs.push({
+          source: yield* name(columns[index]!),
+          target: yield* name(columns[index + 1]!),
+        });
+      }
+      const select = copyGuardSelect(
+        yield* qualified(sides[0]!),
+        yield* qualified(sides[1]!),
+        { source: yield* name(id), target: yield* name(replaced!) },
+        pairs,
+      );
+      return (yield* written(statement, into + select))
+        ? { column: foldIdentifier(columns[1]!), kind: "fit" as const, table: fresh }
+        : undefined;
+    });
+
   const typeChangeGuard = (statement: Insert, into: string, at: StatementStructure) =>
     Effect.gen(function* () {
       const counted = yield* guarded(statement, at);
@@ -2628,6 +2684,9 @@ const recognizer = (codecs: ProfileCodecs) => {
       const into = `${verb} INTO ${yield* qualified({ name: statement.name, schema: statement.schema })} `;
       if (scratch(statement.name, "drop_guard")) {
         return yield* dropGuard(statement, into, at);
+      }
+      if (scratch(statement.name, "fit_guard")) {
+        return yield* copyGuard(statement, into, at);
       }
       if (scratch(statement.name, "type_change_guard")) {
         return yield* typeChangeGuard(statement, into, at);

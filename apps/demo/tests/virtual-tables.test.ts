@@ -19,7 +19,7 @@ import { dialect as libsql } from "@uncutsql/libsql";
 import { dialect } from "@uncutsql/sqlite";
 import { applyMigrations, rollbackMigration } from "@uncutsql/sqlite-driver";
 
-type Action = "drop" | "drop_if_empty" | "migrate" | "rebuild" | "rename";
+type Action = "copy" | "drop" | "drop_if_empty" | "migrate" | "rebuild" | "rename";
 /** One answer for every question, or one for each. */
 type Answer = Action | ((item: TableMigrationDecision) => Action);
 
@@ -260,16 +260,13 @@ test("a read-only module is dropped and created with no question, guard or warni
   assert.doesNotMatch(dropped.up, /drop_guard|WARNING/);
 });
 
-test("migrate on a virtual table is refused by name, and copy is not offered", async (context) => {
-  const { refused, to } = project(context);
+test("a changed virtual table offers copy when the copy loses nothing", async (context) => {
+  const { query, run, to } = project(context);
   await to("CREATE VIRTUAL TABLE docs USING fts5(body);");
-  const changed = "CREATE VIRTUAL TABLE docs USING fts5(body, title);";
-  assert.match(
-    await refused(changed, "migrate"),
-    /Virtual table docs cannot be written: migrating its rows is not supported in SQLite yet/,
-  );
-  const { questions } = await to(changed, "drop");
-  assert.deepEqual(questions[0]!.answers, ["drop", "drop_if_empty", "migrate"]);
+  run("INSERT INTO docs (body) VALUES ('kept')");
+  const { questions } = await to("CREATE VIRTUAL TABLE docs USING fts5(body, title);", "copy");
+  assert.deepEqual(questions[0]!.answers, ["drop", "drop_if_empty", "migrate", "copy"]);
+  assert.deepEqual(query("SELECT body, title FROM docs"), [{ body: "kept", title: null }]);
 });
 
 test("a table takes the name of a removed virtual table, and the reverse", async (context) => {

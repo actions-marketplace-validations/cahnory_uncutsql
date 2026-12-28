@@ -35,7 +35,12 @@ import {
   textSearchObjects,
   transformObjects,
 } from "@uncutsql/core";
-import type { DatabaseMigration, DatabaseSchema, SchemaDiffError } from "@uncutsql/core";
+import type {
+  DatabaseMigration,
+  DatabaseSchema,
+  DatabaseVirtualTable,
+  SchemaDiffError,
+} from "@uncutsql/core";
 
 import { requiresRebuild, unsupportedColumn } from "./add-column.ts";
 import type { ColumnDefinition } from "./codecs/column-definition/column-definition-rule.ts";
@@ -62,6 +67,7 @@ import { resolveProcedures } from "./procedures.ts";
 import { codecsOf, defaultCodecs } from "./profile-codecs.ts";
 import type { ProfileCodecs, SqliteProfileGrammar } from "./profile-codecs.ts";
 import {
+  copyGuardSelect,
   countRecordSelect,
   dropGuardSelect,
   encodeRebuild,
@@ -78,7 +84,10 @@ import type { TableIdentity } from "./schema-identity.ts";
 import { foldIdentifier, tableIdentity, tableKey } from "./schema-identity.ts";
 import { conversionDomain, typeChange, unsupportedTypeChange } from "./type-change.ts";
 import { planViewOperations } from "./views.ts";
+import { virtualTableSupport } from "./virtual-changes.ts";
+import type { VirtualCopy } from "./virtual-changes.ts";
 import {
+  contentKey,
   keptReaders,
   orderCreations,
   orderVirtualDrops,
@@ -87,7 +96,8 @@ import {
   virtualIdentity,
   virtualKeys,
 } from "./virtual-lowering.ts";
-import { externalContent } from "./virtual-tables.ts";
+import type { VirtualCreation } from "./virtual-lowering.ts";
+import { externalContent, renamedVirtualTable } from "./virtual-tables.ts";
 
 export type MigrationOperation =
   | { readonly _tag: "DropTrigger"; readonly owner: TableIdentity; readonly table: TableIdentity }
@@ -118,6 +128,16 @@ export type MigrationOperation =
     }
   /** The FTS command that re-reads the external content. */
   | { readonly _tag: "RebuildVirtualTable"; readonly table: TableIdentity }
+  /** Creates the replacement under `temporaryName`, copies the rows and takes the table's name. */
+  | {
+      readonly _tag: "CopyVirtualTable";
+      readonly copy: VirtualCopy;
+      readonly definition: CreateVirtualTable;
+      /** The scratch table of the guard, present with `copy.converted`. */
+      readonly scratch?: TableIdentity;
+      readonly table: TableIdentity;
+      readonly temporaryName: string;
+    }
   | {
       readonly _tag: "CreateIndex";
       readonly definition: CreateIndex;
@@ -190,7 +210,7 @@ export class MigrationPlanError extends Data.TaggedError("MigrationPlanError")<{
 }
 
 export interface MigrationWarning {
-  /** `TableCopy` names a table whose rows a `"closure"` rebuild copies. */
+  /** `TableCopy` names a table whose rows a `"closure"` rebuild or a virtual table's `copy` copies. */
   readonly code: "TableDataLoss" | "ColumnDataLoss" | "TableCopy";
   readonly message: string;
   readonly table: TableIdentity;
@@ -769,11 +789,12 @@ const lowerMigrationOf = (
         }),
       );
     }
-    for (const table of [...(previous.virtualTables ?? []), ...(next.virtualTables ?? [])]) {
+    const reserve = (table: DatabaseVirtualTable) => {
       for (const key of virtualKeys(table)) {
         reserved.add(key);
       }
-    }
+    };
+    [...(previous.virtualTables ?? []), ...(next.virtualTables ?? [])].forEach(reserve);
     const allocate = (schema: string, prefix: string) => {
       let index = 0;
       let name = prefix;
@@ -883,36 +904,99 @@ const lowerMigrationOf = (
     const expansions = new Map<string, TableExpansion>();
     // Migrated tables moved out of the way of a new object with their name.
     const stashed = new Map<string, TableIdentity>();
+    const renameOrder = orderVirtualRenames(virtual.renames);
+    const virtualRenames = renameOrder.sorted.map(({ after, before }): MigrationOperation => ({
+      _tag: "RenameTable",
+      table: virtualIdentity(before),
+      target: after.name,
+    }));
     if (migrated) {
       const nameKey = (item: { readonly name: string; readonly schema?: string }) =>
         tableKey({
           name: foldIdentifier(item.name),
           schema: foldIdentifier(item.schema ?? "main"),
         });
-      const reused = new Set([...afterViews.map(nameKey), ...afterIndexes.map(nameKey)]);
-      for (const { table } of drops) {
-        const key = tableKey(table);
-        if (!migrated.tables.has(key) || !reused.has(key)) {
-          continue;
-        }
+      // The names that the new schema takes before contract has dropped their holder.
+      const reused = new Set([
+        ...afterViews.map(nameKey),
+        ...afterIndexes.map(nameKey),
+        ...virtual.creations.flatMap((creation) => virtualKeys(creation.model)),
+        ...virtual.renames.flatMap(({ after }) => virtualKeys(after)),
+      ]);
+      const stash = (table: TableIdentity, keys: readonly string[]) => {
         const target = { name: temporaryName(table.name), schema: table.schema };
-        if (reserved.has(tableKey(target))) {
+        const taken = keys.find((key) => reserved.has(key));
+        if (taken !== undefined) {
           diagnostics.push({
             code: "TemporaryNameCollision",
-            message: `Cannot rename the table out of the way: ${tableKey(target)} already exists`,
+            message: `Cannot rename the table out of the way: ${taken} already exists`,
             table,
           });
         }
-        stashed.set(key, target);
+        stashed.set(tableKey(table), target);
+        return target;
+      };
+      for (const { table } of drops) {
+        const key = tableKey(table);
+        if (migrated.tables.has(key) && reused.has(key)) {
+          stash(table, [tableKey({ name: temporaryName(table.name), schema: table.schema })]);
+        }
       }
-      // Names that a view or an index holds until contract drops it.
+      const created = new Set(
+        changes.flatMap((change) =>
+          change._tag === "CreateTable" || change._tag === "RenameTable"
+            ? [tableKey(change.table)]
+            : [],
+        ),
+      );
+      for (const model of virtual.drops) {
+        const table = virtualIdentity(model);
+        if (
+          !migrated.tables.has(tableKey(table)) ||
+          !virtualKeys(model).some((key) => reused.has(key) || created.has(key))
+        ) {
+          continue;
+        }
+        if (!virtualTableSupport.renames(model)) {
+          diagnostics.push({
+            code: "UnsatisfiableOrder",
+            message: `Cannot order the changes: the name of virtual table ${tableKey(table)} is reused, and module ${model.module} cannot be renamed out of the way`,
+            table,
+          });
+          continue;
+        }
+        const replacement = renamedVirtualTable(model, temporaryName(model.name));
+        const target = stash(table, virtualKeys(replacement));
+        reserve(replacement);
+        renames.push({ _tag: "RenameTable", table, target: target.name });
+      }
+      // Names that a view, an index or a virtual table holds until contract drops it.
       const held = new Map([
         ...beforeViews.map((view) => [nameKey(view), "view"] as const),
         ...beforeIndexes.map((index) => [nameKey(index), "index"] as const),
-        ...virtual.drops.flatMap((table) =>
-          virtualKeys(table).map((key) => [key, "virtual table"] as const),
+        ...virtual.drops
+          .filter((table) => !stashed.has(tableKey(virtualIdentity(table))))
+          .flatMap((table) => virtualKeys(table).map((key) => [key, "virtual table"] as const)),
+      ]);
+      // A kept virtual table is renamed in expand, before anything else takes or frees a name.
+      renames.push(...virtualRenames);
+      const busy = new Set([
+        ...held.keys(),
+        ...drops.flatMap(({ table }) => (stashed.has(tableKey(table)) ? [] : [tableKey(table)])),
+        ...changes.flatMap((change) =>
+          change._tag === "RenameTable" ? [tableKey(tableIdentity(change.before))] : [],
         ),
       ]);
+      for (const { after, before } of virtual.renames) {
+        const taken = virtualKeys(after).find((key) => busy.has(key));
+        if (taken !== undefined) {
+          diagnostics.push({
+            code: "UnsatisfiableOrder",
+            message: `Cannot order the changes: renaming virtual table ${tableKey(virtualIdentity(before))} comes before the fill, but ${taken} is free only after it`,
+            table: virtualIdentity(after),
+          });
+        }
+      }
       for (const change of changes) {
         if (change._tag === "CreateTable" || change._tag === "RenameTable") {
           const kind = held.get(tableKey(change.table));
@@ -1266,12 +1350,6 @@ const lowerMigrationOf = (
         }
       }
     }
-    const renameOrder = orderVirtualRenames(virtual.renames);
-    const virtualRenames = renameOrder.sorted.map(({ after, before }): MigrationOperation => ({
-      _tag: "RenameTable",
-      table: virtualIdentity(before),
-      target: after.name,
-    }));
     // SQLite rewrites views and triggers on a rename, and a recreated table is a rebuilt one.
     const affectedSchemas = new Set([
       ...[...renames, ...virtualRenames, ...operations].flatMap((op) =>
@@ -1396,15 +1474,18 @@ const lowerMigrationOf = (
         virtualKeys(before).map((key) => [key, virtualIdentity(before)] as const),
       ),
     );
-    for (const name of [
-      ...changes.flatMap((change) =>
-        change._tag === "CreateTable" || change._tag === "RenameTable" ? [change.table] : [],
-      ),
-      ...Array.from(indexCreates.values(), ({ definition, table }) => ({
-        name: foldIdentifier(definition.name),
-        schema: table.schema,
-      })),
-    ]) {
+    for (const name of migrated
+      ? // A draft renames them in expand, before anything is created.
+        []
+      : [
+          ...changes.flatMap((change) =>
+            change._tag === "CreateTable" || change._tag === "RenameTable" ? [change.table] : [],
+          ),
+          ...Array.from(indexCreates.values(), ({ definition, table }) => ({
+            name: foldIdentifier(definition.name),
+            schema: table.schema,
+          })),
+        ]) {
       const holder = stillHeld.get(tableKey(name));
       if (holder) {
         diagnostics.push({
@@ -1414,11 +1495,20 @@ const lowerMigrationOf = (
         });
       }
     }
-    const dropsInOrder = orderVirtualDrops(virtual.drops);
+    // A copied table is dropped by its copy.
+    const copied = new Set(
+      virtual.creations.flatMap((creation) => (creation.copy ? [tableKey(creation.table)] : [])),
+    );
+    const dropsInOrder = orderVirtualDrops(virtual.drops).filter(
+      (table) => !copied.has(tableKey(virtualIdentity(table))),
+    );
     const virtualDrops = (external: boolean) =>
       dropsInOrder
         .filter((table) => (externalContent(table) !== undefined) === external)
-        .map((table): MigrationOperation => ({ _tag: "DropTable", table: virtualIdentity(table) }));
+        .map((table): MigrationOperation => {
+          const identity = virtualIdentity(table);
+          return { _tag: "DropTable", table: stashed.get(tableKey(identity)) ?? identity };
+        });
     // Replay refuses to drop a view that an external-content table reads, so those tables go first.
     operations.unshift(
       ...guards,
@@ -1429,26 +1519,108 @@ const lowerMigrationOf = (
       ...virtualDrops(false),
     );
     warnings.push(...virtual.warnings);
-    const views = migrated
-      ? placeViews(viewSteps.creates, {
-          held: new Set(
-            [
-              ...viewSteps.drops.map((op) => op.table),
-              ...Array.from(indexDrops.values(), (op) => op.index),
-              ...operations.flatMap((op) => (op._tag === "DropTable" ? [op.table] : [])),
-            ].map(tableKey),
-          ),
+    let views: { contract: typeof viewSteps.creates; expand: typeof viewSteps.creates } = {
+      contract: viewSteps.creates,
+      expand: [],
+    };
+    /** The virtual tables that a draft's expand creates. */
+    let early: typeof virtual.creations = [];
+    if (migrated) {
+      const held = new Set(
+        [
+          ...viewSteps.drops.map((op) => op.table),
+          ...Array.from(indexDrops.values(), (op) => op.index),
+          ...operations.flatMap((op) => (op._tag === "DropTable" ? [op.table] : [])),
+        ].map(tableKey),
+      );
+      const occupied = new Set([
+        ...held,
+        ...virtual.drops
+          .filter((table) => !stashed.has(tableKey(virtualIdentity(table))))
+          .flatMap(virtualKeys),
+      ]);
+      // A copy and a `'rebuild'` read what contract leaves.
+      early = virtual.creations.filter(
+        (creation) =>
+          !creation.copy &&
+          !creation.rebuild &&
+          !virtualKeys(creation.model).some((key) => occupied.has(key)),
+      );
+      const models = next.virtualTables ?? [];
+      const planned = new Set(virtual.creations.map((creation) => tableKey(creation.table)));
+      for (;;) {
+        const chosen = new Set(early.map((creation) => tableKey(creation.table)));
+        views = placeViews(viewSteps.creates, {
+          held,
           later: new Set([
             ...rebuilt,
             ...indexCreates.keys(),
-            ...virtual.creations.map((creation) => tableKey(creation.table)),
+            ...[...planned].filter((key) => !chosen.has(key)),
           ]),
-        })
-      : { contract: viewSteps.creates, expand: [] };
-    const expand = [...renames, ...additive, ...views.expand];
-    const creations = orderCreations(virtual.creations, views.contract);
+        });
+        // What exists once expand has run and contract does not rebuild.
+        const there = new Set([
+          ...after
+            .map((table) => tableKey(tableIdentity(table)))
+            .filter((key) => !rebuilt.has(key)),
+          ...[...views.expand, ...viewSteps.retained.map((view) => tableIdentity(view))].map(
+            (view) => tableKey("table" in view ? view.table : view),
+          ),
+          ...models
+            .map((table) => tableKey(virtualIdentity(table)))
+            .filter((key) => chosen.has(key) || !planned.has(key)),
+        ]);
+        // External content is read from the source, so the source comes first.
+        const found = early.filter((creation) => {
+          const source = contentKey(creation.model, models);
+          return source === undefined || there.has(source);
+        });
+        if (found.length === early.length) {
+          break;
+        }
+        early = found;
+      }
+    }
+    const expanded = orderCreations(early, views.expand);
+    const creations = orderCreations(
+      virtual.creations.filter((creation) => !early.includes(creation)),
+      views.contract,
+    );
+    const lowered = (
+      node: VirtualCreation | (typeof viewSteps.creates)[number],
+    ): MigrationOperation[] => {
+      if (!("model" in node)) {
+        return [node];
+      }
+      const { copy, definition, rebuild, table } = node;
+      if (copy) {
+        return [
+          {
+            _tag: "CopyVirtualTable",
+            copy,
+            definition,
+            ...(copy.converted
+              ? {
+                  scratch: {
+                    name: allocate(profile.scratchSchema, "__uncutsql_fit_guard"),
+                    schema: profile.scratchSchema,
+                  },
+                }
+              : {}),
+            table,
+            temporaryName: allocate(table.schema, "__uncutsql_rebuild"),
+          },
+        ];
+      }
+      return [
+        { _tag: "CreateVirtualTable", definition, table },
+        ...(rebuild ? [{ _tag: "RebuildVirtualTable" as const, table }] : []),
+      ];
+    };
+    const expand = [...renames, ...additive, ...expanded.first.flatMap(lowered), ...expanded.rest];
     for (const table of [
       ...renameOrder.cycle.map((rename) => virtualIdentity(rename.before)),
+      ...expanded.cycle,
       ...creations.cycle,
     ]) {
       diagnostics.push({
@@ -1459,17 +1631,8 @@ const lowerMigrationOf = (
     }
     operations.push(
       ...indexCreates.values(),
-      ...virtualRenames,
-      ...creations.first.flatMap((node): MigrationOperation[] =>
-        "model" in node
-          ? [
-              { _tag: "CreateVirtualTable", definition: node.definition, table: node.table },
-              ...(node.rebuild
-                ? [{ _tag: "RebuildVirtualTable" as const, table: node.table }]
-                : []),
-            ]
-          : [node],
-      ),
+      ...(migrated ? [] : virtualRenames),
+      ...creations.first.flatMap(lowered),
       ...creations.rest,
       ...triggerCreates,
     );
@@ -1569,6 +1732,40 @@ const encodeMigrationOf = (
           case "RebuildVirtualTable": {
             const name = yield* identifier.encode(operation.table.name);
             return `INSERT INTO ${yield* qualified(operation.table)} (${name}) VALUES ('rebuild');`;
+          }
+          case "CopyVirtualTable": {
+            const { copy, definition, scratch, temporaryName } = operation;
+            const table = yield* qualified(operation.table);
+            const replacement = yield* qualified({ ...operation.table, name: temporaryName });
+            const written = (columns: VirtualCopy["columns"]) =>
+              Effect.forEach(columns, (column) =>
+                Effect.all({
+                  source: identifier.encode(column.source),
+                  target: identifier.encode(column.target),
+                }),
+              );
+            const columns = yield* written(copy.columns);
+            const statements = [
+              yield* codecs.createVirtualTable.encode({ ...definition, name: temporaryName }),
+              `${abort} INTO ${replacement} (${columns.map(({ target }) => target).join(", ")}) SELECT ${columns.map(({ source }) => source).join(", ")} FROM ${table};`,
+            ];
+            if (copy.converted && scratch) {
+              const name = yield* qualified(scratch);
+              const [id] = yield* written([copy.converted.id]);
+              const constraint = yield* identifier.encode(
+                `fit: ${table} holds values that the R*Tree would convert`,
+              );
+              statements.push(
+                `CREATE TABLE ${name} (violations INTEGER CONSTRAINT ${constraint} CHECK (violations = 0));`,
+                `${abort} INTO ${name} ${copyGuardSelect(table, replacement, id!, yield* written(copy.converted.columns))};`,
+                `DROP TABLE ${name};`,
+              );
+            }
+            statements.push(
+              `DROP TABLE ${table};`,
+              `ALTER TABLE ${replacement} RENAME TO ${yield* identifier.encode(definition.name)};`,
+            );
+            return statements.join("\n");
           }
           case "CreateTrigger":
             return yield* codecs.createTrigger.encode(operation.definition);

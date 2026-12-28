@@ -33,20 +33,15 @@ const failure = (effect: Effect.Effect<unknown, unknown>) => {
   return (result.failure as Error).message;
 };
 
-test("lowerMigration refuses a row copy, a migration and a re-creation by name", () => {
-  const lower = (migration: DatabaseMigration) => failure(lowerMigration(migration, model, model));
-  const replace = { _tag: "ReplaceVirtualTable", after: docs, before: docs } as const;
+test("lowerMigration refuses a row copy that would lose something", () => {
+  const before = { ...docs, columns: [{ key: "body", name: "body" }] };
+  const after = { ...docs, columns: [{ key: "other", name: "other" }] };
+  const migration: DatabaseMigration = {
+    procedures: [{ _tag: "ReplaceVirtualTable", after, before, rows: "copy" }],
+  };
   assert.equal(
-    lower({ procedures: [{ ...replace, rows: "copy" }] }),
+    failure(lowerMigration(migration, model, model)),
     "Virtual table docs cannot be written: copying its rows is not supported in SQLite yet",
-  );
-  assert.equal(
-    lower({ migrations: [{ table: docs.identity }], procedures: [replace] }),
-    "Virtual table docs cannot be written: migrating its rows is not supported in SQLite yet",
-  );
-  assert.equal(
-    lower({ down: { recreated: [{ table: docs.identity }] }, procedures: [replace] }),
-    "Virtual table docs cannot be written: creating it again for a down migration is not supported in SQLite yet",
   );
 });
 

@@ -1,5 +1,4 @@
 // The operations of `lowerMigration` for virtual tables (ADR 0077 Decision 10 and SQV-07).
-import { tableKey as databaseTableKey } from "@uncutsql/core";
 import type { DatabaseMigration, DatabaseSchema, DatabaseVirtualTable } from "@uncutsql/core";
 
 import type { CreateView } from "./codecs/create-view/create-view-rule.ts";
@@ -7,7 +6,8 @@ import type { CreateVirtualTable } from "./codecs/create-virtual-table.ts";
 import { viewReferences } from "./references.ts";
 import type { TableIdentity } from "./schema-identity.ts";
 import { foldIdentifier, tableKey } from "./schema-identity.ts";
-import { shadowOwner } from "./virtual-changes.ts";
+import { shadowOwner, virtualCopy } from "./virtual-changes.ts";
+import type { VirtualCopy } from "./virtual-changes.ts";
 import {
   alsoDroppedShadowNames,
   createdShadowTables,
@@ -17,6 +17,8 @@ import {
 import { externalContent, vocabularySource } from "./virtual-tables.ts";
 
 export interface VirtualCreation {
+  /** The rows of the table it replaces, copied before that one is dropped. */
+  readonly copy?: VirtualCopy;
   readonly definition: CreateVirtualTable;
   readonly model: DatabaseVirtualTable;
   /** Followed by the FTS `'rebuild'` command. */
@@ -37,7 +39,7 @@ export interface VirtualChanges {
     readonly before: DatabaseVirtualTable;
   }[];
   readonly warnings: readonly {
-    readonly code: "TableDataLoss";
+    readonly code: "TableCopy" | "TableDataLoss";
     readonly message: string;
     readonly table: TableIdentity;
   }[];
@@ -67,17 +69,6 @@ export const virtualChanges = (
       statement,
     ]),
   );
-  const migrated = new Set(
-    [
-      ...(migration.migrations ?? []),
-      ...(migration.typeChanges ?? []).filter((answer) => answer.migrate),
-    ].flatMap((subject) => ("table" in subject ? [databaseTableKey(subject.table)] : [])),
-  );
-  const restored = new Set(
-    (migration.down?.recreated ?? []).flatMap((subject) =>
-      "table" in subject ? [databaseTableKey(subject.table)] : [],
-    ),
-  );
   const creations: VirtualCreation[] = [];
   const drops: DatabaseVirtualTable[] = [];
   const recreations: TableIdentity[] = [];
@@ -86,23 +77,24 @@ export const virtualChanges = (
   const warnings: VirtualChanges["warnings"][number][] = [];
   const refuse = (table: DatabaseVirtualTable, reason: string) =>
     refusals.push(`Virtual table ${table.name} cannot be written: ${reason} in SQLite yet`);
-  const create = (model: DatabaseVirtualTable, rebuild: boolean) => {
+  const create = (model: DatabaseVirtualTable, rebuild: boolean, copy?: VirtualCopy) => {
     const definition = definitions.get(keyOf(model));
     if (!definition) {
       refusals.push(`Virtual table ${model.name} is absent from the desired database context`);
       return;
     }
-    if (restored.has(databaseTableKey(model.identity))) {
-      refuse(model, "creating it again for a down migration is not supported");
-    }
-    creations.push({ definition, model, rebuild, table: virtualIdentity(model) });
+    creations.push({
+      ...(copy ? { copy } : {}),
+      definition,
+      model,
+      rebuild,
+      table: virtualIdentity(model),
+    });
   };
-  const drop = (model: DatabaseVirtualTable, verb: "Dropping" | "Recreating") => {
-    if (migrated.has(databaseTableKey(model.identity))) {
-      refuse(model, "migrating its rows is not supported");
-    }
+  /** A table whose rows are copied loses none. */
+  const drop = (model: DatabaseVirtualTable, verb: "Dropping" | "Recreating", copied = false) => {
     drops.push(model);
-    if (hasOwnRows(model)) {
+    if (!copied && hasOwnRows(model)) {
       const table = virtualIdentity(model);
       warnings.push({
         code: "TableDataLoss",
@@ -127,12 +119,24 @@ export const virtualChanges = (
       }
       case "ReplaceVirtualTable": {
         const { after, before, rows } = procedure;
-        if (rows === "copy") {
+        const copy = rows === "copy" ? virtualCopy(before, after) : undefined;
+        if (rows === "copy" && !copy) {
           refuse(before, "copying its rows is not supported");
         }
-        drop(before, "Recreating");
-        create(after, rows === "rebuild");
+        drop(before, "Recreating", copy !== undefined);
+        create(after, rows === "rebuild", copy);
         recreations.push(virtualIdentity(after));
+        if (copy) {
+          const table = virtualIdentity(after);
+          const settings = /^fts[345]$/.test(after.module)
+            ? " Settings written by FTS commands return to their defaults."
+            : "";
+          warnings.push({
+            code: "TableCopy",
+            message: `Recreating table ${tableKey(table)} copies every row.${settings}`,
+            table,
+          });
+        }
         if (rows === "rebuild") {
           const table = virtualIdentity(after);
           warnings.push({
@@ -168,7 +172,7 @@ const inOrder = <T>(items: readonly T[], before: (item: T) => readonly T[]) => {
 };
 
 /** The key of the table that the external content of `table` names, or of its owner. */
-const contentKey = (
+export const contentKey = (
   table: DatabaseVirtualTable,
   tables: readonly DatabaseVirtualTable[],
 ): string | undefined => {

@@ -185,14 +185,23 @@ a parse error at its position.
 - Other `ALTER TABLE` forms, `CREATE INDEX` and `CREATE TRIGGER` on it are refused, as SQLite
   refuses them.
 - `uncutsql generate` adds, renames (for the modules SQLite ships) and drops virtual tables. A changed
-  one is dropped and created again, never silently: it asks what happens to the rows, and an FTS
-  table with external content (`content=`) can be answered `rebuild`, which re-reads its source. Such
-  a table is also recreated when its source is rebuilt, renamed or removed. A read-only module
-  (`dbstat`, `fts5vocab`, `fts4aux`, `fts3tokenize`) asks nothing. Recreating loses the settings
-  written by FTS commands (`rank`, `automerge` …).
-- `generate` does not copy the rows of a recreated table yet, and refuses `migrate` on a virtual
-  table. A rebuild that would take the source of an external-content table without recreating that
-  table (D1's rebuild of referencing tables) is refused as `UnsupportedRowCopy`.
+  one is dropped and created again, never silently: it asks what happens to the rows.
+  - `drop`, `drop_if_empty` and `migrate` work as for a table. With `migrate`, fill the new table from
+    the old one, which the draft names (`__uncutsql_old_<name>` when the name is reused). A module
+    UncutSQL does not know cannot be renamed, so a changed table of such a module cannot be migrated.
+  - `copy` copies the rows and their rowids. It is offered when both modules are known and writable,
+    every visible column is kept, every new column accepts `NULL`, an `fts4` `languageid` column is
+    kept, and neither side is contentless or has external content. It is not offered for `fts5` with
+    `locale=1`, `geopoly` with a `HIDDEN` column, a column named `rowid`, or a change into `rtree`,
+    `rtree_i32` or `geopoly` from another family.
+  - A copy between `rtree` and `rtree_i32`, or of an auxiliary column into a coordinate, is guarded:
+    if SQLite would convert any value, the migration aborts and changes nothing.
+  - An FTS table with external content (`content=`) can be answered `rebuild`, which re-reads its
+    source. Such a table is also recreated when its source is rebuilt, renamed or removed.
+  - A read-only module (`dbstat`, `fts5vocab`, `fts4aux`, `fts3tokenize`) asks nothing.
+  - A recreated table loses the settings written by FTS commands (`rank`, `automerge` …).
+- A rebuild that would take the source of an external-content table without recreating that table
+  (D1's rebuild of referencing tables) is refused as `UnsupportedRowCopy`.
 
 The shadow tables of the modules SQLite ships are checked as SQLite's defensive mode does (on by
 default in node:sqlite on Node 24, absent on Node 22):
@@ -266,7 +275,7 @@ schema it targets.
 types SQLite gives it; a column whose name or type only the engine can tell (a compound query whose
 queries differ in type, a `rowid`, a table-valued function) is refused as not supported yet, and
 writing the table with explicit columns avoids it. Turning `legacy_alter_table` on is refused the
-same way. `generate` does not yet copy or migrate the rows of [virtual tables](#virtual-tables).
+same way.
 
 **Writing tips**
 

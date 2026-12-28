@@ -35,6 +35,111 @@ export const shadowOwner = (
         alsoDroppedShadowNames(table).includes(name)),
   );
 
+interface CopiedColumn {
+  readonly source: string;
+  readonly target: string;
+}
+
+/** What a `copy` answer reads and writes. */
+export interface VirtualCopy {
+  /** The columns of the insert: the rowid first, where no id column is it. */
+  readonly columns: readonly CopiedColumn[];
+  /**
+   * The id and the columns whose values SQLite could convert, when the target is an R*Tree that the
+   * source does not prove them exact for.
+   */
+  readonly converted?: { readonly columns: readonly CopiedColumn[]; readonly id: CopiedColumn };
+}
+
+interface CopyDefinition {
+  readonly columns?: readonly (string | { readonly hidden?: true })[];
+  readonly content?: string;
+  readonly languageid?: string;
+  readonly locale?: true;
+}
+
+const isTree = (module: string) => module === "rtree" || module === "rtree_i32";
+
+/** The columns that hold data: the declared hidden ones of `geopoly` are data too. */
+const dataColumns = ({ columns, module }: DatabaseVirtualTable) =>
+  columns?.filter((column) => module === "geopoly" || !column.hidden);
+
+/**
+ * The copy of the rows of `before` into `after` (ADR 0077, Decisions recorded at SQV-07 D);
+ * `undefined` when `copy` is not offered, since it would lose something.
+ */
+export const virtualCopy = (
+  before: DatabaseVirtualTable,
+  after: DatabaseVirtualTable,
+): VirtualCopy | undefined => {
+  const old = before.definition as unknown as CopyDefinition;
+  const next = after.definition as unknown as CopyDefinition;
+  const sources = dataColumns(before);
+  const targets = dataColumns(after);
+  if (
+    !sources ||
+    !targets ||
+    [before, after].some(
+      (table) =>
+        knownModule(table.module)?.readOnly !== false || externalContent(table) !== undefined,
+    ) ||
+    old.content === "" ||
+    next.content === "" ||
+    (before.module === "fts5" && old.locale) ||
+    // A `SELECT` of the visible columns would leave a hidden one behind.
+    (before.module === "geopoly" && sources.some((column) => column.hidden)) ||
+    // Only an R*Tree keeps its rowid and coordinates as they are, and only `geopoly` its shapes.
+    (isTree(after.module) && !isTree(before.module)) ||
+    (after.module === "geopoly" && before.module !== "geopoly")
+  ) {
+    return undefined;
+  }
+  const names = new Map(targets.map((column) => [column.key, column.name]));
+  if (sources.some((column) => !names.has(column.key))) {
+    return undefined;
+  }
+  const columns: CopiedColumn[] = sources.map(({ key, name }) => ({
+    source: name,
+    target: names.get(key)!,
+  }));
+  if (before.module === "fts4" && old.languageid !== undefined) {
+    if (
+      after.module !== "fts4" ||
+      next.languageid === undefined ||
+      foldIdentifier(next.languageid) !== foldIdentifier(old.languageid)
+    ) {
+      return undefined;
+    }
+    columns.push({ source: old.languageid, target: next.languageid });
+  }
+  if (!isTree(before.module) || !isTree(after.module)) {
+    if ([...sources, ...targets].some((column) => column.key === "rowid")) {
+      return undefined;
+    }
+    columns.unshift({ source: "rowid", target: "rowid" });
+  }
+  if (!isTree(after.module)) {
+    return { columns };
+  }
+  const coordinates = (next.columns as readonly string[]).map(foldIdentifier);
+  const previous = (old.columns as readonly string[]).map(foldIdentifier);
+  const copied = new Map(sources.map((column) => [column.key, column.name]));
+  // Every new id and coordinate comes from the old table, and the id stays the id.
+  if (coordinates.some((key) => !copied.has(key)) || coordinates[0] !== previous[0]) {
+    return undefined;
+  }
+  const pair = (key: string) => ({ source: copied.get(key)!, target: names.get(key)! });
+  const unproven = coordinates
+    .slice(1)
+    .filter((key) => before.module !== after.module || !previous.slice(1).includes(key));
+  return {
+    columns,
+    ...(unproven.length
+      ? { converted: { columns: unproven.map(pair), id: pair(coordinates[0]!) } }
+      : {}),
+  };
+};
+
 const answers: VirtualTableSupport["answers"] = (before, after) => {
   // A table of a read-only module holds no rows of its own.
   if (isReadOnlyModule(before.module)) {
@@ -48,8 +153,11 @@ const answers: VirtualTableSupport["answers"] = (before, after) => {
   if (external) {
     return next ? ["drop", "rebuild"] : ["drop"];
   }
-  return next && knownModule(before.module)
-    ? ["drop", "drop_if_empty", "migrate", "rebuild"]
+  if (next && knownModule(before.module)) {
+    return ["drop", "drop_if_empty", "migrate", "rebuild"];
+  }
+  return after && virtualCopy(before, after)
+    ? ["drop", "drop_if_empty", "migrate", "copy"]
     : ["drop", "drop_if_empty", "migrate"];
 };
 
@@ -195,7 +303,6 @@ const affectedReaders = (
   return [...listed.values()];
 };
 
-/** `copy` is not offered until `generate` writes row copies (SQV-07-5). */
 export const virtualTableSupport: VirtualTableSupport = {
   answers,
   recreated,

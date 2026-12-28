@@ -247,6 +247,25 @@ export const rowCountRecord = ({ definition, module }: DatabaseVirtualTable) => 
 export const countRecordSelect = (shadow: string, column: string, id: number) =>
   `SELECT 1 FROM ${shadow} WHERE id = ${id} AND hex(substr(${column}, 1, 1)) NOT IN ('', '00') LIMIT 1`;
 
+interface CopiedColumn {
+  readonly source: string;
+  readonly target: string;
+}
+
+/**
+ * Counts the rows of `from` that `to` does not hold as they were: the guard of a copy into an R*Tree,
+ * which converts what it cannot hold. `+` keeps an affinity from converting the other side too.
+ */
+export const copyGuardSelect = (
+  from: string,
+  to: string,
+  id: CopiedColumn,
+  columns: readonly CopiedColumn[],
+) =>
+  `SELECT count(*) FROM ${from} AS o LEFT JOIN ${to} AS n ON n.${id.target} = o.${id.source} WHERE ${columns
+    .map(({ source, target }) => `+o.${source} IS NOT +n.${target}`)
+    .join(" OR ")}`;
+
 export const typeChangeSelect = (table: string, predicate: string) =>
   `SELECT count(*) FROM ${table} WHERE ${predicate}`;
 
