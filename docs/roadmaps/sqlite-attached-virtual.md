@@ -80,6 +80,7 @@ flowchart TD
     classDef done fill:#d3f9d8,stroke:#2b8a3e,color:#1b4332
     classDef active fill:#fff3bf,stroke:#e67700,color:#5c3c00
     class V1,V2,V3,V4,V5,V6,V7 done
+    class V8 active
 ```
 
 Green nodes are done, yellow nodes are in progress. The task that starts a milestone marks it in progress, and the task that ticks its last checklist item marks it done.
@@ -207,6 +208,8 @@ Status (2026-12-28): done; planner decisions A to G are in [ADR 0077, Decisions 
 - [ ] Hidden columns, `rowid` and `rank` stay out of row, insert and update types, and are typed in query results when named (Decision 12.2); `libs/sqlite/src/result-columns.ts` and the query generator's `graphSchemaFromSql` type them.
 - [ ] `libs/typescript`, `generator-kysely`, `generator-zod`, `generator-effect` and `generator-query` type resolved virtual tables as tables, read-only modules as read-only relations (Decision 12.3).
 - [ ] Generator output for schemas without virtual tables stays byte-identical; snapshot tests for an FTS5, an R*Tree and a dbstat table, and for a query that reads `rank` and `rowid`.
+
+Status 2026-12-28: planner decisions A to C on semantic facts are in [ADR 0077](../adr/0077-sqlite-attached-and-virtual-tables.md#decisions-recorded-at-sqv-08); a hidden column of an opaque type may have no `select` value, and the query generator reads it as `opaque`.
 
 **Acceptance:** the generators produce types for FTS5 and R*Tree tables and their queries; a type test fails when a hidden column is written through a row type.
 **Depends on:** SQV-05
